@@ -24,8 +24,14 @@ export class CustomerService {
     return customer;
   }
 
-  create(business_id: string, dto: CreateCustomerDto) {
-    return this.prisma.customer.create({ data: { ...dto, business_id } });
+  /**
+   * Kasir boleh mendaftarkan pelanggan baru saat transaksi, tapi batas kredit
+   * (kasbon) adalah kontrol keuangan — hanya manajemen yang boleh mengisinya.
+   */
+  create(business_id: string, dto: CreateCustomerDto, options: { allowCreditLimit: boolean } = { allowCreditLimit: true }) {
+    const { credit_limit, ...rest } = dto;
+    const data = options.allowCreditLimit && credit_limit !== undefined ? { ...rest, credit_limit } : rest;
+    return this.prisma.customer.create({ data: { ...data, business_id } });
   }
 
   async update(business_id: string, id: string, dto: UpdateCustomerDto) {

@@ -27,11 +27,14 @@ function buildMockTx(overrides: Record<string, unknown> = {}) {
 
 describe("CustomerService", () => {
   let service: CustomerService;
-  let prisma: { customer: { findFirst: jest.Mock }; $transaction: jest.Mock };
+  let prisma: { customer: { findFirst: jest.Mock; create: jest.Mock }; $transaction: jest.Mock };
 
   beforeEach(async () => {
     prisma = {
-      customer: { findFirst: jest.fn().mockResolvedValue({ id: "cust-1", business_id: "biz-1" }) },
+      customer: {
+        findFirst: jest.fn().mockResolvedValue({ id: "cust-1", business_id: "biz-1" }),
+        create: jest.fn().mockImplementation(({ data }) => Promise.resolve({ id: "cust-new", ...data })),
+      },
       $transaction: jest.fn(),
     };
     const moduleRef = await Test.createTestingModule({
@@ -44,6 +47,22 @@ describe("CustomerService", () => {
     prisma.$transaction.mockImplementation((fn: any) => fn(mockTx));
     return service.addReceivablePayment("biz-1", "cust-1", "recv-1", "user-1", { amount });
   }
+
+  describe("create", () => {
+    it("manajemen boleh mengisi batas kredit", async () => {
+      await service.create("biz-1", { name: "Sari", credit_limit: 500000 }, { allowCreditLimit: true });
+      expect(prisma.customer.create).toHaveBeenCalledWith({
+        data: { name: "Sari", credit_limit: 500000, business_id: "biz-1" },
+      });
+    });
+
+    it("kasir: batas kredit diabaikan, data lain tetap tersimpan dengan business_id", async () => {
+      await service.create("biz-1", { name: "Sari", phone: "0812", credit_limit: 500000 }, { allowCreditLimit: false });
+      expect(prisma.customer.create).toHaveBeenCalledWith({
+        data: { name: "Sari", phone: "0812", business_id: "biz-1" },
+      });
+    });
+  });
 
   it("menolak jika pelanggan tidak ditemukan", async () => {
     prisma.customer.findFirst.mockResolvedValue(null);

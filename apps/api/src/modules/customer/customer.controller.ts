@@ -9,6 +9,7 @@ import { CreateCustomerDto } from "./dto/create-customer.dto";
 import { UpdateCustomerDto } from "./dto/update-customer.dto";
 import { CreateReceivablePaymentDto } from "./dto/create-receivable-payment.dto";
 import { UpdateLoyaltyProgramDto } from "./dto/update-loyalty-program.dto";
+import { PRIVILEGED_ROLES } from "../../common/permissions/permissions";
 
 @UseGuards(JwtAuthGuard)
 @Controller("customers")
@@ -37,11 +38,13 @@ export class CustomerController {
     return this.customerService.getOne(user.business_id, id);
   }
 
-  @UseGuards(RolesGuard)
-  @Roles("owner", "admin", "manager")
+  // Semua role boleh menambah pelanggan (kasir mendaftarkan pelanggan di layar
+  // kasir); ubah & hapus tetap khusus manajemen. Batas kredit diabaikan untuk non-manajemen.
   @Post()
   create(@CurrentUser() user: JwtPayload, @Body() dto: CreateCustomerDto) {
-    return this.customerService.create(user.business_id, dto);
+    return this.customerService.create(user.business_id, dto, {
+      allowCreditLimit: PRIVILEGED_ROLES.includes(user.role),
+    });
   }
 
   @UseGuards(RolesGuard)
