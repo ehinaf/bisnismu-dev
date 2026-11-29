@@ -27,7 +27,7 @@ export function PosCart({ quotedLines }: { quotedLines?: CheckoutQuote["lines"] 
 
   return (
     <div className="flex flex-1 flex-col border-b border-border">
-      <header className="flex items-center justify-between px-4 py-3">
+      <header className="sticky top-0 z-10 flex items-center justify-between bg-card px-4 py-3">
         <div className="flex items-center gap-2">
           <ShoppingCart className="h-4 w-4" />
           <h2 className="text-sm font-semibold">Keranjang ({count})</h2>
@@ -74,7 +74,7 @@ export function PosCart({ quotedLines }: { quotedLines?: CheckoutQuote["lines"] 
           <p className="text-sm text-muted-foreground">Ketuk produk atau scan barcode untuk mulai.</p>
         </div>
       ) : (
-        <div className="min-h-0 flex-1 divide-y divide-border overflow-y-auto px-4 lg:max-h-[38vh]">
+        <div className="flex-1 divide-y divide-border px-4">
           {items.map((item, index) => (
             <CartItemRow
               key={item.line_key}

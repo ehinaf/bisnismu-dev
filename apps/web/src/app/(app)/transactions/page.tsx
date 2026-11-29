@@ -376,7 +376,7 @@ export default function TransactionsPage() {
       <CategoryChips categories={categories} activeCategoryId={activeCategoryId} onSelect={setActiveCategoryId} />
 
       <div className="flex min-h-0 flex-1">
-        <div className="min-w-0 flex-1 px-4 pb-4 pt-3 lg:overflow-y-auto">
+        <div className="min-w-0 flex-1 px-4 pb-4 pt-3 lg:overflow-y-auto lg:overscroll-contain">
           <ProductGrid items={visibleItems} onAdd={handleAdd} loading={loading} stock={stock} cartQuantities={cartQuantities} />
           {!loading && visibleCount < filtered.length && (
             <button
@@ -391,7 +391,7 @@ export default function TransactionsPage() {
 
         {/* Kolom kanan — desktop: keranjang + ringkasan, tombol Bayar selalu di dasar */}
         <div className="hidden w-[340px] shrink-0 flex-col border-l border-border bg-card lg:flex xl:w-[380px]">
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
             <PosCart quotedLines={quote?.lines} />
             <PaymentPanel section="summary" {...paymentProps} />
           </div>

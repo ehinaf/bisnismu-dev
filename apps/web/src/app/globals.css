@@ -4,6 +4,8 @@
 
 @layer base {
   :root {
+    /* Kontrol bawaan browser (dropdown select, pemilih tanggal) ikut tema. */
+    color-scheme: light;
     /* Latar app sedikit abu (bukan putih) supaya kartu/tabel putih terpisah tanpa bayangan. */
     --background: 240 5% 97.5%;
     --foreground: 240 10% 4%;
@@ -31,6 +33,7 @@
   }
 
   .dark {
+    color-scheme: dark;
     --background: 240 10% 4%;
     --foreground: 0 0% 98%;
     --card: 240 8% 8%;
@@ -63,6 +66,63 @@
     /* Aplikasi kasir penuh angka: semua digit selebar sama supaya rupiah, jam, dan
        kolom tabel tidak "bergoyang" (Plus Jakarta Sans mendukung tnum). */
     font-variant-numeric: tabular-nums;
+  }
+
+  /* Scrollbar: tanpa tombol panah & jalur, hanya pegangan bulat mengikuti tema.
+     Chrome/Edge/Safari memakai pseudo-elemen. Jangan set scrollbar-width atau
+     scrollbar-color untuk mereka — Chrome akan mengabaikan pseudo-elemen ini. */
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    /* Border transparan = jarak antara pegangan dan tepi area. */
+    border: 2px solid transparent;
+    border-radius: 9999px;
+    background-clip: padding-box;
+    background-color: hsl(var(--muted-foreground) / 0.35);
+  }
+
+  ::-webkit-scrollbar-thumb:vertical {
+    min-height: 2.5rem;
+  }
+
+  ::-webkit-scrollbar-thumb:horizontal {
+    min-width: 2.5rem;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background-color: hsl(var(--muted-foreground) / 0.6);
+  }
+
+  ::-webkit-scrollbar-thumb:active {
+    background-color: hsl(var(--muted-foreground) / 0.8);
+  }
+
+  /* Firefox */
+  @supports not selector(::-webkit-scrollbar) {
+    * {
+      scrollbar-width: thin;
+      scrollbar-color: hsl(var(--muted-foreground) / 0.4) transparent;
+    }
+  }
+}
+
+@layer components {
+  /* Untuk area sempit (menu samping, chip kategori). */
+  .scrollbar-slim::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+
+  .scrollbar-slim::-webkit-scrollbar-thumb {
+    border-width: 1px;
   }
 }
 

@@ -35,7 +35,7 @@ export function CheckList({
       {options.length > 8 && (
         <Input aria-label={`Cari ${label}`} placeholder={`Cari ${label}...`} value={query} onChange={(e) => setQuery(e.target.value)} />
       )}
-      <div className="max-h-44 overflow-y-auto rounded-lg border border-border">
+      <div className="max-h-44 overflow-y-auto overscroll-contain rounded-lg border border-border">
         {visible.map((o) => (
           <label key={o.id} className="flex cursor-pointer items-center gap-2.5 px-3 py-2 text-sm hover:bg-muted/50">
             <input type="checkbox" className="h-4 w-4 accent-primary" checked={selected.includes(o.id)} onChange={() => toggle(o.id)} />

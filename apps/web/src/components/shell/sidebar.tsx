@@ -126,7 +126,7 @@ export function SidebarContent({
   return (
     <div className="flex h-full flex-col overflow-y-auto border-r border-border bg-card text-muted-foreground">
       {/* Logo + outlet */}
-      <div className={cn("flex items-center gap-2.5 py-4", compact ? "justify-center px-0" : "px-4")}>
+      <div className={cn("flex shrink-0 items-center gap-2.5 py-4", compact ? "justify-center px-0" : "px-4")}>
         <span
           className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground"
           title={compact ? "BisnisMu" : undefined}
@@ -142,7 +142,13 @@ export function SidebarContent({
       </div>
 
       {/* Navigasi */}
-      <nav className={cn("flex flex-col gap-0.5", compact ? "items-center px-2" : "px-2.5")}>
+      {/* Hanya daftar menu yang menggulung — shift, bantuan & keluar tetap terlihat. */}
+      <nav
+        className={cn(
+          "scrollbar-slim flex min-h-32 flex-1 flex-col gap-0.5 overflow-y-auto overscroll-contain pb-2 [&>*]:shrink-0",
+          compact ? "items-center px-1.5" : "px-2.5",
+        )}
+      >
         {items.map((item) => {
           const active = isNavActive(pathname, item.href);
           const Icon = item.icon;
@@ -210,8 +216,6 @@ export function SidebarContent({
           );
         })}
       </nav>
-
-      <div className="flex-1" />
 
       {/* Kasir aktif + shift */}
       <ShiftPanel user={user} compact={compact} />

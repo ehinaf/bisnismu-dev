@@ -210,7 +210,7 @@ export default function TableBillPage({ params }: { params: Promise<{ tableId: s
             {pending.length === 0 ? (
               <p className="text-sm text-muted-foreground">Pilih menu untuk buka meja ini.</p>
             ) : (
-              <div className="flex-1 divide-y divide-border overflow-y-auto">
+              <div className="flex-1 divide-y divide-border overflow-y-auto overscroll-contain">
                 {pending.map((item) => (
                   <CartItemRow
                     key={item.line_key}

@@ -64,7 +64,7 @@ export function CustomerPickerModal({ open, onClose }: { open: boolean; onClose:
 
         {error && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
 
-        <div className="flex max-h-80 flex-col gap-1 overflow-y-auto">
+        <div className="flex max-h-80 flex-col gap-1 overflow-y-auto overscroll-contain">
           {loading ? (
             <p className="py-6 text-center text-sm text-muted-foreground">Memuat...</p>
           ) : filtered.length === 0 ? (

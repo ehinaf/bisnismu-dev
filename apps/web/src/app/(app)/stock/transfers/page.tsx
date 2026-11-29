@@ -264,7 +264,7 @@ export default function StockTransfersPage() {
         </div>
       )}
       <Modal open={opnameDraft !== null} onClose={() => setOpnameDraft(null)} title={`Hitungan ${opnameDraft?.opname_number ?? "stock opname"}`}>
-        <div className="flex max-h-[70vh] flex-col gap-3 overflow-y-auto">
+        <div className="flex max-h-[70vh] flex-col gap-3 overflow-y-auto overscroll-contain">
           <p className="text-xs text-muted-foreground">Isi hanya barang yang Anda hitung sekarang. Selisih dihitung terhadap stok saat disimpan, jadi penjualan sesudahnya tidak tertimpa.</p>
           {opnameDraft?.items.map((line) => (
             <div key={line.id} className="grid grid-cols-[1fr_7rem] items-center gap-3 border-b border-border pb-2">

@@ -40,10 +40,18 @@ export function Modal({
     if (!open) return;
     const panel = panelRef.current;
     if (panel && !panel.contains(document.activeElement)) panel.focus();
-    if (scrollLocks++ === 0) document.body.style.overflow = "hidden";
+    if (scrollLocks++ === 0) {
+      // Ganti lebar scrollbar yang hilang dengan padding supaya halaman tidak bergeser.
+      const scrollbarWidth = window.innerWidth - document.documentElement.clientWidth;
+      document.body.style.overflow = "hidden";
+      if (scrollbarWidth > 0) document.body.style.paddingRight = `${scrollbarWidth}px`;
+    }
 
     return () => {
-      if (--scrollLocks === 0) document.body.style.overflow = "";
+      if (--scrollLocks === 0) {
+        document.body.style.overflow = "";
+        document.body.style.paddingRight = "";
+      }
       // Panel masih terpasang = StrictMode menjalankan ulang efek, bukan modal ditutup.
       // Nilai ref SAAT cleanup memang yang dibutuhkan di sini (bukan salinan saat efek jalan).
       // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -111,7 +119,7 @@ export function Modal({
             <X className="h-5 w-5" />
           </button>
         </header>
-        <div className={cn("min-h-0 flex-1 overflow-y-auto p-4", bodyClassName)}>{children}</div>
+        <div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain p-4", bodyClassName)}>{children}</div>
       </div>
     </div>
   );

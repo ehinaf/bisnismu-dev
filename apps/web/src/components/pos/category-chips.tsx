@@ -16,7 +16,7 @@ export function CategoryChips({
 }) {
   if (categories.length === 0) return null;
   return (
-    <div className="flex gap-2 overflow-x-auto px-4 pb-1 pt-3" role="group" aria-label="Kategori">
+    <div className="scrollbar-slim flex shrink-0 gap-2 overflow-x-auto overscroll-x-contain px-4 pb-1.5 pt-3" role="group" aria-label="Kategori">
       <ChipButton label="Semua" active={activeCategoryId === null} onClick={() => onSelect(null)} />
       {categories.map((c) => (
         <ChipButton key={c.id} label={c.name} active={activeCategoryId === c.id} onClick={() => onSelect(c.id)} />
