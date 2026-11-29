@@ -1,0 +1,20 @@
+import { Type } from "class-transformer";
+import { ArrayMinSize, ArrayUnique, IsArray, IsNumber, IsUUID, Min, ValidateNested } from "class-validator";
+
+export class StockOpnameCountDto {
+  @IsUUID()
+  id!: string;
+
+  @IsNumber()
+  @Min(0)
+  counted_qty!: number;
+}
+
+export class UpdateStockOpnameDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayUnique((line: StockOpnameCountDto) => line.id)
+  @ValidateNested({ each: true })
+  @Type(() => StockOpnameCountDto)
+  items!: StockOpnameCountDto[];
+}
