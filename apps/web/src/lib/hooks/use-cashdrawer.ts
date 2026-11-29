@@ -14,7 +14,8 @@ interface CashdrawerState {
   outletId: string | null;
   refresh: (outletId: string) => Promise<void>;
   openDrawer: (outletId: string, openingBalance: number) => Promise<void>;
-  closeDrawer: (closingBalance: number, notes?: string) => Promise<void>;
+  /** Mengembalikan sesi yang sudah ditutup (saldo seharusnya & dihitung dari server). */
+  closeDrawer: (closingBalance: number, notes?: string) => Promise<CashDrawerSession | null>;
   addMovement: (flowType: CashFlowType, amount: number, reason: string) => Promise<void>;
 }
 
@@ -43,12 +44,13 @@ export const useCashdrawerStore = create<CashdrawerState>((set, get) => ({
 
   closeDrawer: async (closingBalance, notes) => {
     const { session, outletId } = get();
-    if (!session) return;
-    await apiClient.post(`/cashdrawer/${session.id}/close`, {
+    if (!session) return null;
+    const closed = await apiClient.post<CashDrawerSession>(`/cashdrawer/${session.id}/close`, {
       closing_balance: closingBalance,
       ...(notes ? { notes } : {}),
     });
     if (outletId) await get().refresh(outletId);
+    return closed;
   },
 
   addMovement: async (flowType, amount, reason) => {
