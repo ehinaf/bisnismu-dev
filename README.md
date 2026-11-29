@@ -4,15 +4,10 @@ Aplikasi kasir universal untuk warung makan, toko kelontong, salon, laundry, dan
 
 ## 📚 Dokumentasi
 
-**MULAI DI SINI:** [docs/INDEX_BISNISMU.md](docs/INDEX_BISNISMU.md)
-
-### File Penting
-- [Panduan Startup Fase 0](docs/BISNISMU_START_HERE.md)
 - [Product Requirement Document](docs/PRD_bisnismu.md)
 - [Brand Guidelines](docs/BRAND_GUIDELINES_bisnismu.md)
-- [Claude Code Setup](docs/setup_claude_code_bisnismu.md)
 - [Database Schema](docs/skema_database_bisnismu_v2.sql)
-- [Final Checklist](docs/BISNISMU_FINAL_CHECKLIST.md)
+- [Panduan Startup Fase 0](docs/BISNISMU_START_HERE.md)
 
 ## 🏗️ Tech Stack
 
@@ -21,11 +16,21 @@ Aplikasi kasir universal untuk warung makan, toko kelontong, salon, laundry, dan
 - Development: Claude Code + MCP servers
 - Deploy: Docker Compose
 
-## 🚀 Quick Start
+## 🚀 Quick Start (development)
 
-1. Baca [docs/INDEX_BISNISMU.md](docs/INDEX_BISNISMU.md)
-2. Ikuti [docs/BISNISMU_START_HERE.md](docs/BISNISMU_START_HERE.md)
-3. Setup Claude Code dengan [docs/setup_claude_code_bisnismu.md](docs/setup_claude_code_bisnismu.md)
+Butuh Node.js 22, pnpm, dan PostgreSQL 16 yang bisa diakses di `localhost:5432`.
+
+```bash
+pnpm install
+cp apps/api/.env.example apps/api/.env
+cp apps/web/.env.local.example apps/web/.env.local
+# buat packages/db/.env berisi DATABASE_URL yang sama dengan apps/api/.env
+pnpm --filter @bisnismu/db run build   # generate Prisma client
+pnpm db:migrate
+pnpm db:seed                           # data awal
+pnpm db:seed:demo                      # opsional: toko demo laundry & bengkel
+pnpm dev                               # web :3000, API :3001
+```
 
 ## 🐳 Deploy (Docker Compose)
 

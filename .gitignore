@@ -49,3 +49,9 @@ backups/
 # Salinan lokal untuk Command Code (sumber: CLAUDE.md & .claude/)
 .commandcode/
 AGENTS.md
+
+# Panduan & script setup awal proyek (disimpan lokal saja)
+/setup_bisnismu.sh
+/docs/INDEX_BISNISMU.md
+/docs/BISNISMU_FINAL_CHECKLIST.md
+/docs/setup_claude_code_bisnismu.md

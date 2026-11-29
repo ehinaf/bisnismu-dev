@@ -4,13 +4,12 @@ Selamat! Proyek **BisnisMu** sudah memiliki foundation documentation lengkap. Di
 
 ---
 
-## 📚 Dokumentasi yang Sudah Jadi (7 file)
+## 📚 Dokumentasi yang Sudah Jadi
 
 | File | Tujuan | Untuk |
 |---|---|---|
 | **BRAND_GUIDELINES_bisnismu.md** | Brand identity, naming convention, checklist implementasi | Seluruh tim & repo |
 | **PRD_bisnismu.md** | Product requirement document: visi, fitur, roadmap 6 fase | Product managers, engineers, stakeholders |
-| **setup_claude_code_bisnismu.md** | Setup Claude Code dengan CLAUDE.md, MCP, skills, hooks, subagents | Development workflow dengan Claude Code |
 | **skema_database_bisnismu_v2.sql** | Database schema lengkap: 17 tabel utama, view laporan, soft delete, multi-tenant | DBA, backend engineer, Claude Code |
 | **skema_database_kasir_v1.sql** | Versi pertama (untuk referensi evolusi desain) | Dokumentasi historis |
 
@@ -164,7 +163,7 @@ git push origin main
 - [ ] **Docker PostgreSQL** jalan (port 5432 accessible)
 - [ ] **Claude Code** installed & bisa jalankan `claude init`
 - [ ] **pnpm** installed (v8+)
-- [ ] **CLAUDE.md** sudah ada di root repo (gunakan template di setup_claude_code_bisnismu.md)
+- [ ] **CLAUDE.md** sudah ada di root repo
 - [ ] **.mcp.json** dengan postgres + context7
 - [ ] **.claude/settings.json** dengan 2 hooks (format + typecheck)
 - [ ] **Skills** sudah di .claude/skills/ (sales-engine, db-migration, new-module)
@@ -248,8 +247,7 @@ Sebelum mulai Fase 0, pastikan sudah familiar:
 1. **BRAND_GUIDELINES_bisnismu.md** ← baca dulu (5 mnt)
 2. **PRD_bisnismu.md** ← pahami visi & Fase 0 (30 mnt)
 3. **skema_database_bisnismu_v2.sql** ← lihat struktur (browse, 15 mnt)
-4. **setup_claude_code_bisnismu.md** ← template CLAUDE.md & MCP (15 mnt)
-5. **Mulai Fase 0** ← ikuti langkah di atas (7 hari)
+4. **Mulai Fase 0** ← ikuti langkah di atas (7 hari)
 
 ---
 
