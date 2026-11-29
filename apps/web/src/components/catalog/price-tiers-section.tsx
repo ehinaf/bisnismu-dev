@@ -12,6 +12,7 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { Select } from "@/components/ui/select";
 import { apiClient, ApiError } from "@/lib/api-client";
 import { formatCurrency } from "@/lib/format";
+import { parseQuantity, quantityToInput } from "@/lib/stock";
 import { toast } from "@/lib/stores/toast-store";
 import type { ItemVariant, PriceTier } from "@/lib/types";
 
@@ -23,8 +24,6 @@ interface FormState {
   price: number;
 }
 
-const QUANTITY = /^\d+(\.\d{1,3})?$/;
-const normalize = (text: string) => text.trim().replace(",", ".");
 const quantityLabel = (value: string) => Number(value).toLocaleString("id-ID", { maximumFractionDigits: 3 });
 
 // Harga grosir: harga satuan berubah mulai jumlah tertentu, dihitung server per baris keranjang.
@@ -74,8 +73,8 @@ export function PriceTiersSection({ itemId, onCountChange }: { itemId: string; o
     setForm({
       id: tier.id,
       variant_id: tier.variant_id ?? "",
-      min_qty: String(Number(tier.min_qty)),
-      max_qty: tier.max_qty === null ? "" : String(Number(tier.max_qty)),
+      min_qty: quantityToInput(tier.min_qty),
+      max_qty: tier.max_qty === null ? "" : quantityToInput(tier.max_qty),
       price: Number(tier.price),
     });
   }
@@ -83,15 +82,15 @@ export function PriceTiersSection({ itemId, onCountChange }: { itemId: string; o
   async function handleSubmit() {
     if (!form) return;
     setFormError(null);
-    const min = normalize(form.min_qty);
-    const max = normalize(form.max_qty);
-    if (!QUANTITY.test(min) || Number(min) <= 0) return setFormError("Isi jumlah minimal (lebih dari 0).");
-    if (max && (!QUANTITY.test(max) || Number(max) < Number(min))) {
+    const min = parseQuantity(form.min_qty);
+    const max = form.max_qty.trim() ? parseQuantity(form.max_qty) : null;
+    if (!(min > 0)) return setFormError("Isi jumlah minimal (lebih dari 0).");
+    if (max !== null && !(max >= min)) {
       return setFormError("Jumlah maksimal tidak boleh lebih kecil dari jumlah minimal.");
     }
     if (form.price <= 0) return setFormError("Isi harga satuan.");
 
-    const body = { min_qty: Number(min), max_qty: max ? Number(max) : null, price: form.price };
+    const body = { min_qty: min, max_qty: max, price: form.price };
     setSaving(true);
     try {
       const base = `/catalog/items/${itemId}/price-tiers`;

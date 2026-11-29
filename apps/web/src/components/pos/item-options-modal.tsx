@@ -19,6 +19,7 @@ import { isCommissionable, type NewCartLine } from "@/lib/cart-lines";
 import type { CatalogItem, PosItemOptions } from "@/lib/types";
 import { addMoney, decimal } from "@/lib/money";
 import { lineSubtotal } from "@/lib/pos-pricing";
+import { parseQuantity } from "@/lib/stock";
 import { Tooltip } from "@/components/ui/tooltip";
 
 /** Item yang harus dipilih opsinya dulu (varian, modifier, atau harga manual). */
@@ -36,13 +37,11 @@ function minRequired(group: Group): number {
   return Math.max(group.min_select, group.is_required ? 1 : 0);
 }
 
-/** "3,5" / "3.5" → 3.5. Satuan non-desimal hanya bilangan bulat; maks. 3 desimal (sama dengan server). */
-function parseQuantity(text: string, allowDecimal: boolean): number | null {
-  const normalized = text.trim().replace(",", ".");
-  const pattern = allowDecimal ? /^\d+(\.\d{1,3})?$/ : /^\d+$/;
-  if (!pattern.test(normalized)) return null;
-  const value = Number(normalized);
-  return value > 0 ? value : null;
+/** Jumlah pesanan: satuan non-desimal hanya bilangan bulat; null bila tidak valid atau 0. */
+function readQuantity(text: string, allowDecimal: boolean): number | null {
+  const value = parseQuantity(text);
+  if (!(value > 0) || (!allowDecimal && !Number.isInteger(value))) return null;
+  return value;
 }
 
 /** 3.5 → "3,5" (format Indonesia, tanpa nol berlebih). */
@@ -112,7 +111,7 @@ export function ItemOptionsModal({
   const unit = options?.unit ?? null;
   const decimalQty = !!unit?.allow_decimal;
   const qtyStep = decimalQty ? 0.5 : 1;
-  const quantity = parseQuantity(quantityText, decimalQty);
+  const quantity = readQuantity(quantityText, decimalQty);
   const qtyValid = quantity !== null;
   const qty = quantity ?? 0;
   const perUnit = unit ? `/ ${unit.symbol}` : "";

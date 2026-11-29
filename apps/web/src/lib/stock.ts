@@ -37,9 +37,20 @@ export const MOVEMENT_LABELS: Record<StockMovementType, string> = {
   production_in: "Produksi",
 };
 
-/** Angka stok dari input pengguna: koma atau titik sebagai desimal ("2,5" = "2.5"). NaN bila tidak valid. */
+/**
+ * Angka stok dari input pengguna, format Indonesia: titik = ribuan ("1.000" = 1000,
+ * "1.250,5" = 1250.5), koma = desimal ("2,5"). Titik diikuti 1–2 angka ("2.5")
+ * atau diawali nol ("0.250") tetap dibaca desimal. NaN bila tidak valid.
+ */
 export function parseQuantity(text: string): number {
-  const cleaned = text.trim().replace(",", ".");
-  if (!/^\d+(\.\d{1,3})?$/.test(cleaned)) return Number.NaN;
-  return Number(cleaned);
+  const value = text.trim();
+  if (/^[1-9]\d{0,2}(\.\d{3})+(,\d{1,3})?$/.test(value)) return Number(value.replace(/\./g, "").replace(",", "."));
+  if (/^\d+(,\d{1,3})?$/.test(value)) return Number(value.replace(",", "."));
+  if (/^(\d+\.\d{1,2}|0\.\d{3})$/.test(value)) return Number(value);
+  return Number.NaN;
+}
+
+/** Angka tersimpan → isi awal input (koma desimal, tanpa titik ribuan) agar dibaca balik sama oleh parseQuantity. */
+export function quantityToInput(value: string | number): string {
+  return String(Number(value)).replace(".", ",");
 }

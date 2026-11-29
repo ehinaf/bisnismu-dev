@@ -7,7 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Modal } from "@/components/ui/modal";
 import { apiClient, ApiError } from "@/lib/api-client";
 import { lineName, lineRemaining } from "@/lib/purchases";
-import { formatQuantity, parseQuantity } from "@/lib/stock";
+import { formatQuantity, parseQuantity, quantityToInput } from "@/lib/stock";
 import { toast } from "@/lib/stores/toast-store";
 import type { PurchaseOrder } from "@/lib/types";
 
@@ -23,7 +23,7 @@ export function ReceiveModal({
   const open = order.items.filter((line) => lineRemaining(line) > 0);
   // Default: seluruh sisa diterima — kasus paling umum.
   const [quantities, setQuantities] = useState<Record<string, string>>(() =>
-    Object.fromEntries(open.map((line) => [line.id, String(lineRemaining(line))])),
+    Object.fromEntries(open.map((line) => [line.id, quantityToInput(lineRemaining(line))])),
   );
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);

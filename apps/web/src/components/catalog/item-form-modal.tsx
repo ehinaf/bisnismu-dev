@@ -20,6 +20,7 @@ import { RecipeCompositionSection } from "@/components/catalog/recipe-compositio
 import { apiClient, ApiError, assetUrl } from "@/lib/api-client";
 import { marginOf } from "@/lib/catalog";
 import { formatCurrency, formatPercent } from "@/lib/format";
+import { parseQuantity } from "@/lib/stock";
 import { useActiveOutlet } from "@/lib/stores/outlet-store";
 import { useBusinessSettings } from "@/lib/stores/settings-store";
 import { toast } from "@/lib/stores/toast-store";
@@ -34,7 +35,7 @@ const TEXTAREA_CLASS =
 /** Cara stok berkurang saat produk terjual — satu pilihan, bukan dua checkbox. */
 type StockMode = "own" | "recipe" | "none";
 type SectionKey = "variants" | "modifiers" | "tiers" | "recipe" | "details" | "commission";
-type FieldKey = "name" | "base_price" | "commission_value";
+type FieldKey = "name" | "base_price" | "initial_stock" | "commission_value";
 
 export type EditableItem = ItemDetail & Partial<Pick<CatalogItem, "variant_count" | "modifier_group_count">>;
 
@@ -223,8 +224,12 @@ export function ItemFormModal({
     if (commissionEnabled && form.commission_type === "percentage" && Number(form.commission_value) > 100) {
       next.commission_value = "Komisi persen maksimal 100.";
     }
+    const asksInitialStock = !form.id && !isBundle && form.stock_mode === "own" && !!outlet;
+    if (asksInitialStock && form.initial_stock.trim() && Number.isNaN(parseQuantity(form.initial_stock))) {
+      next.initial_stock = "Angka tidak terbaca. Contoh: 1.000 atau 2,5.";
+    }
     setErrors(next);
-    const first = (["name", "base_price", "commission_value"] as FieldKey[]).find((k) => next[k]);
+    const first = (["name", "base_price", "initial_stock", "commission_value"] as FieldKey[]).find((k) => next[k]);
     if (first) {
       if (first === "commission_value") setOpenSections((s) => new Set(s).add("commission"));
       // Tunggu render (bagian lipat bisa baru terbuka) sebelum memindah fokus.
@@ -299,7 +304,7 @@ export function ItemFormModal({
         }
       }
 
-      const initialStock = Number(form.initial_stock.replace(",", "."));
+      const initialStock = parseQuantity(form.initial_stock);
       if (creating && payload.track_stock && outlet && initialStock > 0) {
         try {
           await apiClient.post("/inventory/adjust", {
@@ -431,7 +436,7 @@ export function ItemFormModal({
     }),
     [form, photo.src, categoryId, type, counts.variants, counts.modifiers],
   );
-  const initialStockNumber = Number(form.initial_stock.replace(",", ".")) || 0;
+  const initialStockNumber = parseQuantity(form.initial_stock) || 0;
   const previewStock =
     !form.id && !isBundle && form.stock_mode === "own"
       ? { remaining: initialStockNumber, status: initialStockNumber > 0 ? ("ok" as const) : ("out" as const) }
@@ -700,7 +705,7 @@ export function ItemFormModal({
               </div>
               <div className="grid gap-4 sm:grid-cols-2">
                 {!form.id && form.stock_mode === "own" && (
-                  <Field id="initial_stock" label="Stok awal" hint={outlet ? `Dicatat di outlet ${outlet.name}.` : "Pilih outlet di atas untuk mencatat stok."}>
+                  <Field id="initial_stock" label="Stok awal" error={errors.initial_stock} hint={outlet ? `Dicatat di outlet ${outlet.name}.` : "Pilih outlet di atas untuk mencatat stok."}>
                     <div className="relative">
                       <Input
                         id="initial_stock"
@@ -708,8 +713,13 @@ export function ItemFormModal({
                         placeholder="0"
                         disabled={!outlet}
                         value={form.initial_stock}
-                        onChange={(e) => set({ initial_stock: e.target.value.replace(/[^\d.,]/g, "") })}
-                        className="pr-14"
+                        onChange={(e) => {
+                          set({ initial_stock: e.target.value.replace(/[^\d.,]/g, "") });
+                          if (errors.initial_stock) setErrors((x) => ({ ...x, initial_stock: undefined }));
+                        }}
+                        aria-invalid={!!errors.initial_stock}
+                        aria-describedby={errors.initial_stock ? "initial_stock-error" : undefined}
+                        className={cn("pr-14", errors.initial_stock && "border-destructive")}
                       />
                       {unit && <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm text-muted-foreground">{unit.symbol}</span>}
                     </div>
