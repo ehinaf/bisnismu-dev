@@ -55,11 +55,16 @@ export class StockOpnameService {
     return this.prisma.$transaction(async (tx) => {
       const opname = await this.lockOpname(tx, businessId, id);
       if (opname.status !== "draft") throw new ConflictException("Hanya stock opname draft yang dapat diubah");
-      const existing = await tx.stockOpnameItem.findMany({ where: { stock_opname_id: id }, select: { id: true } });
-      const ids = new Set(existing.map((row) => row.id));
-      if (dto.items.some((line) => !ids.has(line.id))) throw new BadRequestException("Baris hitungan bukan bagian dari stock opname ini");
-      for (const line of dto.items) {
-        await tx.stockOpnameItem.update({ where: { id: line.id }, data: { counted_qty: new Prisma.Decimal(String(line.counted_qty)) } });
+      const existing = await tx.stockOpnameItem.findMany({ where: { stock_opname_id: id }, select: { id: true, item_id: true, variant_id: true }, orderBy: [{ item_id: "asc" }, { variant_id: "asc" }] });
+      const counted = new Map(dto.items.map((line) => [line.id, line.counted_qty]));
+      if (dto.items.some((line) => !existing.some((row) => row.id === line.id))) throw new BadRequestException("Baris hitungan bukan bagian dari stock opname ini");
+      for (const row of existing) {
+        const value = counted.get(row.id);
+        if (value === undefined) continue;
+        // Pembanding = stok sistem PADA SAAT dihitung, sehingga selisihnya tetap benar
+        // walau ada penjualan sebelum atau sesudah hitungan ini.
+        const inventory = await this.lockInventory(tx, opname.outlet_id, row.item_id, row.variant_id);
+        await tx.stockOpnameItem.update({ where: { id: row.id }, data: { system_qty: inventory.quantity_on_hand, counted_qty: new Prisma.Decimal(String(value)) } });
       }
       await writeAuditLog(tx, { businessId, userId: actor.userId, action: AUDIT_ACTIONS.UPDATE_STOCK_OPNAME, entityType: "stock_opname", entityId: id, newValue: { items: dto.items.map((line) => ({ id: line.id, counted_qty: String(line.counted_qty) })) }, ip: actor.ip });
       return tx.stockOpname.findFirstOrThrow({ where: { id }, include: this.includeItems() });
@@ -72,18 +77,15 @@ export class StockOpnameService {
       if (opname.status !== "draft") throw new ConflictException("Stock opname ini sudah diproses");
       const counts = await tx.stockOpnameItem.findMany({ where: { stock_opname_id: id }, orderBy: [{ item_id: "asc" }, { variant_id: "asc" }] });
       const deltas: Array<{ item_id: string; variant_id: string | null; difference: string }> = [];
-      const targets = [...counts].sort((a, b) => `${a.item_id}:${a.variant_id ?? ""}`.localeCompare(`${b.item_id}:${b.variant_id ?? ""}`));
-      for (const count of targets) {
+      for (const count of counts) {
+        const difference = new Prisma.Decimal(count.counted_qty).minus(count.system_qty);
+        // Baris yang tidak dihitung (atau cocok) tidak menyentuh stok.
+        if (difference.isZero()) continue;
         const inventory = await this.lockInventory(tx, opname.outlet_id, count.item_id, count.variant_id);
-        const snapshotQty = new Prisma.Decimal(count.system_qty);
-        const countedQty = new Prisma.Decimal(count.counted_qty);
-        const currentQty = new Prisma.Decimal(inventory.quantity_on_hand);
-        if (!currentQty.equals(snapshotQty)) throw new ConflictException("Stok berubah sejak opname dimulai. Batalkan opname dan buat yang baru agar penjualan paralel tidak tertimpa.");
-        const difference = countedQty.minus(snapshotQty);
-        if (!difference.isZero()) {
-          await tx.inventory.update({ where: { id: inventory.id }, data: { quantity_on_hand: countedQty } });
-          await tx.stockMovement.create({ data: { inventory_id: inventory.id, movement_type: "adjustment", quantity: difference, reference_type: "stock_opname", reference_id: id, notes: `Stock opname ${opname.opname_number}`, created_by: actor.userId } });
-        }
+        const nextQty = new Prisma.Decimal(inventory.quantity_on_hand).plus(difference);
+        if (nextQty.isNegative()) throw new ConflictException("Stok sudah berkurang melebihi hasil hitung — hitung ulang item yang selisih");
+        await tx.inventory.update({ where: { id: inventory.id }, data: { quantity_on_hand: nextQty } });
+        await tx.stockMovement.create({ data: { inventory_id: inventory.id, movement_type: "adjustment", quantity: difference, reference_type: "stock_opname", reference_id: id, notes: `Stock opname ${opname.opname_number}`, created_by: actor.userId } });
         deltas.push({ item_id: count.item_id, variant_id: count.variant_id, difference: difference.toString() });
       }
       await tx.stockOpname.update({ where: { id }, data: { status: "completed", completed_at: new Date() } });

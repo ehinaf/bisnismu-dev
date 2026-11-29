@@ -17,7 +17,7 @@ describe("StockTransferService", () => {
       },
       stockTransferItem: { findMany: jest.fn().mockResolvedValue([{ item_id: "item-1", variant_id: null, quantity: new Prisma.Decimal(2) }]) },
       inventory: { update: jest.fn().mockResolvedValue({}) },
-      stockMovement: { create: jest.fn().mockResolvedValue({}) },
+      stockMovement: { create: jest.fn().mockResolvedValue({}), findMany: jest.fn().mockResolvedValue([{ unit_cost: new Prisma.Decimal(16), inventory: { item_id: "item-1", variant_id: null } }]) },
       auditLog: { create: jest.fn().mockResolvedValue({}) },
       $queryRaw: jest.fn(),
     };
@@ -76,9 +76,21 @@ describe("StockTransferService", () => {
 
     await service.receive("biz", "transfer-1", { userId: "user", ip: "127.0.0.1" });
 
-    expect(tx.inventory.update).toHaveBeenCalledWith({ where: { id: "inventory-2" }, data: { quantity_on_hand: new Prisma.Decimal(6) } });
+    expect(tx.inventory.update).toHaveBeenCalledWith({ where: { id: "inventory-2" }, data: { quantity_on_hand: new Prisma.Decimal(6), avg_cost: new Prisma.Decimal(12) } });
     expect(tx.stockMovement.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ movement_type: "transfer_in", quantity: new Prisma.Decimal(2) }) }));
     expect(tx.stockTransfer.update).toHaveBeenCalledWith({ where: { id: "transfer-1" }, data: { status: "received", received_at: expect.any(Date) } });
+  });
+
+  it("membatalkan transfer terkirim mengembalikan stok ke outlet asal", async () => {
+    tx.$queryRaw
+      .mockResolvedValueOnce([{ id: "transfer-1", status: "sent", from_outlet_id: "source", to_outlet_id: "target", transfer_number: "TRF-1" }])
+      .mockResolvedValueOnce([{ id: "inventory-1", quantity_on_hand: new Prisma.Decimal(0), avg_cost: new Prisma.Decimal(10) }]);
+
+    await service.cancel("biz", "transfer-1", { userId: "user", ip: "127.0.0.1" });
+
+    expect(tx.$queryRaw.mock.calls[1]).toContain("source");
+    expect(tx.inventory.update).toHaveBeenCalledWith({ where: { id: "inventory-1" }, data: { quantity_on_hand: new Prisma.Decimal(2), avg_cost: new Prisma.Decimal(16) } });
+    expect(tx.stockTransfer.update).toHaveBeenCalledWith({ where: { id: "transfer-1" }, data: { status: "cancelled" } });
   });
 
   it("menolak penerimaan berulang", async () => {

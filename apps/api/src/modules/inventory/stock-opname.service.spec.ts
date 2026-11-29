@@ -42,12 +42,15 @@ describe("StockOpnameService", () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
-  it("update hitungan hanya pada baris opname terkait", async () => {
-    tx.$queryRaw.mockResolvedValueOnce([{ id: "opname-1", status: "draft", outlet_id: "outlet-1", opname_number: "OPN-1" }]);
+  const draft = [{ id: "opname-1", status: "draft", outlet_id: "outlet-1", opname_number: "OPN-1" }];
+  const stock = (qty: number) => [{ id: "inventory-1", item_id: "item-1", variant_id: null, quantity_on_hand: new Prisma.Decimal(qty) }];
+
+  it("saat hitungan dimasukkan, stok sistem saat itu menjadi pembanding", async () => {
+    tx.$queryRaw.mockResolvedValueOnce(draft).mockResolvedValueOnce(stock(9));
 
     await service.updateCounts("biz", actor, "opname-1", { items: [{ id: "count-1", counted_qty: 8 }] });
 
-    expect(tx.stockOpnameItem.update).toHaveBeenCalledWith({ where: { id: "count-1" }, data: { counted_qty: new Prisma.Decimal("8") } });
+    expect(tx.stockOpnameItem.update).toHaveBeenCalledWith({ where: { id: "count-1" }, data: { system_qty: new Prisma.Decimal(9), counted_qty: new Prisma.Decimal("8") } });
     expect(tx.stockOpnameItem.update.mock.calls[0][0].data).not.toHaveProperty("difference");
   });
 
@@ -70,10 +73,16 @@ describe("StockOpnameService", () => {
     expect(tx.stockOpname.update).toHaveBeenCalledWith({ where: { id: "opname-1" }, data: { status: "completed", completed_at: expect.any(Date) } });
   });
 
-  it("menolak completion bila inventory berubah sejak snapshot", async () => {
-    tx.$queryRaw
-      .mockResolvedValueOnce([{ id: "opname-1", status: "draft", outlet_id: "outlet-1", opname_number: "OPN-1" }])
-      .mockResolvedValueOnce([{ id: "inventory-1", item_id: "item-1", variant_id: null, quantity_on_hand: new Prisma.Decimal(9) }]);
+  it("penjualan setelah hitungan tidak tertimpa: hanya selisih yang diterapkan", async () => {
+    tx.$queryRaw.mockResolvedValueOnce(draft).mockResolvedValueOnce(stock(7)); // terjual 3 sejak dihitung
+
+    await service.complete("biz", actor, "opname-1");
+
+    expect(tx.inventory.update).toHaveBeenCalledWith({ where: { id: "inventory-1" }, data: { quantity_on_hand: new Prisma.Decimal(5) } });
+  });
+
+  it("menolak completion bila selisih membuat stok negatif", async () => {
+    tx.$queryRaw.mockResolvedValueOnce(draft).mockResolvedValueOnce(stock(1));
 
     await expect(service.complete("biz", actor, "opname-1")).rejects.toThrow(ConflictException);
     expect(tx.inventory.update).not.toHaveBeenCalled();

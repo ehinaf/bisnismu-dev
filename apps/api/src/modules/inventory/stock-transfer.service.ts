@@ -61,8 +61,11 @@ export class StockTransferService {
         const current = new Prisma.Decimal(row.quantity_on_hand);
         const quantity = new Prisma.Decimal(item.quantity);
         if (current.lessThan(quantity)) throw new ConflictException(`Stok item ${item.item_id} tidak cukup untuk transfer`);
+        // HPP saat barang keluar disimpan di mutasi: dipakai saat diterima / dibatalkan.
+        const average = new Prisma.Decimal(row.avg_cost);
+        const unitCost = average.greaterThan(0) ? average : await this.referenceCost(tx, businessId, item.item_id, item.variant_id);
         await tx.inventory.update({ where: { id: row.id }, data: { quantity_on_hand: current.minus(quantity) } });
-        await tx.stockMovement.create({ data: { inventory_id: row.id, movement_type: "transfer_out", quantity: quantity.negated(), reference_type: "stock_transfer", reference_id: transferId, notes: transfer.transfer_number, created_by: userId } });
+        await tx.stockMovement.create({ data: { inventory_id: row.id, movement_type: "transfer_out", quantity: quantity.negated(), unit_cost: unitCost, reference_type: "stock_transfer", reference_id: transferId, notes: transfer.transfer_number, created_by: userId } });
       }
       await tx.stockTransfer.update({ where: { id: transferId }, data: { status: "sent" } });
       await writeAuditLog(tx, { businessId, userId, action: AUDIT_ACTIONS.SEND_STOCK_TRANSFER, entityType: "stock_transfer", entityId: transferId, oldValue: { status: "draft" }, newValue: { status: "sent" }, ip: actor.ip });
@@ -75,14 +78,7 @@ export class StockTransferService {
     return this.prisma.$transaction(async (tx) => {
       const transfer = await this.lockTransfer(tx, businessId, transferId);
       if (transfer.status !== "sent") throw new ConflictException("Hanya transfer terkirim yang dapat diterima");
-      const items = await tx.stockTransferItem.findMany({ where: { stock_transfer_id: transferId }, orderBy: [{ item_id: "asc" }, { variant_id: "asc" }] });
-      for (const item of items) {
-        const row = await this.lockInventory(tx, transfer.to_outlet_id, item.item_id, item.variant_id);
-        const quantity = new Prisma.Decimal(item.quantity);
-        const current = new Prisma.Decimal(row.quantity_on_hand);
-        await tx.inventory.update({ where: { id: row.id }, data: { quantity_on_hand: current.plus(quantity) } });
-        await tx.stockMovement.create({ data: { inventory_id: row.id, movement_type: "transfer_in", quantity, reference_type: "stock_transfer", reference_id: transferId, notes: transfer.transfer_number, created_by: userId } });
-      }
+      await this.putBack(tx, transferId, transfer.to_outlet_id, transfer.transfer_number, userId);
       await tx.stockTransfer.update({ where: { id: transferId }, data: { status: "received", received_at: new Date() } });
       await writeAuditLog(tx, { businessId, userId, action: AUDIT_ACTIONS.RECEIVE_STOCK_TRANSFER, entityType: "stock_transfer", entityId: transferId, oldValue: { status: "sent" }, newValue: { status: "received" }, ip: actor.ip });
       return tx.stockTransfer.findFirstOrThrow({ where: { id: transferId, business_id: businessId }, include: { items: true, from_outlet: true, to_outlet: true } });
@@ -93,11 +89,45 @@ export class StockTransferService {
     const userId = actor.userId;
     return this.prisma.$transaction(async (tx) => {
       const transfer = await this.lockTransfer(tx, businessId, transferId);
-      if (transfer.status !== "draft") throw new ConflictException("Hanya transfer draft yang dapat dibatalkan");
+      if (transfer.status !== "draft" && transfer.status !== "sent") throw new ConflictException("Hanya transfer draft atau terkirim yang dapat dibatalkan");
+      // Barang yang sudah dikirim tetapi belum diterima kembali ke outlet asal.
+      if (transfer.status === "sent") await this.putBack(tx, transferId, transfer.from_outlet_id, `Batal ${transfer.transfer_number}`, userId);
       await tx.stockTransfer.update({ where: { id: transferId }, data: { status: "cancelled" } });
-      await writeAuditLog(tx, { businessId, userId, action: AUDIT_ACTIONS.CANCEL_STOCK_TRANSFER, entityType: "stock_transfer", entityId: transferId, oldValue: { status: "draft" }, newValue: { status: "cancelled" }, ip: actor.ip });
+      await writeAuditLog(tx, { businessId, userId, action: AUDIT_ACTIONS.CANCEL_STOCK_TRANSFER, entityType: "stock_transfer", entityId: transferId, oldValue: { status: transfer.status }, newValue: { status: "cancelled" }, ip: actor.ip });
       return tx.stockTransfer.findFirstOrThrow({ where: { id: transferId, business_id: businessId }, include: { items: true, from_outlet: true, to_outlet: true } });
     });
+  }
+
+  /** Tambah stok transfer ke satu outlet dengan HPP rata-rata bergerak dari harga saat dikirim. */
+  private async putBack(tx: Prisma.TransactionClient, transferId: string, outletId: string, notes: string, userId: string | null) {
+    const sent = await tx.stockMovement.findMany({
+      where: { reference_type: "stock_transfer", reference_id: transferId, movement_type: "transfer_out" },
+      select: { unit_cost: true, inventory: { select: { item_id: true, variant_id: true } } },
+    });
+    const items = await tx.stockTransferItem.findMany({ where: { stock_transfer_id: transferId }, orderBy: [{ item_id: "asc" }, { variant_id: "asc" }] });
+    for (const item of items) {
+      const row = await this.lockInventory(tx, outletId, item.item_id, item.variant_id);
+      const quantity = new Prisma.Decimal(item.quantity);
+      const current = new Prisma.Decimal(row.quantity_on_hand);
+      const average = new Prisma.Decimal(row.avg_cost);
+      const unitCost = sent.find((m) => m.inventory.item_id === item.item_id && m.inventory.variant_id === item.variant_id)?.unit_cost ?? null;
+      let nextAverage = average;
+      if (unitCost?.greaterThan(0)) {
+        // Stok lama kosong atau HPP-nya belum pernah diisi → pakai HPP barang masuk.
+        nextAverage = current.lessThanOrEqualTo(0) || average.lessThanOrEqualTo(0)
+          ? unitCost
+          : current.times(average).plus(quantity.times(unitCost)).dividedBy(current.plus(quantity)).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+      }
+      await tx.inventory.update({ where: { id: row.id }, data: { quantity_on_hand: current.plus(quantity), avg_cost: nextAverage } });
+      await tx.stockMovement.create({ data: { inventory_id: row.id, movement_type: "transfer_in", quantity, unit_cost: unitCost, reference_type: "stock_transfer", reference_id: transferId, notes, created_by: userId } });
+    }
+  }
+
+  /** HPP katalog (item + penyesuaian varian) — dipakai bila stok belum punya HPP rata-rata. */
+  private async referenceCost(tx: Prisma.TransactionClient, businessId: string, itemId: string, variantId: string | null) {
+    const item = await tx.item.findFirst({ where: { id: itemId, business_id: businessId }, select: { cost_price: true } });
+    const variant = variantId ? await tx.itemVariant.findFirst({ where: { id: variantId, item_id: itemId }, select: { cost_adjustment: true } }) : null;
+    return new Prisma.Decimal(item?.cost_price ?? 0).plus(variant?.cost_adjustment ?? 0);
   }
 
   async listOutletPrices(businessId: string, outletId: string) {

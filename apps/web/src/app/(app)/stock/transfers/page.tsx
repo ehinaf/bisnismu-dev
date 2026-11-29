@@ -6,6 +6,7 @@ import { ArrowLeftRight, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -49,6 +50,7 @@ export default function StockTransfersPage() {
   const [variants, setVariants] = useState<ItemVariant[]>([]);
   const [transferVariant, setTransferVariant] = useState("");
   const [selectedPrice, setSelectedPrice] = useState("");
+  const [pendingCancel, setPendingCancel] = useState<StockTransfer | null>(null);
   const [priceValue, setPriceValue] = useState("");
 
   useEffect(() => {
@@ -117,7 +119,7 @@ export default function StockTransfersPage() {
     setError(null);
     try {
       await apiClient.post(`/inventory/transfers/${transfer.id}/${action}`);
-      toast.success(action === "send" ? "Transfer dikirim dan stok sumber dikurangi." : action === "receive" ? "Transfer diterima dan stok tujuan ditambahkan." : "Transfer dibatalkan.");
+      toast.success(action === "send" ? "Transfer dikirim dan stok sumber dikurangi." : action === "receive" ? "Transfer diterima dan stok tujuan ditambahkan." : transfer.status === "sent" ? "Transfer dibatalkan; stok kembali ke outlet asal." : "Transfer dibatalkan.");
       await load();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal memperbarui transfer.");
@@ -196,16 +198,20 @@ export default function StockTransfersPage() {
   }
 
   function openOpname(opname: StockOpname) {
+    setError(null);
     setOpnameDraft(opname);
-    setOpnameCounts(Object.fromEntries(opname.items.map((line) => [line.id, line.counted_qty])));
+    setOpnameCounts({});
   }
 
+  const filledCounts = Object.entries(opnameCounts).filter(([, value]) => value !== "");
+
   async function updateCounts() {
-    if (!opnameDraft) return;
+    if (!opnameDraft || filledCounts.length === 0) return;
     setSaving(true);
     setError(null);
     try {
-      await apiClient.put(`/inventory/opnames/${opnameDraft.id}/counts`, { items: opnameDraft.items.map((line) => ({ id: line.id, counted_qty: Number(opnameCounts[line.id] ?? line.counted_qty) })) });
+      // Hanya baris yang diisi: server membandingkannya dengan stok sistem saat ini.
+      await apiClient.put(`/inventory/opnames/${opnameDraft.id}/counts`, { items: filledCounts.map(([id, value]) => ({ id, counted_qty: Number(value) })) });
       toast.success("Hitungan fisik disimpan.");
       setOpnameDraft(null);
       await load();
@@ -239,7 +245,7 @@ export default function StockTransfersPage() {
             <Card key={transfer.id}><CardContent className="flex flex-col gap-3 p-4">
               <div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-semibold">{transfer.transfer_number}</p><p className="text-sm text-muted-foreground">{transfer.from_outlet.name} → {transfer.to_outlet.name}</p></div><Badge variant={transfer.status === "received" ? "success" : transfer.status === "cancelled" ? "muted" : "warning"}>{STATUS_LABEL[transfer.status]}</Badge></div>
               <ul className="divide-y divide-border rounded-md border border-border">{transfer.items.map((line) => <li key={line.id} className="flex justify-between gap-3 px-3 py-2 text-sm"><span>{line.item.name}{line.variant ? ` · ${line.variant.name}` : ""}</span><span className="tabular-nums">{line.quantity}</span></li>)}</ul>
-              <div className="flex flex-wrap justify-end gap-2">{transfer.status === "draft" && <><Button size="sm" variant="outline" onClick={() => void changeStatus(transfer, "cancel")}>Batalkan</Button><Button size="sm" onClick={() => void changeStatus(transfer, "send")}>Kirim & kurangi stok</Button></>}{transfer.status === "sent" && <Button size="sm" onClick={() => void changeStatus(transfer, "receive")}>Terima & tambah stok</Button>}</div>
+              <div className="flex flex-wrap justify-end gap-2">{transfer.status === "draft" && <><Button size="sm" variant="outline" onClick={() => void changeStatus(transfer, "cancel")}>Batalkan</Button><Button size="sm" onClick={() => void changeStatus(transfer, "send")}>Kirim & kurangi stok</Button></>}{transfer.status === "sent" && <><Button size="sm" variant="outline" onClick={() => setPendingCancel(transfer)}>Batalkan pengiriman</Button><Button size="sm" onClick={() => void changeStatus(transfer, "receive")}>Terima & tambah stok</Button></>}</div>
             </CardContent></Card>
           ))}</div>
         )
@@ -257,8 +263,33 @@ export default function StockTransfersPage() {
         </div>
       )}
       <Modal open={opnameDraft !== null} onClose={() => setOpnameDraft(null)} title={`Hitungan ${opnameDraft?.opname_number ?? "stock opname"}`}>
-        <div className="flex max-h-[70vh] flex-col gap-3 overflow-y-auto">{opnameDraft?.items.map((line) => <div key={line.id} className="grid grid-cols-[1fr_7rem] items-center gap-3 border-b border-border pb-2"><Label htmlFor={`count-${line.id}`}>{line.item.name}{line.variant ? ` · ${line.variant.name}` : ""}<span className="block text-xs text-muted-foreground">Sistem {line.system_qty}{line.item.unit ? ` ${line.item.unit.symbol}` : ""}</span></Label><Input id={`count-${line.id}`} type="number" min="0" step="any" value={opnameCounts[line.id] ?? line.counted_qty} onChange={(event) => setOpnameCounts((current) => ({ ...current, [line.id]: event.target.value }))} /></div>)}<div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setOpnameDraft(null)}>Tutup</Button><Button disabled={saving} onClick={() => void updateCounts()}>{saving ? "Menyimpan..." : "Simpan hitungan"}</Button></div></div>
+        <div className="flex max-h-[70vh] flex-col gap-3 overflow-y-auto">
+          <p className="text-xs text-muted-foreground">Isi hanya barang yang Anda hitung sekarang. Selisih dihitung terhadap stok saat disimpan, jadi penjualan sesudahnya tidak tertimpa.</p>
+          {opnameDraft?.items.map((line) => (
+            <div key={line.id} className="grid grid-cols-[1fr_7rem] items-center gap-3 border-b border-border pb-2">
+              <Label htmlFor={`count-${line.id}`}>
+                {line.item.name}{line.variant ? ` · ${line.variant.name}` : ""}
+                <span className="block text-xs text-muted-foreground">Sistem {Number(line.system_qty)}{line.item.unit ? ` ${line.item.unit.symbol}` : ""} · Fisik {Number(line.counted_qty)}</span>
+              </Label>
+              <Input id={`count-${line.id}`} type="number" min="0" step="any" placeholder="Hitung" value={opnameCounts[line.id] ?? ""} onChange={(event) => setOpnameCounts((current) => ({ ...current, [line.id]: event.target.value }))} />
+            </div>
+          ))}
+          {error && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
+          <div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setOpnameDraft(null)}>Tutup</Button><Button disabled={saving || filledCounts.length === 0} onClick={() => void updateCounts()}>{saving ? "Menyimpan..." : "Simpan hitungan"}</Button></div>
+        </div>
       </Modal>
+      <ConfirmDialog
+        open={pendingCancel !== null}
+        title="Batalkan pengiriman"
+        description={pendingCancel ? `Stok ${pendingCancel.transfer_number} akan kembali ke ${pendingCancel.from_outlet.name}. Lakukan hanya bila barang tidak sampai ke tujuan.` : ""}
+        confirmLabel="Batalkan transfer"
+        destructive
+        onConfirm={() => {
+          if (pendingCancel) void changeStatus(pendingCancel, "cancel");
+          setPendingCancel(null);
+        }}
+        onClose={() => setPendingCancel(null)}
+      />
       <Modal open={formOpen} onClose={() => setFormOpen(false)} title="Buat transfer stok">
         <div className="flex flex-col gap-4">
           <div className="grid gap-3 sm:grid-cols-2"><div className="flex flex-col gap-1.5"><Label htmlFor="source-outlet">Dari outlet</Label><Select id="source-outlet" value={sourceOutlet} onChange={(event) => setSourceOutlet(event.target.value)}><option value="">Pilih outlet</option>{outlets.map((outlet) => <option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}</Select></div><div className="flex flex-col gap-1.5"><Label htmlFor="target-outlet">Ke outlet</Label><Select id="target-outlet" value={targetOutlet} onChange={(event) => setTargetOutlet(event.target.value)}><option value="">Pilih outlet</option>{outlets.filter((outlet) => outlet.id !== sourceOutlet).map((outlet) => <option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}</Select></div></div>
