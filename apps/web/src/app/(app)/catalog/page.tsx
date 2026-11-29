@@ -18,7 +18,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
 import { SkeletonStatCards } from "@/components/ui/skeleton";
 import { StatCard } from "@/components/ui/stat-card";
-import { apiClient, ApiError } from "@/lib/api-client";
+import { apiClient, ApiError, assetUrl } from "@/lib/api-client";
 import { ITEM_TYPE_LABEL, marginOf } from "@/lib/catalog";
 import { formatCurrency, formatPercent } from "@/lib/format";
 import { useManagementGuard } from "@/lib/hooks/use-management-guard";
@@ -77,6 +77,14 @@ export default function CatalogPage() {
   }, [ready, load]);
 
   const openEditor = (item: Row | null) => setEditor({ key: Date.now(), item });
+  // Produk baru: sorot jenis yang paling sering dipakai usaha ini (laundry → Jasa, warung → Barang).
+  const defaultType = useMemo<ItemType>(() => {
+    const tally = new Map<ItemType, number>();
+    for (const i of items) if (i.item_type !== "ingredient") tally.set(i.item_type, (tally.get(i.item_type) ?? 0) + 1);
+    let best: ItemType = "product";
+    for (const [t, n] of tally) if (n > (tally.get(best) ?? 0)) best = t;
+    return best;
+  }, [items]);
 
   async function handleDeactivate() {
     if (!pendingDeactivate) return;
@@ -167,7 +175,7 @@ export default function CatalogPage() {
     <span className="flex min-w-0 items-center gap-3">
       {i.image_url ? (
         // eslint-disable-next-line @next/next/no-img-element -- URL foto bebas dari pengguna
-        <img src={i.image_url} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover" />
+        <img src={assetUrl(i.image_url)!} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover" />
       ) : (
         <AvatarBlock name={i.name} seed={i.category_id} />
       )}
@@ -389,6 +397,7 @@ export default function CatalogPage() {
         <ItemFormModal
           key={editor.key}
           item={editor.item}
+          defaultType={defaultType}
           categories={categories}
           units={units}
           onCategoryAdded={(c) => setCategories((prev) => [...prev, c])}

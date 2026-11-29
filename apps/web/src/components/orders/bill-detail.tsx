@@ -14,6 +14,7 @@ import { addMoney } from "@/lib/money";
 import { billItemCount, holdTimeLabel, itemOptionsLabel } from "@/lib/held-orders";
 import { cn } from "@/lib/utils";
 import type { CheckoutQuote, DiningTable, OpenBillTransaction } from "@/lib/types";
+import { assetUrl } from "@/lib/api-client";
 
 type Thumb = { categoryId: string | null; imageUrl: string | null };
 
@@ -102,7 +103,7 @@ export function BillDetail({
                 >
                   {thumb?.imageUrl ? (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={thumb.imageUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
+                    <img src={assetUrl(thumb.imageUrl)!} alt="" className="absolute inset-0 h-full w-full object-cover" />
                   ) : (
                     productInitials(item.item_name_snapshot)
                   )}

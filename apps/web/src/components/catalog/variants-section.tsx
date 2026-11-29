@@ -26,7 +26,17 @@ interface FormState {
 
 // Varian = pilihan ukuran/rasa/warna dengan harga & stok sendiri. Kasir wajib
 // memilih varian saat menjual item ini; stok varian diisi di menu Stok.
-export function VariantsSection({ itemId, basePrice, trackStock }: { itemId: string; basePrice: number; trackStock: boolean }) {
+export function VariantsSection({
+  itemId,
+  basePrice,
+  trackStock,
+  onCountChange,
+}: {
+  itemId: string;
+  basePrice: number;
+  trackStock: boolean;
+  onCountChange?: (count: number) => void;
+}) {
   const [variants, setVariants] = useState<ItemVariant[] | null>(null);
   const [form, setForm] = useState<FormState | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -35,10 +45,14 @@ export function VariantsSection({ itemId, basePrice, trackStock }: { itemId: str
 
   const load = useCallback(async () => {
     try {
-      setVariants(await apiClient.get<ItemVariant[]>(`/catalog/items/${itemId}/variants`));
+      const rows = await apiClient.get<ItemVariant[]>(`/catalog/items/${itemId}/variants`);
+      setVariants(rows);
+      onCountChange?.(rows.length);
     } catch {
       setVariants([]);
     }
+    // onCountChange sengaja tidak jadi dependensi (callback inline dari induk).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [itemId]);
 
   useEffect(() => {
@@ -97,15 +111,12 @@ export function VariantsSection({ itemId, basePrice, trackStock }: { itemId: str
   }
 
   return (
-    <section id="variants" className="flex flex-col gap-3 border-t border-border pt-4">
+    <div className="flex flex-col gap-3">
       <div className="flex items-start justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-semibold">Varian</h3>
-          <p className="text-xs text-muted-foreground">
-            Ukuran, rasa, atau warna dengan harga sendiri — kasir memilih varian saat menjual.
-            {trackStock && " Stok tiap varian diisi di menu Stok."}
-          </p>
-        </div>
+        <p className="text-xs text-muted-foreground">
+          Kasir wajib memilih salah satu varian saat menjual produk ini.
+          {trackStock && " Stok tiap varian diisi di menu Stok."}
+        </p>
         <Button type="button" size="sm" variant="outline" onClick={openCreate} className="shrink-0">
           <Plus className="h-4 w-4" /> Varian
         </Button>
@@ -211,6 +222,6 @@ export function VariantsSection({ itemId, basePrice, trackStock }: { itemId: str
         onConfirm={handleDelete}
         onClose={() => setPendingDelete(null)}
       />
-    </section>
+    </div>
   );
 }

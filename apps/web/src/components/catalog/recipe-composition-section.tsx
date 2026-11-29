@@ -43,7 +43,19 @@ type CompositionResponse = {
   component_variant?: { name: string } | null;
 };
 
-export function RecipeCompositionSection({ itemId, itemType }: { itemId: string; itemType: ItemDetail["item_type"] }) {
+export function RecipeCompositionSection({
+  itemId,
+  itemType,
+  onCountChange,
+  onDirtyChange,
+}: {
+  itemId: string;
+  itemType: ItemDetail["item_type"];
+  /** Jumlah baris yang SUDAH tersimpan di server. */
+  onCountChange?: (count: number) => void;
+  /** true = ada perubahan komposisi yang belum disimpan. */
+  onDirtyChange?: (dirty: boolean) => void;
+}) {
   const mode: Mode = itemType === "bundle" ? "bundle" : "recipe";
   const [lines, setLines] = useState<CompositionLine[]>([]);
   const [items, setItems] = useState<ItemDetail[]>([]);
@@ -53,6 +65,12 @@ export function RecipeCompositionSection({ itemId, itemType }: { itemId: string;
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
+
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- callback inline dari induk
+  }, [dirty]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -72,6 +90,8 @@ export function RecipeCompositionSection({ itemId, itemType }: { itemId: string;
         unit_symbol: line.ingredient_item?.unit?.symbol ?? line.component_item?.unit?.symbol ?? null,
         quantity: (mode === "recipe" ? line.quantity_used : line.quantity) ?? "0",
       })));
+      onCountChange?.(composition.length);
+      setDirty(false);
       if (mode === "recipe") {
         setTargetVariants(await apiClient.get<ItemVariant[]>(`/catalog/items/${itemId}/variants`));
       }
@@ -80,6 +100,7 @@ export function RecipeCompositionSection({ itemId, itemType }: { itemId: string;
     } finally {
       setLoading(false);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- callback inline dari induk
   }, [itemId, mode]);
 
   useEffect(() => {
@@ -119,6 +140,7 @@ export function RecipeCompositionSection({ itemId, itemType }: { itemId: string;
       unit_symbol: null,
       quantity: draft.quantity,
     }]);
+    setDirty(true);
     setDraft({ item_id: "", variant_id: "", quantity: "1" });
   }
 
@@ -155,15 +177,12 @@ export function RecipeCompositionSection({ itemId, itemType }: { itemId: string;
   const selectableVariants = mode === "recipe" ? targetVariants : componentVariants;
 
   return (
-    <section className="flex flex-col gap-3 border-t border-border pt-4">
-      <div>
-        <h3 className="text-sm font-semibold">{mode === "recipe" ? "Resep / Bahan Baku" : "Komponen Paket"}</h3>
-        <p className="text-xs text-muted-foreground">
-          {mode === "recipe"
-            ? "Bahan yang stoknya dikurangi saat item ini terjual. Pilih varian produk bila resepnya berbeda."
-            : "Isi paket yang stoknya dikurangi saat paket ini terjual."}
-        </p>
-      </div>
+    <div className="flex flex-col gap-3">
+      <p className="text-xs text-muted-foreground">
+        {mode === "recipe"
+          ? "Tiap 1 produk terjual, stok bahan di bawah ini berkurang sesuai jumlahnya. Pilih varian produk bila resepnya berbeda."
+          : "Tiap 1 paket terjual, stok produk di bawah ini ikut berkurang."}
+      </p>
 
       {loading ? <SkeletonRegion label="Memuat komposisi"><SkeletonRows rows={2} className="rounded-lg border border-border bg-card" /></SkeletonRegion> : (
         <>
@@ -179,7 +198,10 @@ export function RecipeCompositionSection({ itemId, itemType }: { itemId: string;
                       {line.quantity}{line.unit_symbol ? ` ${line.unit_symbol}` : ""} per item
                     </p>
                   </div>
-                  <Button type="button" size="sm" variant="ghost" aria-label={`Hapus ${line.item_name}`} onClick={() => setLines((current) => current.filter((candidate) => candidate.id !== line.id))}>
+                  <Button type="button" size="sm" variant="ghost" aria-label={`Hapus ${line.item_name}`} onClick={() => {
+                    setLines((current) => current.filter((candidate) => candidate.id !== line.id));
+                    setDirty(true);
+                  }}>
                     <Trash2 className="h-4 w-4" />
                   </Button>
                 </li>
@@ -209,11 +231,14 @@ export function RecipeCompositionSection({ itemId, itemType }: { itemId: string;
             <Button type="button" variant="outline" onClick={addLine} className="min-h-10"><Plus className="h-4 w-4" /> Tambah</Button>
           </div>
           {error && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
-          <div className="flex justify-end">
-            <Button type="button" onClick={save} disabled={saving}>{saving ? "Menyimpan..." : "Simpan komposisi"}</Button>
+          <div className="flex items-center justify-end gap-3">
+            {dirty && <span className="text-xs font-medium text-warning">Belum disimpan</span>}
+            <Button type="button" onClick={save} disabled={saving || !dirty}>
+              {saving ? "Menyimpan..." : mode === "recipe" ? "Simpan resep" : "Simpan isi paket"}
+            </Button>
           </div>
         </>
       )}
-    </section>
+    </div>
   );
 }

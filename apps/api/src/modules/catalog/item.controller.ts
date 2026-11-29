@@ -1,10 +1,12 @@
-import { Body, Controller, Delete, Get, Ip, Param, Patch, Post, Put, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Ip, Param, Patch, Post, Put, UploadedFile, UseGuards, UseInterceptors } from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { RolesGuard } from "../../common/guards/roles.guard";
 import { Roles } from "../../common/decorators/roles.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import type { JwtPayload } from "../../common/interfaces/jwt-payload.interface";
 import { ItemService } from "./item.service";
+import { ItemImageService, MAX_ITEM_IMAGE_BYTES, type UploadedImage } from "./item-image.service";
 import { VariantService } from "./variant.service";
 import { PriceTierService } from "./price-tier.service";
 import { ItemModifierGroupService } from "./item-modifier-group.service";
@@ -27,6 +29,7 @@ export class ItemController {
     private readonly priceTierService: PriceTierService,
     private readonly itemModifierGroupService: ItemModifierGroupService,
     private readonly recipeService: RecipeService,
+    private readonly itemImageService: ItemImageService,
   ) {}
 
   @Get()
@@ -63,6 +66,23 @@ export class ItemController {
   @Delete(":id")
   remove(@CurrentUser() user: JwtPayload, @Param("id") id: string) {
     return this.itemService.softDelete(user.business_id, id);
+  }
+
+  // Foto produk: multipart field "file". Batas ukuran juga dipasang di multer
+  // supaya berkas raksasa ditolak sebelum seluruhnya masuk memori.
+  @UseGuards(RolesGuard)
+  @Roles("owner", "admin", "manager")
+  @Post(":id/image")
+  @UseInterceptors(FileInterceptor("file", { limits: { fileSize: MAX_ITEM_IMAGE_BYTES, files: 1 } }))
+  uploadImage(@CurrentUser() user: JwtPayload, @Param("id") id: string, @UploadedFile() file: UploadedImage | undefined) {
+    return this.itemImageService.upload(user.business_id, id, file);
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles("owner", "admin", "manager")
+  @Delete(":id/image")
+  removeImage(@CurrentUser() user: JwtPayload, @Param("id") id: string) {
+    return this.itemImageService.remove(user.business_id, id);
   }
 
   @Get(":id/variants")

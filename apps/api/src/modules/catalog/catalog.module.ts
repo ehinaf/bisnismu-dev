@@ -5,6 +5,7 @@ import { UnitController } from "./unit.controller";
 import { UnitService } from "./unit.service";
 import { ItemController } from "./item.controller";
 import { ItemService } from "./item.service";
+import { ItemImageService } from "./item-image.service";
 import { VariantService } from "./variant.service";
 import { PriceTierService } from "./price-tier.service";
 import { ItemModifierGroupService } from "./item-modifier-group.service";
@@ -19,6 +20,7 @@ import { RecipeService } from "./recipe.service";
     CategoryService,
     UnitService,
     ItemService,
+    ItemImageService,
     VariantService,
     PriceTierService,
     ItemModifierGroupService,

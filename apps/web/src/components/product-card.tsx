@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import { Check, Plus } from "lucide-react";
+import { assetUrl } from "@/lib/api-client";
 import { categoryHue, productInitials } from "@/lib/category-colors";
 import { formatCurrency } from "@/lib/format";
 import type { TileStock } from "@/lib/pos-stock";
@@ -69,7 +70,7 @@ export function ProductCard({
       >
         {item.image_url ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={item.image_url} alt="" className="absolute inset-0 h-full w-full object-cover" />
+          <img src={assetUrl(item.image_url)!} alt="" className="absolute inset-0 h-full w-full object-cover" />
         ) : (
           <span aria-hidden className="text-xl font-semibold tracking-wide xl:text-2xl 2xl:text-3xl">
             {productInitials(item.name)}

@@ -49,7 +49,9 @@ async function refreshAccessToken(): Promise<string | null> {
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = "GET", body, auth = true, _retried = false } = options;
 
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
+  // FormData (unggah berkas): browser yang mengisi Content-Type + boundary multipart.
+  const isForm = typeof FormData !== "undefined" && body instanceof FormData;
+  const headers: Record<string, string> = isForm ? {} : { "Content-Type": "application/json" };
   if (auth) {
     const token = getToken();
     if (token) headers.Authorization = `Bearer ${token}`;
@@ -58,7 +60,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   const res = await fetch(`${API_BASE_URL}${path}`, {
     method,
     headers,
-    body: body ? JSON.stringify(body) : undefined,
+    body: isForm ? (body as FormData) : body ? JSON.stringify(body) : undefined,
     credentials: "include",
   });
 
@@ -96,6 +98,15 @@ async function download(path: string): Promise<Blob> {
   return res.blob();
 }
 
+/**
+ * URL tampilan untuk berkas unggahan API (mis. foto produk "/uploads/...").
+ * URL absolut / blob: / data: dikembalikan apa adanya.
+ */
+export function assetUrl(path: string | null | undefined): string | null {
+  if (!path) return null;
+  return path.startsWith("/uploads/") ? `${API_BASE_URL}${path}` : path;
+}
+
 export const apiClient = {
   get: <T>(path: string) => request<T>(path, { method: "GET" }),
   // Endpoint tanpa login (mis. struk publik) — tanpa token & tanpa coba refresh.
@@ -105,5 +116,6 @@ export const apiClient = {
   patch: <T>(path: string, body?: unknown) => request<T>(path, { method: "PATCH", body }),
   put: <T>(path: string, body?: unknown) => request<T>(path, { method: "PUT", body }),
   delete: <T>(path: string) => request<T>(path, { method: "DELETE" }),
+  upload: <T>(path: string, form: FormData) => request<T>(path, { method: "POST", body: form }),
   download,
 };

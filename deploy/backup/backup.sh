@@ -2,7 +2,8 @@
 # Backup harian PostgreSQL BisnisMu (dijalankan layanan `backup` di compose).
 #   - terjadwal: setiap hari pukul $BACKUP_TIME (zona waktu $TZ)
 #   - manual:    docker compose run --rm backup now
-# File: $BACKUP_DIR/bisnismu-YYYYmmdd-HHMMSS.dump (format custom pg_dump),
+# File: $BACKUP_DIR/bisnismu-YYYYmmdd-HHMMSS.dump (format custom pg_dump)
+# + bisnismu-foto-YYYYmmdd-HHMMSS.tar.gz (foto produk dari volume uploads),
 # file lebih tua dari $BACKUP_RETENTION_DAYS hari dihapus.
 set -eu
 
@@ -17,7 +18,13 @@ run_backup() {
   pg_dump --format=custom --file="$file.partial"
   mv "$file.partial" "$file"
   echo "[backup] $(date '+%F %T') selesai: $file ($(du -h "$file" | cut -f1))"
-  find "$BACKUP_DIR" -name 'bisnismu-*.dump' -mtime +"$RETENTION" -print -delete | sed 's/^/[backup] dihapus (lewat retensi): /'
+  if [ -d /uploads ]; then
+    photos="$BACKUP_DIR/bisnismu-foto-$stamp.tar.gz"
+    tar -czf "$photos.partial" -C /uploads .
+    mv "$photos.partial" "$photos"
+    echo "[backup] foto produk: $photos ($(du -h "$photos" | cut -f1))"
+  fi
+  find "$BACKUP_DIR" \( -name 'bisnismu-*.dump' -o -name 'bisnismu-foto-*.tar.gz' \) -mtime +"$RETENTION" -print -delete | sed 's/^/[backup] dihapus (lewat retensi): /'
 }
 
 if [ "${1:-}" = "now" ]; then

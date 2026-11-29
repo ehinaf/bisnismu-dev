@@ -6,6 +6,7 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import cookieParser from "cookie-parser";
 import { AppModule } from "./app.module";
 import { parseTrustProxy } from "./common/utils/trust-proxy";
+import { UPLOAD_URL_PREFIX, uploadDir } from "./common/utils/uploads";
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
@@ -17,6 +18,16 @@ async function bootstrap() {
     credentials: true,
   });
   app.use(cookieParser());
+  // Foto produk. Nama berkas acak (UUID) & tidak pernah ditimpa → aman di-cache lama.
+  app.useStaticAssets(uploadDir(), {
+    prefix: UPLOAD_URL_PREFIX,
+    index: false,
+    dotfiles: "deny",
+    fallthrough: false,
+    immutable: true,
+    maxAge: "365d",
+    setHeaders: (res) => res.setHeader("X-Content-Type-Options", "nosniff"),
+  });
   app.useGlobalPipes(
     new ValidationPipe({
       whitelist: true,

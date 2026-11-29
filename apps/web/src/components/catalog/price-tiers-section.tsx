@@ -28,7 +28,7 @@ const normalize = (text: string) => text.trim().replace(",", ".");
 const quantityLabel = (value: string) => Number(value).toLocaleString("id-ID", { maximumFractionDigits: 3 });
 
 // Harga grosir: harga satuan berubah mulai jumlah tertentu, dihitung server per baris keranjang.
-export function PriceTiersSection({ itemId }: { itemId: string }) {
+export function PriceTiersSection({ itemId, onCountChange }: { itemId: string; onCountChange?: (count: number) => void }) {
   const [tiers, setTiers] = useState<PriceTier[] | null>(null);
   const [variants, setVariants] = useState<ItemVariant[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -46,11 +46,13 @@ export function PriceTiersSection({ itemId }: { itemId: string }) {
       ]);
       setTiers(rows);
       setVariants(options);
+      onCountChange?.(rows.length);
       return options;
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal memuat harga grosir.");
       return [];
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- callback inline dari induk
   }, [itemId]);
 
   useEffect(() => {
@@ -127,14 +129,11 @@ export function PriceTiersSection({ itemId }: { itemId: string }) {
   }
 
   return (
-    <section className="flex flex-col gap-3 border-t border-border pt-4">
+    <div className="flex flex-col gap-3">
       <div className="flex items-start justify-between gap-3">
-        <div>
-          <h3 className="text-sm font-semibold">Harga grosir</h3>
-          <p className="text-xs text-muted-foreground">
-            Harga satuan berbeda untuk jumlah tertentu dalam satu baris keranjang. Bila beberapa cocok, jumlah minimal terbesar yang dipakai.
-          </p>
-        </div>
+        <p className="text-xs text-muted-foreground">
+          Mis. beli 12 ke atas harga Rp 4.500/pcs. Bila beberapa aturan cocok, jumlah minimal terbesar yang dipakai.
+        </p>
         <Button type="button" size="sm" variant="outline" onClick={() => void openCreate()} className="shrink-0">
           <Plus className="h-4 w-4" /> Harga
         </Button>
@@ -225,6 +224,6 @@ export function PriceTiersSection({ itemId }: { itemId: string }) {
         onConfirm={() => void handleDelete()}
         onClose={() => setPendingDelete(null)}
       />
-    </section>
+    </div>
   );
 }

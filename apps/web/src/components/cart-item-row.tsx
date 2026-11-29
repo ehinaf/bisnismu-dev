@@ -7,6 +7,7 @@ import type { CartItem } from "@/lib/stores/cart-store";
 import { lineSubtotal } from "@/lib/pos-pricing";
 import { formatQuantity } from "@/lib/stock";
 import { cn } from "@/lib/utils";
+import { assetUrl } from "@/lib/api-client";
 
 // Baris keranjang ala "nota aktif": thumbnail (foto / warna kategori + inisial,
 // sama dengan kartu produk), nama & pilihan, stepper ringkas; kanan = total
@@ -49,7 +50,7 @@ export function CartItemRow({
       >
         {thumb?.imageUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={thumb.imageUrl} alt="" className="absolute inset-0 h-full w-full object-cover" />
+          <img src={assetUrl(thumb.imageUrl)!} alt="" className="absolute inset-0 h-full w-full object-cover" />
         ) : (
           productInitials(item.name)
         )}

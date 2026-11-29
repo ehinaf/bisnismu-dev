@@ -41,6 +41,8 @@ COPY --from=prod-deps /repo ./
 COPY --from=build /repo/packages/db/dist packages/db/dist
 COPY --from=build /repo/packages/types packages/types
 COPY --from=build /repo/apps/api/dist apps/api/dist
+# Folder foto produk (volume "uploads") harus milik user node agar bisa ditulis.
+RUN mkdir -p /repo/apps/api/uploads && chown node:node /repo/apps/api/uploads
 USER node
 WORKDIR /repo/apps/api
 EXPOSE 3001

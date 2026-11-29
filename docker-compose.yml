@@ -54,6 +54,9 @@ services:
       # Hop di jaringan privat (Caddy, cloudflared) dipercaya → req.ip = IP klien asli.
       TRUST_PROXY: ${TRUST_PROXY:-loopback,linklocal,uniquelocal}
       TZ: ${TZ:-Asia/Jakarta}
+      UPLOAD_DIR: /repo/apps/api/uploads
+    volumes:
+      - uploads:/repo/apps/api/uploads
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -105,6 +108,7 @@ services:
       TZ: ${TZ:-Asia/Jakarta}
     volumes:
       - ./deploy/backup/backup.sh:/backup.sh:ro
+      - uploads:/uploads:ro
       # Arahkan BACKUP_DIR ke mount NAS supaya backup tidak ikut hilang bila VM rusak.
       - ${BACKUP_DIR:-./backups}:/backups
     depends_on:
@@ -114,3 +118,4 @@ services:
 volumes:
   pgdata:
   caddy_data:
+  uploads:
