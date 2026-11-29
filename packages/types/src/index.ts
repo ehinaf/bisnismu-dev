@@ -189,6 +189,8 @@ export interface PaymentChannel {
 // Hasil POST /transactions/quote & /transactions/:id/quote — angka final dari
 // server (diskon otomatis, voucher, pajak, pembulatan) sebelum pembayaran.
 export interface CheckoutQuote {
+  /** Harga per baris keranjang (urutan sama dengan permintaan); tidak ada pada quote open bill. */
+  lines?: { unit_price: string; subtotal: string }[];
   subtotal: string;
   discount_total: string;
   discounts: { name: string; amount: string }[];
@@ -655,4 +657,27 @@ export interface Voucher {
   start_date: string | null;
   end_date: string | null;
   is_active: boolean;
+}
+
+export interface ModifierDetail {
+  id: string;
+  name: string;
+  /** Selisih harga (Decimal string, boleh negatif). */
+  price_adjustment: string;
+  /** Bahan yang stoknya ikut terpotong saat modifier terjual. */
+  ingredient_item_id: string | null;
+  ingredient_qty: string | null;
+  is_active: boolean;
+}
+
+// GET /catalog/modifier-groups
+export interface ModifierGroupDetail {
+  id: string;
+  name: string;
+  selection_type: "single" | "multiple";
+  is_required: boolean;
+  min_select: number;
+  max_select: number;
+  modifiers: ModifierDetail[];
+  _count: { item_modifier_groups: number };
 }

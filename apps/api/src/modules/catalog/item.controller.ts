@@ -105,8 +105,13 @@ export class ItemController {
   @UseGuards(RolesGuard)
   @Roles("owner", "admin", "manager")
   @Post(":id/price-tiers")
-  createPriceTier(@CurrentUser() user: JwtPayload, @Param("id") id: string, @Body() dto: CreatePriceTierDto) {
-    return this.priceTierService.create(user.business_id, id, dto);
+  createPriceTier(
+    @CurrentUser() user: JwtPayload,
+    @Param("id") id: string,
+    @Body() dto: CreatePriceTierDto,
+    @Ip() ip: string,
+  ) {
+    return this.priceTierService.create(user.business_id, id, dto, { userId: user.sub, ip });
   }
 
   @UseGuards(RolesGuard)
@@ -117,8 +122,21 @@ export class ItemController {
     @Param("id") id: string,
     @Param("tierId") tierId: string,
     @Body() dto: UpdatePriceTierDto,
+    @Ip() ip: string,
   ) {
-    return this.priceTierService.update(user.business_id, id, tierId, dto);
+    return this.priceTierService.update(user.business_id, id, tierId, dto, { userId: user.sub, ip });
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles("owner", "admin", "manager")
+  @Delete(":id/price-tiers/:tierId")
+  removePriceTier(
+    @CurrentUser() user: JwtPayload,
+    @Param("id") id: string,
+    @Param("tierId") tierId: string,
+    @Ip() ip: string,
+  ) {
+    return this.priceTierService.softDelete(user.business_id, id, tierId, { userId: user.sub, ip });
   }
 
   @Get(":id/recipe")

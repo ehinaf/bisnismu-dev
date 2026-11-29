@@ -119,6 +119,8 @@ interface CheckoutPricing {
 }
 
 export interface CheckoutQuote {
+  /** Hanya pada quote keranjang. */
+  lines?: Array<{ unit_price: Prisma.Decimal; subtotal: Prisma.Decimal }>;
   subtotal: Prisma.Decimal;
   discount_total: Prisma.Decimal;
   discounts: Array<{ name: string; amount: Prisma.Decimal }>;
@@ -340,7 +342,11 @@ export class SalesService {
       timeZone,
       lockVoucher: false,
     });
-    return this.toQuote(subtotal, pricing);
+    return {
+      ...this.toQuote(subtotal, pricing),
+      // Harga per baris (urutan = dto.items): tier grosir & harga outlet hanya diketahui server.
+      lines: resolvedItems.map((line) => ({ unit_price: line.unit_price, subtotal: line.subtotal })),
+    };
   }
 
   async quoteBill(businessId: string, transactionId: string, dto: QuoteBillDto): Promise<CheckoutQuote> {
@@ -1546,6 +1552,7 @@ export class SalesService {
           where: {
             item_id: item.id,
             variant_id: variant?.id ?? null,
+            deleted_at: null,
             min_qty: { lte: quantity },
             OR: [{ max_qty: null }, { max_qty: { gte: quantity } }],
           },

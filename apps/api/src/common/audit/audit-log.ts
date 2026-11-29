@@ -47,6 +47,9 @@ export const AUDIT_ACTIONS = {
   DELETE_MODIFIER_GROUP: "delete_modifier_group",
   CREATE_MODIFIER: "create_modifier",
   UPDATE_MODIFIER: "update_modifier",
+  CREATE_PRICE_TIER: "create_price_tier",
+  UPDATE_PRICE_TIER: "update_price_tier",
+  DELETE_PRICE_TIER: "delete_price_tier",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];

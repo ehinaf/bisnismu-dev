@@ -244,7 +244,8 @@ CREATE TABLE price_tiers (
     variant_id      UUID REFERENCES item_variants(id) ON DELETE CASCADE,
     min_qty         NUMERIC(12,3) NOT NULL,
     max_qty         NUMERIC(12,3),
-    price           NUMERIC(14,2) NOT NULL
+    price           NUMERIC(14,2) NOT NULL,
+    deleted_at      TIMESTAMPTZ
 );
 CREATE INDEX idx_price_tiers_item ON price_tiers(item_id);
 
