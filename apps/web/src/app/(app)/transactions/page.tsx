@@ -42,7 +42,7 @@ export default function TransactionsPage() {
   const router = useRouter();
   const activeOutletId = useOutletStore((s) => s.activeOutletId);
   const { session: drawerSession } = useCashdrawer();
-  const { refresh: refreshOpenOrders } = useOpenOrdersCount();
+  const { count: openOrdersCount, refresh: refreshOpenOrders } = useOpenOrdersCount();
 
   const items = useCartStore((s) => s.items);
   const addLine = useCartStore((s) => s.addLine);
@@ -142,6 +142,18 @@ export default function TransactionsPage() {
   const visibleItems = filtered.slice(0, visibleCount);
   const activeCategory = activeCategoryId ? categories.find((c) => c.id === activeCategoryId) : undefined;
   const categoryNames = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
+  const categoryCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const item of catalogItems) {
+      if (item.category_id) counts.set(item.category_id, (counts.get(item.category_id) ?? 0) + 1);
+    }
+    return counts;
+  }, [catalogItems]);
+  const hasFilter = query.trim().length > 0 || activeCategoryId !== null;
+  function resetFilters() {
+    setQuery("");
+    setActiveCategoryId(null);
+  }
   // Thumbnail baris keranjang (warna kategori / foto), sama dengan kartu produk.
   const cartThumbs = useMemo(
     () => new Map(catalogItems.map((i) => [i.id, { categoryId: i.category_id, imageUrl: i.image_url }])),
@@ -226,7 +238,11 @@ export default function TransactionsPage() {
   const canTransact = items.length > 0 && !!activeOutletId;
 
   async function handleHoldOrder() {
-    if (!activeOutletId || items.length === 0) return;
+    if (!activeOutletId) return;
+    if (items.length === 0) {
+      toast.info("Keranjang masih kosong — tidak ada order yang bisa ditahan.");
+      return;
+    }
     setHolding(true);
     setSubmitError(null);
     try {
@@ -384,16 +400,33 @@ export default function TransactionsPage() {
       <div className="flex min-h-0 flex-1 gap-3 p-3">
         <div className="flex min-w-0 flex-1 flex-col gap-3">
           <section aria-label="Katalog produk" className="shrink-0 rounded-xl border border-border bg-card p-3 sm:p-4">
-            <div className="mb-3 hidden items-baseline justify-between gap-3 sm:flex">
-              <h1 className="text-base font-semibold">Katalog Produk</h1>
+            <div className="mb-3 hidden items-start justify-between gap-3 sm:flex">
+              <div className="min-w-0 leading-tight">
+                <h1 className="text-base font-semibold">Katalog Produk</h1>
+                <p className="mt-0.5 hidden truncate text-xs text-muted-foreground xl:block">
+                  Ketuk produk untuk menambahkannya ke keranjang
+                </p>
+              </div>
               {!loading && (
-                <span className="text-xs text-muted-foreground tabular-nums">
-                  {filtered.length} produk{activeCategory ? ` · ${activeCategory.name}` : ""}
-                </span>
+                <div className="flex shrink-0 items-center gap-2">
+                  {hasFilter && (
+                    <button
+                      type="button"
+                      onClick={resetFilters}
+                      className="h-7 rounded-lg px-2 text-xs font-medium text-primary transition-colors hover:bg-primary/10"
+                    >
+                      Reset filter
+                    </button>
+                  )}
+                  <span className="flex h-7 items-center rounded-full bg-muted px-2.5 text-xs font-medium text-muted-foreground tabular-nums">
+                    {hasFilter ? `${filtered.length} dari ${catalogItems.length}` : `${catalogItems.length}`} produk
+                  </span>
+                </div>
               )}
             </div>
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-              <div className="flex gap-2 lg:w-56 lg:shrink-0 xl:w-72">
+            {/* < xl: cari di atas, chip kategori satu baris penuh di bawahnya; xl+: sebaris. */}
+            <div className="flex flex-col gap-3 xl:flex-row xl:items-center">
+              <div className="flex gap-2 xl:w-80 xl:shrink-0">
                 <PosSearch query={query} onQueryChange={setQuery} onSubmitQuery={handleSearchSubmit} className="flex-1" />
                 <PosOrderButtons
                   className="lg:hidden"
@@ -402,10 +435,12 @@ export default function TransactionsPage() {
                 />
               </div>
               <CategoryChips
-                className="min-w-0 lg:flex-1"
+                className="xl:flex-1"
                 categories={categories}
                 activeCategoryId={activeCategoryId}
                 onSelect={setActiveCategoryId}
+                counts={categoryCounts}
+                totalCount={catalogItems.length}
               />
             </div>
           </section>
@@ -418,6 +453,14 @@ export default function TransactionsPage() {
               stock={stock}
               cartQuantities={cartQuantities}
               categoryNames={categoryNames}
+              emptyHint={
+                query.trim()
+                  ? `Tidak ada yang cocok dengan “${query.trim()}”${activeCategory ? ` di ${activeCategory.name}` : ""}.`
+                  : activeCategory
+                    ? `Belum ada produk di kategori ${activeCategory.name}.`
+                    : undefined
+              }
+              onResetFilters={hasFilter ? resetFilters : undefined}
             />
             {!loading && visibleCount < filtered.length && (
               <button
@@ -458,6 +501,9 @@ export default function TransactionsPage() {
         onOpenVoucher={() => setVoucherModalOpen(true)}
         onHoldOrder={handleHoldOrder}
         holding={holding}
+        quote={quote}
+        openOrdersCount={openOrdersCount}
+        heldOrdersLabel={settings?.enable_tables ? "Meja / Order" : "Order ditahan"}
       />
 
       {/* Tombol Bayar — mobile */}
@@ -536,7 +582,13 @@ export default function TransactionsPage() {
         onClose={() => setCustomerModalOpen(false)}
       />
       <TablePickerModal open={tableModalOpen} onClose={() => setTableModalOpen(false)} />
-      <VoucherModal open={voucherModalOpen} onClose={() => setVoucherModalOpen(false)} />
+      <VoucherModal
+        open={voucherModalOpen}
+        onClose={() => setVoucherModalOpen(false)}
+        quote={quote}
+        quoteLoading={quoteLoading}
+        quoteError={quoteError}
+      />
       <ItemOptionsModal
         item={optionsItem}
         onClose={() => setOptionsItem(null)}

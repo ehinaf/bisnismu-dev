@@ -53,7 +53,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       className={cn(
         "min-h-screen transition-[padding] print:pl-0",
         SIDEBAR_TRANSITION,
-        compactNav ? "lg:pl-[76px]" : "lg:pl-[240px]",
+        compactNav ? "lg:pl-[76px]" : "lg:pl-[268px]",
       )}
     >
       <Sidebar

@@ -22,6 +22,8 @@ export function ProductGrid({
   stock = null,
   cartQuantities,
   categoryNames,
+  emptyHint,
+  onResetFilters,
 }: {
   items: CatalogItem[];
   onAdd: (item: CatalogItem) => void;
@@ -32,6 +34,10 @@ export function ProductGrid({
   cartQuantities?: Map<string, number>;
   /** Nama kategori per category_id — label kecil di pojok gambar kartu. */
   categoryNames?: Map<string, string>;
+  /** Kalimat penjelas saat kosong, mis. kata kunci yang dicari. */
+  emptyHint?: string;
+  /** Diisi bila ada filter aktif → tombol "Tampilkan semua produk". */
+  onResetFilters?: () => void;
 }) {
   if (loading) {
     return (
@@ -58,11 +64,23 @@ export function ProductGrid({
 
   if (items.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center gap-3 rounded-lg border border-dashed border-border py-16 text-center">
-        <PackageOpen className="h-10 w-10 text-muted-foreground/50" />
-        <p className="text-sm text-muted-foreground">
-          Tidak ada produk yang cocok.
-        </p>
+      <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border border-dashed border-border bg-card/60 px-6 py-16 text-center">
+        <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10">
+          <PackageOpen className="h-6 w-6 text-primary" />
+        </span>
+        <div>
+          <p className="text-sm font-semibold">Produk tidak ditemukan</p>
+          <p className="mt-1 text-sm text-muted-foreground">{emptyHint ?? "Belum ada produk di katalog."}</p>
+        </div>
+        {onResetFilters && (
+          <button
+            type="button"
+            onClick={onResetFilters}
+            className="h-9 rounded-lg border border-border bg-card px-3 text-sm font-medium transition-colors hover:bg-muted"
+          >
+            Tampilkan semua produk
+          </button>
+        )}
       </div>
     );
   }

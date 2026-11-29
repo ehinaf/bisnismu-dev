@@ -29,7 +29,7 @@ export function MobileSidebar({
   return (
     <div className="no-print fixed inset-0 z-50 lg:hidden">
       <div className="absolute inset-0 bg-black/50" onClick={onClose} />
-      <div className="absolute inset-y-0 left-0 w-[240px] shadow-2xl">
+      <div className="absolute inset-y-0 left-0 w-[272px] shadow-2xl">
         <button
           type="button"
           onClick={onClose}
@@ -38,7 +38,11 @@ export function MobileSidebar({
         >
           <X className="h-5 w-5" />
         </button>
-        <SidebarContent openOrdersCount={openOrdersCount} lowStockCount={lowStockCount} onNavigate={onClose} />
+        <SidebarContent
+          openOrdersCount={openOrdersCount}
+          lowStockCount={lowStockCount}
+          onNavigate={onClose}
+        />
       </div>
     </div>
   );

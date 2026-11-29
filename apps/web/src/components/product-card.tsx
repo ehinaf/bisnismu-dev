@@ -76,7 +76,7 @@ export function ProductCard({
           </span>
         )}
         {categoryName && (
-          <span className="absolute left-1.5 top-1.5 max-w-[calc(100%-3.5rem)] truncate rounded-full bg-card/90 px-2 py-0.5 text-[11px] font-medium leading-4 text-foreground shadow-sm">
+          <span aria-hidden className="absolute left-1.5 top-1.5 max-w-[calc(100%-3.5rem)] truncate rounded-full bg-card/90 px-2 py-0.5 text-[11px] font-medium leading-4 text-foreground shadow-sm">
             {categoryName}
           </span>
         )}

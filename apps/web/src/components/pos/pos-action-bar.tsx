@@ -1,38 +1,91 @@
 "use client";
 
-import { Ticket, ReceiptText, PauseCircle } from "lucide-react";
+import Link from "next/link";
+import {
+  ChevronRight,
+  ListOrdered,
+  PauseCircle,
+  ReceiptText,
+  Ticket,
+} from "lucide-react";
 import { Kbd } from "@/components/ui/kbd";
 import { cn } from "@/lib/utils";
-import { formatPercent } from "@/lib/format";
-import type { Tax } from "@/lib/types";
+import { formatCurrency, formatPercent } from "@/lib/format";
+import { useCartStore } from "@/lib/stores/cart-store";
+import type { CheckoutQuote, Tax } from "@/lib/types";
+import { Tooltip } from "@/components/ui/tooltip";
 
+// Tombol aksi di bar bawah kasir: ikon + label + status singkat (voucher
+// terpasang, pajak aktif) + pintasan keyboard. Nonaktif dengan alasan yang jelas.
 function ActionButton({
   icon: Icon,
   label,
+  status,
+  tone = "default",
   shortcut,
   disabled,
+  disabledHint,
+  pressed,
   onClick,
 }: {
   icon: React.ComponentType<{ className?: string }>;
   label: string;
+  /** Teks status kecil di bawah label, mis. kode voucher. */
+  status?: string;
+  tone?: "default" | "success";
   shortcut: string;
   disabled?: boolean;
+  disabledHint?: string;
+  pressed?: boolean;
   onClick?: () => void;
 }) {
   return (
-    <button
-      type="button"
-      disabled={disabled}
-      onClick={onClick}
-      className={cn(
-        "flex h-10 items-center gap-2 rounded-lg border border-border px-3 text-sm font-medium transition-colors",
-        disabled ? "cursor-not-allowed opacity-40" : "hover:bg-muted",
-      )}
-    >
-      <Icon className="h-4 w-4" />
-      {label}
-      <Kbd>{shortcut}</Kbd>
-    </button>
+    <Tooltip content={disabled ? disabledHint : null} className="flex">
+      <button
+        type="button"
+        disabled={disabled}
+        aria-expanded={pressed}
+        onClick={onClick}
+        className={cn(
+          "flex h-12 items-center gap-2.5 rounded-xl border pl-2 pr-3 text-left transition-colors",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          tone === "success"
+            ? "border-success/30 bg-success/10"
+            : "border-border bg-card",
+          disabled
+            ? "cursor-not-allowed opacity-50"
+            : tone === "success"
+              ? "hover:bg-success/15"
+              : "hover:border-primary/40 hover:bg-muted/50",
+          pressed && "border-primary/50 ring-2 ring-primary/15",
+        )}
+      >
+        <span
+          className={cn(
+            "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg",
+            tone === "success"
+              ? "bg-success/15 text-success"
+              : "bg-primary/10 text-primary",
+          )}
+        >
+          <Icon className="h-4 w-4" />
+        </span>
+        <span className="min-w-0 leading-tight">
+          <span className="block text-sm font-medium">{label}</span>
+          {status && (
+            <span
+              className={cn(
+                "block max-w-[9rem] truncate text-xs",
+                tone === "success" ? "text-success" : "text-muted-foreground",
+              )}
+            >
+              {status}
+            </span>
+          )}
+        </span>
+        <Kbd className="ml-1">{shortcut}</Kbd>
+      </button>
+    </Tooltip>
   );
 }
 
@@ -43,6 +96,9 @@ export function PosActionBar({
   onOpenVoucher,
   onHoldOrder,
   holding,
+  quote,
+  openOrdersCount,
+  heldOrdersLabel,
 }: {
   taxes: Tax[];
   // Dikendalikan halaman kasir supaya hotkey F6 bisa membuka/menutupnya.
@@ -51,36 +107,113 @@ export function PosActionBar({
   onOpenVoucher: () => void;
   onHoldOrder: () => void;
   holding: boolean;
+  /** Hitungan server untuk keranjang saat ini (nominal pajak & voucher). */
+  quote: CheckoutQuote | null;
+  /** Jumlah order yang sedang ditahan / meja terbuka di outlet ini. */
+  openOrdersCount: number;
+  /** "Meja / Order" bila fitur meja aktif, selain itu "Order ditahan". */
+  heldOrdersLabel: string;
 }) {
+  const voucherCode = useCartStore((s) => s.voucherCode);
+  const hasItems = useCartStore((s) => s.items.length > 0);
+
+  const activeTaxes = taxes.filter((t) => t.is_active);
+  const taxStatus =
+    activeTaxes.length === 0
+      ? "Tidak ada"
+      : activeTaxes.length === 1
+        ? `${activeTaxes[0].name} ${formatPercent(activeTaxes[0].rate)}`
+        : `${activeTaxes.length} aktif`;
+  const voucherAmount = quote?.voucher ? Number(quote.voucher.amount) : 0;
+
   return (
-    <div className="no-print mx-3 mb-3 hidden flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 lg:flex">
-      <ActionButton icon={Ticket} label="Voucher" shortcut="F5" onClick={onOpenVoucher} />
+    <div className="no-print mx-3 mb-3 hidden items-center gap-2 rounded-xl border border-border bg-card p-2 lg:flex">
+      <ActionButton
+        icon={Ticket}
+        label="Voucher"
+        status={
+          voucherCode
+            ? voucherAmount > 0
+              ? `${voucherCode} · −${formatCurrency(voucherAmount)}`
+              : voucherCode
+            : "Pakai kode"
+        }
+        tone={voucherCode ? "success" : "default"}
+        shortcut="F5"
+        onClick={onOpenVoucher}
+      />
 
       <div className="relative">
         <ActionButton
           icon={ReceiptText}
-          label="Pajak"
+          label="Pajak & biaya"
+          status={taxStatus}
           shortcut="F6"
+          pressed={taxPopoverOpen}
           onClick={() => onTaxPopoverChange(!taxPopoverOpen)}
         />
         {taxPopoverOpen && (
           <>
-            <div className="fixed inset-0 z-40" onClick={() => onTaxPopoverChange(false)} />
-            <div className="absolute bottom-full left-0 z-50 mb-2 w-56 rounded-lg border border-border bg-card p-3 text-sm shadow-lg">
-              <p className="mb-2 text-xs font-medium text-muted-foreground">Pajak &amp; biaya aktif</p>
-              {taxes.length === 0 ? (
-                <p className="text-xs text-muted-foreground">Tidak ada pajak aktif.</p>
+            <div
+              className="fixed inset-0 z-40"
+              onClick={() => onTaxPopoverChange(false)}
+            />
+            <div
+              role="dialog"
+              aria-label="Pajak & biaya aktif"
+              onKeyDown={(e) => e.key === "Escape" && onTaxPopoverChange(false)}
+              className="dropdown-pop absolute bottom-full left-0 z-50 mb-2 w-72 rounded-xl border border-border bg-card p-1 shadow-lg"
+            >
+              <p className="px-2.5 pb-1.5 pt-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                Pajak &amp; biaya aktif
+              </p>
+              {activeTaxes.length === 0 ? (
+                <p className="px-2.5 pb-2.5 text-sm text-muted-foreground">
+                  Tidak ada pajak atau biaya layanan aktif.
+                </p>
               ) : (
-                <ul className="flex flex-col gap-1">
-                  {taxes.map((t) => (
-                    <li key={t.id} className="flex justify-between">
-                      <span>{t.name}</span>
-                      <span className="tabular-nums">{formatPercent(t.rate)}</span>
+                <ul className="flex flex-col">
+                  {activeTaxes.map((t) => (
+                    <li
+                      key={t.id}
+                      className="flex items-center justify-between gap-3 rounded-lg px-2.5 py-2 text-sm"
+                    >
+                      <span className="min-w-0 leading-tight">
+                        <span className="block truncate font-medium">
+                          {t.name}
+                        </span>
+                        <span className="block text-xs text-muted-foreground">
+                          {t.tax_kind === "service_charge"
+                            ? "Biaya layanan"
+                            : "Pajak"}
+                        </span>
+                      </span>
+                      <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-xs font-semibold tabular-nums">
+                        {formatPercent(t.rate)}
+                      </span>
                     </li>
                   ))}
                 </ul>
               )}
-              <p className="mt-2 text-xs text-muted-foreground">Dihitung otomatis saat transaksi disimpan.</p>
+              <div className="mt-1 border-t border-border px-2.5 pb-2 pt-2.5 text-xs">
+                {quote ? (
+                  <div className="flex items-center justify-between">
+                    <span className="text-muted-foreground">
+                      Untuk keranjang ini
+                    </span>
+                    <span className="font-semibold tabular-nums">
+                      {formatCurrency(
+                        Number(quote.tax_total) +
+                          Number(quote.service_charge_total),
+                      )}
+                    </span>
+                  </div>
+                ) : (
+                  <p className="text-muted-foreground">
+                    Dihitung otomatis dari isi keranjang.
+                  </p>
+                )}
+              </div>
             </div>
           </>
         )}
@@ -89,14 +222,37 @@ export function PosActionBar({
       <ActionButton
         icon={PauseCircle}
         label={holding ? "Menahan..." : "Hold Order"}
+        status={hasItems ? "Simpan, lanjut nanti" : "Keranjang kosong"}
         shortcut="F8"
-        disabled={holding}
+        disabled={holding || !hasItems}
+        disabledHint="Tambahkan produk ke keranjang dulu"
         onClick={onHoldOrder}
       />
 
-      <p className="ml-auto hidden text-xs text-muted-foreground sm:block">
-        Scan barcode atau ketik nama lalu Enter untuk menambah.
-      </p>
+      {/* Kanan: pintasan ke order yang ditahan + petunjuk keyboard */}
+      <div className="ml-auto flex items-center gap-3">
+        <div className="hidden items-center gap-3 text-xs text-muted-foreground 2xl:flex">
+          <span className="flex items-center gap-1.5">
+            <Kbd>/</Kbd> Cari
+          </span>
+          <span className="flex items-center gap-1.5">
+            <Kbd>F9</Kbd> Bayar
+          </span>
+        </div>
+        <Link
+          href="/tables"
+          className="flex h-12 items-center gap-2 rounded-xl px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        >
+          <ListOrdered className="h-4 w-4" />
+          {heldOrdersLabel}
+          {openOrdersCount > 0 && (
+            <span className="flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-primary px-1.5 text-xs font-semibold tabular-nums text-primary-foreground">
+              {openOrdersCount}
+            </span>
+          )}
+          <ChevronRight className="h-4 w-4" />
+        </Link>
+      </div>
     </div>
   );
 }

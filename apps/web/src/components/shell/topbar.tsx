@@ -2,44 +2,62 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { CalendarDays, Check, ChevronDown, LogOut, Menu, Settings, Store } from "lucide-react";
+import {
+  CalendarDays,
+  Check,
+  ChevronDown,
+  LogOut,
+  Menu,
+  Settings,
+  Store,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getUser } from "@/lib/auth";
-import { logout } from "@/lib/session";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { DrawerStatusPill } from "@/components/shell/drawer-status-pill";
 import { useBusinessSettings } from "@/lib/stores/settings-store";
 import { useActiveOutlet, useOutletStore } from "@/lib/stores/outlet-store";
 import { initials, ROLE_LABELS } from "@/components/shell/sidebar";
 import { toast } from "@/lib/stores/toast-store";
+import { LogoutDialog } from "@/components/shell/logout-dialog";
+import { CloseShiftDialog } from "@/components/shell/shift-dialogs";
 
 // Desktop: topbar tanpa latar — elemen berupa "pil" putih melayang di atas latar app.
-const PILL = "flex h-10 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm shadow-sm";
+const PILL =
+  "flex h-10 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm shadow-sm";
 
-const PAGE_TITLES: Array<{ prefix: string; title: string; subtitle?: string }> = [
-  { prefix: "/dashboard", title: "Transaksi Penjualan", subtitle: "Kasir" },
-  { prefix: "/transactions", title: "Transaksi Penjualan", subtitle: "Kasir" },
-  { prefix: "/checkout", title: "Pembayaran", subtitle: "Kasir" },
-  { prefix: "/history", title: "Riwayat Transaksi" },
-  { prefix: "/tables", title: "Meja / Order" },
-  { prefix: "/catalog", title: "Kelola Produk" },
-  { prefix: "/stock", title: "Stok" },
-  { prefix: "/customers", title: "Pelanggan" },
-  { prefix: "/cashdrawer", title: "Kas & Laci" },
-  { prefix: "/reports", title: "Laporan" },
-  { prefix: "/expenses", title: "Pengeluaran" },
-  { prefix: "/promotions", title: "Promo / Diskon" },
-  { prefix: "/settings", title: "Pengaturan" },
-  { prefix: "/help", title: "Bantuan" },
-  { prefix: "/receipt", title: "Struk" },
-];
+const PAGE_TITLES: Array<{ prefix: string; title: string; subtitle?: string }> =
+  [
+    { prefix: "/dashboard", title: "Transaksi Penjualan", subtitle: "Kasir" },
+    {
+      prefix: "/transactions",
+      title: "Transaksi Penjualan",
+      subtitle: "Kasir",
+    },
+    { prefix: "/checkout", title: "Pembayaran", subtitle: "Kasir" },
+    { prefix: "/history", title: "Riwayat Transaksi" },
+    { prefix: "/tables", title: "Meja / Order" },
+    { prefix: "/catalog", title: "Kelola Produk" },
+    { prefix: "/stock", title: "Stok" },
+    { prefix: "/customers", title: "Pelanggan" },
+    { prefix: "/cashdrawer", title: "Kas & Laci" },
+    { prefix: "/reports", title: "Laporan" },
+    { prefix: "/expenses", title: "Pengeluaran" },
+    { prefix: "/promotions", title: "Promo / Diskon" },
+    { prefix: "/settings", title: "Pengaturan" },
+    { prefix: "/help", title: "Bantuan" },
+    { prefix: "/receipt", title: "Struk" },
+  ];
 
 export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
   const pathname = usePathname();
   const settings = useBusinessSettings();
   const found = PAGE_TITLES.find((p) => pathname.startsWith(p.prefix));
   // Tanpa fitur meja, /tables hanya berisi order yang ditahan (F8).
-  const page = found?.prefix === "/tables" && settings && !settings.enable_tables ? { ...found, title: "Hold Order" } : found;
+  const page =
+    found?.prefix === "/tables" && settings && !settings.enable_tables
+      ? { ...found, title: "Hold Order" }
+      : found;
 
   return (
     // Ponsel: bar menempel atas. Desktop: tidak menempel, tinggi 3.25rem (pil 40px + 12px atas).
@@ -55,8 +73,12 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
 
       {/* Di desktop judul ada di halaman (PageHeader) — topbar tidak mengulanginya. */}
       <div className="min-w-0 leading-tight lg:hidden">
-        <h1 className="truncate text-sm font-semibold sm:text-base">{page?.title ?? "BisnisMu"}</h1>
-        {page?.subtitle && <p className="text-xs text-muted-foreground">{page.subtitle}</p>}
+        <h1 className="truncate text-sm font-semibold sm:text-base">
+          {page?.title ?? "BisnisMu"}
+        </h1>
+        {page?.subtitle && (
+          <p className="text-xs text-muted-foreground">{page.subtitle}</p>
+        )}
       </div>
 
       <DrawerStatusPill className="hidden sm:inline-flex lg:h-10 lg:gap-2 lg:border lg:border-border lg:bg-card lg:px-4 lg:text-sm lg:shadow-sm" />
@@ -85,8 +107,15 @@ function LiveClock() {
 
   if (!now) return null;
 
-  const date = now.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
-  const time = now.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
+  const date = now.toLocaleDateString("id-ID", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+  const time = now.toLocaleTimeString("id-ID", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
   return (
     <p className={cn(PILL, "hidden whitespace-nowrap font-medium lg:flex")}>
       <CalendarDays className="h-4 w-4 text-primary" />
@@ -116,8 +145,12 @@ function OutletPill() {
 
   useEffect(() => {
     if (!open) return;
-    (panelRef.current?.querySelector<HTMLElement>("[aria-checked=true]") ??
-      panelRef.current?.querySelector<HTMLElement>("[role=menuitemradio],[role=menuitem]"))?.focus();
+    (
+      panelRef.current?.querySelector<HTMLElement>("[aria-checked=true]") ??
+      panelRef.current?.querySelector<HTMLElement>(
+        "[role=menuitemradio],[role=menuitem]",
+      )
+    )?.focus();
     function onDown(e: MouseEvent) {
       if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
     }
@@ -140,11 +173,18 @@ function OutletPill() {
   }
 
   function onPanelKey(e: React.KeyboardEvent) {
-    const entries = [...(panelRef.current?.querySelectorAll<HTMLElement>("[role=menuitemradio],[role=menuitem]") ?? [])];
+    const entries = [
+      ...(panelRef.current?.querySelectorAll<HTMLElement>(
+        "[role=menuitemradio],[role=menuitem]",
+      ) ?? []),
+    ];
     const index = entries.indexOf(document.activeElement as HTMLElement);
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
-      entries[(index + (e.key === "ArrowDown" ? 1 : -1) + entries.length) % entries.length]?.focus();
+      entries[
+        (index + (e.key === "ArrowDown" ? 1 : -1) + entries.length) %
+          entries.length
+      ]?.focus();
     } else if (e.key === "Escape") {
       e.preventDefault();
       close();
@@ -180,11 +220,18 @@ function OutletPill() {
           <Store className="h-4 w-4" />
         </span>
         <span className="min-w-0 text-left leading-none">
-          <span className="block text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Outlet</span>
-          <span className="mt-0.5 block truncate text-sm font-semibold">{active.name}</span>
+          <span className="block text-[10px] font-medium uppercase tracking-wider text-muted-foreground">
+            Outlet
+          </span>
+          <span className="mt-0.5 block truncate text-sm font-semibold">
+            {active.name}
+          </span>
         </span>
         <ChevronDown
-          className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200", open && "rotate-180")}
+          className={cn(
+            "h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200",
+            open && "rotate-180",
+          )}
         />
       </button>
 
@@ -212,31 +259,46 @@ function OutletPill() {
                   onClick={() => pick(o.id, o.name)}
                   className={cn(
                     "flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left outline-none transition-colors",
-                    isActive ? "bg-primary/5" : "hover:bg-muted focus-visible:bg-muted",
+                    isActive
+                      ? "bg-primary/5"
+                      : "hover:bg-muted focus-visible:bg-muted",
                     "focus-visible:ring-2 focus-visible:ring-ring",
                   )}
                 >
                   <span
                     className={cn(
                       "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg",
-                      isActive ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground",
+                      isActive
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-muted text-muted-foreground",
                     )}
                   >
                     <Store className="h-4 w-4" />
                   </span>
                   <span className="min-w-0 flex-1 leading-tight">
-                    <span className={cn("block truncate text-sm font-medium", isActive && "text-primary")}>{o.name}</span>
+                    <span
+                      className={cn(
+                        "block truncate text-sm font-medium",
+                        isActive && "text-primary",
+                      )}
+                    >
+                      {o.name}
+                    </span>
                     <span className="mt-0.5 block truncate text-xs text-muted-foreground">
                       {o.address || o.phone || "Alamat belum diisi"}
                     </span>
                   </span>
-                  {isActive && <Check className="h-4 w-4 shrink-0 text-primary" />}
+                  {isActive && (
+                    <Check className="h-4 w-4 shrink-0 text-primary" />
+                  )}
                 </button>
               );
             })}
           </div>
           {list.length <= 1 && (
-            <p className="px-2.5 pb-1 pt-1.5 text-xs text-muted-foreground">Hanya ada satu outlet aktif.</p>
+            <p className="px-2.5 pb-1 pt-1.5 text-xs text-muted-foreground">
+              Hanya ada satu outlet aktif.
+            </p>
           )}
           {canManage && (
             <div className="mt-1 border-t border-border pt-1">
@@ -261,18 +323,27 @@ function OutletPill() {
 }
 
 function UserMenu() {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
+  // Keluar selalu lewat dialog konfirmasi (shift terbuka / keranjang berisi diingatkan).
+  const [dialog, setDialog] = useState<"logout" | "close-shift" | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const user = getUser();
 
   useEffect(() => {
     if (!open) return;
     function handleClick(e: MouseEvent) {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) setOpen(false);
+      if (menuRef.current && !menuRef.current.contains(e.target as Node))
+        setOpen(false);
+    }
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === "Escape") setOpen(false);
     }
     document.addEventListener("mousedown", handleClick);
-    return () => document.removeEventListener("mousedown", handleClick);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleClick);
+      document.removeEventListener("keydown", handleKey);
+    };
   }, [open]);
 
   if (!user) return null;
@@ -283,38 +354,74 @@ function UserMenu() {
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-label="Menu akun"
-        className="flex items-center gap-2 rounded-full py-1 pl-1 pr-2 hover:bg-accent lg:h-10 lg:border lg:border-border lg:bg-card lg:shadow-sm"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        className={cn(
+          "flex items-center gap-2 rounded-full py-1 pl-1 pr-2 transition-colors hover:bg-accent lg:h-10 lg:border lg:border-border lg:bg-card lg:shadow-sm lg:hover:border-primary/40",
+          open && "lg:border-primary/50 lg:ring-2 lg:ring-primary/15",
+        )}
       >
         <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
           {initials(user.name)}
         </span>
         <span className="hidden text-left leading-tight md:block lg:hidden 2xl:block">
-          <span className="block max-w-[8rem] truncate text-sm font-medium">{user.name}</span>
-          <span className="block text-xs text-muted-foreground">{ROLE_LABELS[user.role] ?? user.role}</span>
+          <span className="block max-w-[8rem] truncate text-sm font-medium">
+            {user.name}
+          </span>
+          <span className="block text-xs text-muted-foreground">
+            {ROLE_LABELS[user.role] ?? user.role}
+          </span>
         </span>
-        <ChevronDown className={cn("h-4 w-4 text-muted-foreground transition-transform", open && "rotate-180")} />
+        <ChevronDown
+          className={cn(
+            "h-4 w-4 text-muted-foreground transition-transform",
+            open && "rotate-180",
+          )}
+        />
       </button>
 
       {open && (
-        <div className="dropdown-pop absolute right-0 top-full z-50 mt-2 w-56 rounded-xl border border-border bg-card p-1 shadow-lg">
-          <div className="mb-1 border-b border-border px-2.5 pb-2 pt-1.5 md:max-lg:hidden 2xl:hidden">
-            <p className="truncate text-sm font-medium">{user.name}</p>
-            <p className="text-xs text-muted-foreground">{ROLE_LABELS[user.role] ?? user.role}</p>
+        <div
+          role="menu"
+          aria-label="Akun"
+          className="dropdown-pop absolute right-0 top-full z-50 mt-2 w-64 rounded-xl border border-border bg-card p-1 shadow-lg"
+        >
+          <div className="mb-1 flex items-center gap-2.5 border-b border-border px-2.5 pb-2.5 pt-2">
+            <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-xs font-semibold text-primary">
+              {initials(user.name)}
+            </span>
+            <div className="min-w-0 leading-tight">
+              <p className="truncate text-sm font-semibold">{user.name}</p>
+              <p className="mt-0.5 truncate text-xs text-muted-foreground">
+                {ROLE_LABELS[user.role] ?? user.role}
+                {user.email ? ` · ${user.email}` : ""}
+              </p>
+            </div>
           </div>
-          {/* Perangkat yang sudah dikenal langsung menampilkan keypad PIN untuk kasir berikutnya. */}
           <button
             type="button"
-            onClick={async () => {
-              await logout();
-              router.replace("/login");
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              setDialog("logout");
             }}
-            className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-destructive transition-colors hover:bg-destructive/10"
+            className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-destructive transition-colors hover:bg-destructive/10 focus-visible:bg-destructive/10 focus-visible:outline-none"
           >
             <LogOut className="h-4 w-4" />
             Keluar / ganti kasir
           </button>
         </div>
       )}
+
+      <LogoutDialog
+        open={dialog === "logout"}
+        onClose={() => setDialog(null)}
+        onCloseShift={() => setDialog("close-shift")}
+      />
+      <CloseShiftDialog
+        open={dialog === "close-shift"}
+        onClose={() => setDialog(null)}
+      />
     </div>
   );
 }

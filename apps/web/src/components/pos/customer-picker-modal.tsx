@@ -2,7 +2,15 @@
 
 import { SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Check, Phone, Search, Star, UserPlus, UserX } from "lucide-react";
+import {
+  ArrowLeft,
+  Check,
+  Phone,
+  Search,
+  Star,
+  UserPlus,
+  UserX,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -66,7 +74,11 @@ export function CustomerPickerModal({
     apiClient
       .get<Customer[]>("/customers")
       .then(setCustomers)
-      .catch((err) => setError(err instanceof ApiError ? err.message : "Gagal memuat pelanggan."))
+      .catch((err) =>
+        setError(
+          err instanceof ApiError ? err.message : "Gagal memuat pelanggan.",
+        ),
+      )
       .finally(() => setLoading(false));
   }, [open, initialMode]);
 
@@ -77,17 +89,25 @@ export function CustomerPickerModal({
     return customers.filter(
       (c) =>
         (c.name ?? "").toLowerCase().includes(q) ||
-        (digits.length > 0 && (c.phone ?? "").replace(/\D/g, "").includes(digits)),
+        (digits.length > 0 &&
+          (c.phone ?? "").replace(/\D/g, "").includes(digits)),
     );
   }, [customers, query]);
 
   useEffect(() => setActive(0), [query]);
   useEffect(() => {
-    listRef.current?.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: "nearest" });
+    listRef.current
+      ?.querySelector(`[data-index="${active}"]`)
+      ?.scrollIntoView({ block: "nearest" });
   }, [active]);
 
   function pick(c: Customer) {
-    setCustomer({ id: c.id, name: c.name ?? "Tanpa nama", loyalty_points: c.loyalty_points, phone: c.phone });
+    setCustomer({
+      id: c.id,
+      name: c.name ?? "Tanpa nama",
+      loyalty_points: c.loyalty_points,
+      phone: c.phone,
+    });
     onClose();
   }
 
@@ -108,8 +128,13 @@ export function CustomerPickerModal({
       return;
     }
     const phoneDigits = phone.replace(/\D/g, "");
-    if (phoneDigits && customers.some((c) => (c.phone ?? "").replace(/\D/g, "") === phoneDigits)) {
-      setFormError("Nomor HP ini sudah terdaftar — cari pelanggannya di daftar.");
+    if (
+      phoneDigits &&
+      customers.some((c) => (c.phone ?? "").replace(/\D/g, "") === phoneDigits)
+    ) {
+      setFormError(
+        "Nomor HP ini sudah terdaftar — cari pelanggannya di daftar.",
+      );
       return;
     }
     setSaving(true);
@@ -129,7 +154,9 @@ export function CustomerPickerModal({
       toast.success(`Pelanggan ${created.name ?? name.trim()} ditambahkan.`);
       onClose();
     } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : "Gagal menambah pelanggan.");
+      setFormError(
+        err instanceof ApiError ? err.message : "Gagal menambah pelanggan.",
+      );
     } finally {
       setSaving(false);
     }
@@ -151,7 +178,12 @@ export function CustomerPickerModal({
 
   if (mode === "create") {
     return (
-      <Modal open={open} onClose={onClose} title="Pelanggan baru" description="Langsung dipilih untuk transaksi ini.">
+      <Modal
+        open={open}
+        onClose={onClose}
+        title="Pelanggan baru"
+        description="Langsung dipilih untuk transaksi ini."
+      >
         <form className="flex flex-col gap-4" onSubmit={handleCreate}>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="new-customer-name">Nama</Label>
@@ -167,7 +199,10 @@ export function CustomerPickerModal({
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="new-customer-phone">
-              Nomor HP <span className="font-normal text-muted-foreground">(opsional)</span>
+              Nomor HP{" "}
+              <span className="font-normal text-muted-foreground">
+                (opsional)
+              </span>
             </Label>
             <div className="relative">
               <Phone className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
@@ -184,11 +219,16 @@ export function CustomerPickerModal({
                 className="pl-9"
               />
             </div>
-            <p className="text-xs text-muted-foreground">Untuk kirim struk via WhatsApp & mencari pelanggan dengan cepat.</p>
+            <p className="text-xs text-muted-foreground">
+              Untuk kirim struk via WhatsApp & mencari pelanggan dengan cepat.
+            </p>
           </div>
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="new-customer-email">
-              Email <span className="font-normal text-muted-foreground">(opsional)</span>
+              Email{" "}
+              <span className="font-normal text-muted-foreground">
+                (opsional)
+              </span>
             </Label>
             <Input
               id="new-customer-email"
@@ -200,11 +240,20 @@ export function CustomerPickerModal({
             />
           </div>
 
-          {formError && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{formError}</p>}
+          {formError && (
+            <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              {formError}
+            </p>
+          )}
 
           <div className="flex items-center justify-between gap-2 border-t border-border pt-4">
             {initialMode === "pick" || customers.length > 0 ? (
-              <Button type="button" variant="ghost" onClick={() => setMode("pick")} className="-ml-2">
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setMode("pick")}
+                className="-ml-2"
+              >
                 <ArrowLeft className="mr-1.5 h-4 w-4" />
                 Daftar pelanggan
               </Button>
@@ -222,7 +271,13 @@ export function CustomerPickerModal({
   }
 
   return (
-    <Modal open={open} onClose={onClose} title="Pilih pelanggan" description="Cari dengan nama atau nomor HP." bodyClassName="p-0">
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Pilih pelanggan"
+      description="Cari dengan nama atau nomor HP."
+      bodyClassName="p-0"
+    >
       <div className="flex flex-col">
         <div className="flex flex-col gap-2 border-b border-border p-4">
           <div className="relative">
@@ -246,22 +301,39 @@ export function CustomerPickerModal({
               <UserPlus className="h-4 w-4" />
             </span>
             <span className="min-w-0 flex-1 truncate">
-              {query.trim() ? `Tambah “${query.trim()}” sebagai pelanggan baru` : "Tambah pelanggan baru"}
+              {query.trim()
+                ? `Tambah “${query.trim()}” sebagai pelanggan baru`
+                : "Tambah pelanggan baru"}
             </span>
           </button>
         </div>
 
-        {error && <p className="m-4 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
+        {error && (
+          <p className="m-4 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            {error}
+          </p>
+        )}
 
-        <div ref={listRef} role="listbox" aria-label="Daftar pelanggan" className="flex max-h-80 flex-col gap-0.5 overflow-y-auto overscroll-contain p-2">
+        <div
+          ref={listRef}
+          role="listbox"
+          aria-label="Daftar pelanggan"
+          className="flex max-h-80 flex-col gap-0.5 overflow-y-auto overscroll-contain p-2"
+        >
           {loading ? (
             <SkeletonRegion label="Memuat pelanggan">
               <SkeletonRows rows={5} className="divide-y-0" />
             </SkeletonRegion>
           ) : filtered.length === 0 ? (
             <div className="flex flex-col items-center gap-1 px-4 py-8 text-center">
-              <p className="text-sm font-medium">{customers.length === 0 ? "Belum ada pelanggan" : "Tidak ada yang cocok"}</p>
-              <p className="text-sm text-muted-foreground">Tekan Enter atau tombol di atas untuk menambah pelanggan baru.</p>
+              <p className="text-sm font-medium">
+                {customers.length === 0
+                  ? "Belum ada pelanggan"
+                  : "Tidak ada yang cocok"}
+              </p>
+              <p className="text-sm text-muted-foreground">
+                Tekan Enter atau tombol di atas untuk menambah pelanggan baru.
+              </p>
             </div>
           ) : (
             filtered.map((c, i) => {
@@ -284,17 +356,29 @@ export function CustomerPickerModal({
                   <span
                     className={cn(
                       "flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xs font-semibold",
-                      selected ? "bg-primary text-primary-foreground" : "bg-primary/10 text-primary",
+                      selected
+                        ? "bg-primary text-primary-foreground"
+                        : "bg-primary/10 text-primary",
                     )}
                   >
                     {initials(c.name ?? "?")}
                   </span>
                   <span className="min-w-0 flex-1 leading-tight">
-                    <span className={cn("block truncate text-sm font-medium", selected && "text-primary")}>
+                    <span
+                      className={cn(
+                        "block truncate text-sm font-medium",
+                        selected && "text-primary",
+                      )}
+                    >
                       {c.name ?? "Tanpa nama"}
                     </span>
                     <span className="mt-0.5 block truncate text-xs text-muted-foreground">
-                      {[c.phone, c.visit_count > 0 ? `${c.visit_count}× belanja` : "Belum pernah belanja"]
+                      {[
+                        c.phone,
+                        c.visit_count > 0
+                          ? `${c.visit_count}× belanja`
+                          : "Belum pernah belanja",
+                      ]
                         .filter(Boolean)
                         .join(" · ")}
                     </span>
@@ -305,7 +389,9 @@ export function CustomerPickerModal({
                       {c.loyalty_points.toLocaleString("id-ID")}
                     </span>
                   )}
-                  {selected && <Check className="h-4 w-4 shrink-0 text-primary" />}
+                  {selected && (
+                    <Check className="h-4 w-4 shrink-0 text-primary" />
+                  )}
                 </button>
               );
             })
