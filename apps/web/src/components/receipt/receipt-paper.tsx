@@ -1,5 +1,6 @@
 import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { formatCurrency } from "@/lib/format";
+import { formatQuantity } from "@/lib/stock";
 import { cn } from "@/lib/utils";
 import type { PublicReceipt } from "@/lib/types";
 
@@ -44,8 +45,22 @@ export function ReceiptPaper({ receipt, className }: { receipt: PublicReceipt; c
         {receipt.status === "void" && <p className="font-semibold text-destructive">DIBATALKAN</p>}
         {receipt.status === "refunded" && <p className="font-semibold">DIREFUND</p>}
         {receipt.status === "partially_refunded" && <p className="font-semibold">REFUND SEBAGIAN</p>}
-        <p>{receipt.transaction_number}</p>
-        <p className="text-muted-foreground">{new Date(receipt.date).toLocaleString("id-ID")}</p>
+        <div className="flex justify-between gap-2">
+          <span className="text-muted-foreground">No.</span>
+          <span className="break-all text-right">{receipt.transaction_number}</span>
+        </div>
+        <div className="flex justify-between gap-2">
+          <span className="text-muted-foreground">Tanggal</span>
+          <span className="text-right">
+            {new Date(receipt.date).toLocaleString("id-ID", {
+              day: "2-digit",
+              month: "short",
+              year: "numeric",
+              hour: "2-digit",
+              minute: "2-digit",
+            })}
+          </span>
+        </div>
       </div>
 
       <ul className="flex flex-col gap-2 border-b border-dashed border-border py-3">
@@ -59,7 +74,7 @@ export function ReceiptPaper({ receipt, className }: { receipt: PublicReceipt; c
               <span className="tabular-nums">{formatCurrency(item.subtotal)}</span>
             </div>
             <p className="text-xs text-muted-foreground">
-              {item.quantity.replace(/^-/, "")} × {formatCurrency(item.unit_price)}
+              {formatQuantity(item.quantity.replace(/^-/, ""))} × {formatCurrency(item.unit_price)}
               {item.modifiers.length > 0 && ` · ${item.modifiers.join(", ")}`}
             </p>
           </li>
@@ -101,7 +116,8 @@ export function ReceiptPaper({ receipt, className }: { receipt: PublicReceipt; c
           <p>Terima kasih atas kunjungan Anda</p>
         )}
       </footer>
-    </article>  );
+    </article>
+  );
 }
 
 /** Placeholder struk selama data transaksi dimuat — ukuran & padding sama dengan kertasnya. */

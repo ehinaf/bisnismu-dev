@@ -197,6 +197,11 @@
     display: none !important;
   }
 
+  /* Latar gradien aplikasi tidak ikut tercetak. */
+  body {
+    background: #fff !important;
+  }
+
   /* Kertas selalu putih: mode gelap tidak boleh menghasilkan teks terang, dan
      printer thermal hanya mencetak hitam — abu-abu dicetak pudar/berbintik. */
   :root,

@@ -300,8 +300,9 @@ export default function TransactionsPage() {
         });
         clearAll();
         await refreshOpenOrders();
-        const suffix = action === "print" ? "?print=1" : action === "wa" ? "?share=wa" : "";
-        router.push(`/receipt/${result.transaction.id}${suffix}`);
+        // paid=1 → layar "Pembayaran berhasil" (kembalian besar + Transaksi baru).
+        const extra = action === "print" ? "&print=1" : action === "wa" ? "&share=wa" : "";
+        router.push(`/receipt/${result.transaction.id}?paid=1${extra}`);
       } catch (err) {
         setSubmitError(err instanceof ApiError ? err.message : "Gagal menyimpan transaksi.");
       } finally {
