@@ -14,6 +14,7 @@ import { apiClient, ApiError } from "@/lib/api-client";
 import { getUser } from "@/lib/auth";
 import { formatCurrency } from "@/lib/format";
 import type { Customer, CustomerReceivable, LoyaltyPointEntry, ReceivableStatus } from "@/lib/types";
+import { addMoney, subtractMoney } from "@/lib/money";
 
 const MANAGEMENT_ROLES = ["owner", "admin", "manager"];
 
@@ -32,7 +33,7 @@ const STATUS_LABEL: Record<ReceivableStatus, string> = {
 };
 
 function remaining(r: CustomerReceivable): number {
-  return Number(r.amount) - Number(r.amount_paid);
+  return subtractMoney(r.amount, r.amount_paid);
 }
 
 export default function CustomerDetailPage({ params }: { params: Promise<{ id: string }> }) {
@@ -113,7 +114,8 @@ export default function CustomerDetailPage({ params }: { params: Promise<{ id: s
 
   const totalOutstanding = receivables
     .filter((r) => r.status === "outstanding" || r.status === "partially_paid")
-    .reduce((sum, r) => sum + remaining(r), 0);
+    .map(remaining)
+    .reduce((sum, value) => addMoney(sum, value), 0);
 
   if (!ready) return null;
   if (loading) return <p className="p-4 text-sm text-muted-foreground">Memuat...</p>;

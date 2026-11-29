@@ -20,6 +20,7 @@ import { formatCurrency } from "@/lib/format";
 import { useActiveOutlet } from "@/lib/stores/outlet-store";
 import { toast } from "@/lib/stores/toast-store";
 import type { Expense, ExpenseCategory } from "@/lib/types";
+import { addMoney } from "@/lib/money";
 
 const MANAGEMENT_ROLES = ["owner", "admin", "manager"];
 const NEW_CATEGORY = "__new__";
@@ -90,7 +91,7 @@ export default function ExpensesPage() {
     void load();
   }, [ready, load]);
 
-  const total = expenses.reduce((sum, e) => sum + Number(e.amount), 0);
+  const total = addMoney(...expenses.map((e) => e.amount));
 
   function openCreate() {
     setFormError(null);

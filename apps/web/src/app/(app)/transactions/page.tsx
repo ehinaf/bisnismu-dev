@@ -27,6 +27,7 @@ import { cartSubtotal, useCartStore } from "@/lib/stores/cart-store";
 import { isCommissionable, toTransactionLine } from "@/lib/cart-lines";
 import { toast } from "@/lib/stores/toast-store";
 import type { BusinessSettings, CatalogItem, Category, PaymentChannel, Tax } from "@/lib/types";
+import { addMoney } from "@/lib/money";
 
 const PAGE_SIZE = 24;
 
@@ -158,7 +159,7 @@ export default function TransactionsPage() {
         addLine({
           item_id: item.id,
           name: item.name,
-          unit_price: Number(item.base_price) + Number(variant.price_adjustment),
+          unit_price: addMoney(item.base_price, variant.price_adjustment),
           variant_id: variant.id,
           variant_name: variant.name,
           commissionable: isCommissionable(item),
@@ -186,11 +187,6 @@ export default function TransactionsPage() {
 
   async function handleHoldOrder() {
     if (!activeOutletId || items.length === 0) return;
-    // Order ditahan tidak menyimpan tautan booking — dibayar langsung, atau lepaskan dulu.
-    if (booking) {
-      toast.info("Pembayaran booking tidak bisa ditahan. Selesaikan pembayaran atau lepas booking dulu.");
-      return;
-    }
     setHolding(true);
     setSubmitError(null);
     try {
@@ -198,6 +194,7 @@ export default function TransactionsPage() {
         client_ref: ensureClientRef("hold"),
         outlet_id: activeOutletId,
         customer_id: customer?.id,
+        booking_id: booking?.id,
         dining_table_id: table?.id,
         notes: orderNotes.trim() || undefined,
         items: items.map(toTransactionLine),

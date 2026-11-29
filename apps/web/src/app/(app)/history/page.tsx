@@ -15,6 +15,7 @@ import { todayIso } from "@/lib/dates";
 import { formatCurrency } from "@/lib/format";
 import { useActiveOutlet } from "@/lib/stores/outlet-store";
 import type { TransactionHistoryRow, TransactionStatus } from "@/lib/types";
+import { addMoney } from "@/lib/money";
 
 const STATUS_LABEL: Partial<Record<TransactionStatus, string>> = {
   completed: "Selesai",
@@ -54,7 +55,7 @@ export default function HistoryPage() {
   // transaksi refund (total negatif) mengurangi → total bersih hari itu.
   const counted = rows.filter((r) => COUNTED_STATUSES.includes(r.status));
   const saleCount = counted.filter((r) => r.transaction_type === "sale").length;
-  const netTotal = counted.reduce((sum, r) => sum + Number(r.total), 0);
+  const netTotal = addMoney(...counted.map((r) => r.total));
 
   return (
     <Page width="wide">

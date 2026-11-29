@@ -2,6 +2,7 @@ import { Minus, Plus, Trash2 } from "lucide-react";
 import { ServedBySelect } from "@/components/pos/served-by-select";
 import { formatCurrency } from "@/lib/format";
 import type { CartItem } from "@/lib/stores/cart-store";
+import { lineSubtotal } from "@/lib/pos-pricing";
 
 export function CartItemRow({
   item,
@@ -16,7 +17,7 @@ export function CartItemRow({
   onRemove: () => void;
   onStaffChange: (staffId: string | null) => void;
 }) {
-  const lineTotal = item.unit_price * item.quantity;
+  const lineTotal = lineSubtotal(item.unit_price, item.quantity);
 
   return (
     <div className="flex items-start gap-3 py-3">

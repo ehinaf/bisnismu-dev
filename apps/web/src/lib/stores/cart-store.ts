@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { lineSubtotal } from "@/lib/pos-pricing";
 import { newClientRef } from "@/lib/utils";
 import { addCartLine, setCartLineQuantity, setCartLineStaff, type CartItem, type NewCartLine } from "@/lib/cart-lines";
+import { addMoney } from "@/lib/money";
 
 export type { CartItem } from "@/lib/cart-lines";
 
@@ -175,5 +176,5 @@ export const useCartStore = create<CartState>((set, get) => ({
 }));
 
 export function cartSubtotal(items: CartItem[]): number {
-  return items.reduce((sum, i) => sum + lineSubtotal(i.unit_price, i.quantity), 0);
+  return addMoney(...items.map((i) => lineSubtotal(i.unit_price, i.quantity)));
 }

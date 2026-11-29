@@ -11,6 +11,8 @@ import { apiClient, ApiError } from "@/lib/api-client";
 import { formatCurrency } from "@/lib/format";
 import { isCommissionable, type NewCartLine } from "@/lib/cart-lines";
 import type { CatalogItem, PosItemOptions } from "@/lib/types";
+import { addMoney } from "@/lib/money";
+import { lineSubtotal } from "@/lib/pos-pricing";
 
 /** Item yang harus dipilih opsinya dulu (varian, modifier, atau harga manual). */
 export function needsOptions(item: CatalogItem): boolean {
@@ -66,10 +68,11 @@ export function ItemOptionsModal({
   const variant = options?.variants.find((v) => v.id === variantId) ?? null;
   const chosenModifiers =
     options?.modifier_groups.flatMap((g) => g.modifiers.filter((m) => (selected[g.id] ?? []).includes(m.id))) ?? [];
-  const unitPrice =
-    (isOpen ? openPrice : Number(options?.base_price ?? 0)) +
-    Number(variant?.price_adjustment ?? 0) +
-    chosenModifiers.reduce((sum, m) => sum + Number(m.price_adjustment), 0);
+  const unitPrice = addMoney(
+    isOpen ? openPrice : (options?.base_price ?? 0),
+    variant?.price_adjustment ?? 0,
+    ...chosenModifiers.map((m) => m.price_adjustment),
+  );
 
   const groupInvalid = (g: Group) => {
     const count = (selected[g.id] ?? []).length;
@@ -212,7 +215,7 @@ export function ItemOptionsModal({
               </button>
             </div>
             <Button disabled={!valid} onClick={handleAdd} className="flex-1">
-              Tambah · {formatCurrency(unitPrice * quantity)}
+              Tambah · {formatCurrency(lineSubtotal(unitPrice, quantity))}
             </Button>
           </div>
         </div>

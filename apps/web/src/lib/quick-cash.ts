@@ -1,3 +1,5 @@
+import { decimal, multiplyMoney } from "@/lib/money";
+
 // Pecahan uang kertas yang lazim dibayarkan pembeli.
 const NOTE_STEPS = [5_000, 10_000, 20_000, 50_000, 100_000];
 
@@ -9,7 +11,7 @@ const NOTE_STEPS = [5_000, 10_000, 20_000, 50_000, 100_000];
 export function suggestCashAmounts(due: number, max = 4): number[] {
   const amounts = new Set<number>();
   for (const step of NOTE_STEPS) {
-    const rounded = Math.ceil(due / step) * step;
+    const rounded = multiplyMoney(step, decimal(due).dividedBy(step).ceil().toString());
     if (rounded > due) amounts.add(rounded);
   }
   return [...amounts].sort((a, b) => a - b).slice(0, max);

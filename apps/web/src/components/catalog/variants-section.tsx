@@ -12,6 +12,7 @@ import { apiClient, ApiError } from "@/lib/api-client";
 import { formatCurrency } from "@/lib/format";
 import { toast } from "@/lib/stores/toast-store";
 import type { ItemVariant } from "@/lib/types";
+import { addMoney, subtractMoney } from "@/lib/money";
 
 interface FormState {
   id: string | null;
@@ -43,7 +44,7 @@ export function VariantsSection({ itemId, basePrice, trackStock }: { itemId: str
     void load();
   }, [load]);
 
-  const priceOf = (v: ItemVariant) => basePrice + Number(v.price_adjustment);
+  const priceOf = (v: ItemVariant) => addMoney(basePrice, v.price_adjustment);
 
   function openCreate() {
     setFormError(null);
@@ -61,7 +62,7 @@ export function VariantsSection({ itemId, basePrice, trackStock }: { itemId: str
     if (!form.name.trim()) return setFormError("Nama varian wajib diisi.");
     const body = {
       name: form.name.trim(),
-      price_adjustment: form.price - basePrice,
+      price_adjustment: subtractMoney(form.price, basePrice),
       barcode: form.barcode.trim() || undefined,
       sku_suffix: form.sku_suffix.trim() || undefined,
     };
@@ -161,7 +162,7 @@ export function VariantsSection({ itemId, basePrice, trackStock }: { itemId: str
               <p className="text-xs text-muted-foreground">
                 Harga dasar produk {formatCurrency(basePrice)}
                 {form.price !== basePrice &&
-                  ` · selisih ${form.price > basePrice ? "+" : "−"}${formatCurrency(Math.abs(form.price - basePrice))}`}
+                  ` · selisih ${form.price > basePrice ? "+" : "−"}${formatCurrency(Math.abs(subtractMoney(form.price, basePrice)))}`}
               </p>
             </div>
             <div className="grid grid-cols-2 gap-3">

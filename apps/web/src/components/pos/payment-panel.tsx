@@ -12,6 +12,7 @@ import { suggestCashAmounts } from "@/lib/quick-cash";
 import { previewRounding, previewTaxes } from "@/lib/pos-pricing";
 import { useCartStore } from "@/lib/stores/cart-store";
 import type { CheckoutQuote, PaymentChannel, RoundingMode, Tax } from "@/lib/types";
+import { addMoney, subtractMoney } from "@/lib/money";
 
 export function PaymentPanel({
   subtotal,
@@ -62,12 +63,12 @@ export function PaymentPanel({
   // Angka final dari quote server (diskon otomatis, voucher, pajak, pembulatan);
   // pratinjau lokal hanya pengisi sementara selama quote dimuat.
   const preview = previewTaxes(subtotal, taxes);
-  const { total: previewTotal } = previewRounding(subtotal + preview.taxTotal + preview.serviceChargeTotal, rounding);
+  const { total: previewTotal } = previewRounding(addMoney(subtotal, preview.taxTotal, preview.serviceChargeTotal), rounding);
   const totalFinal = quote ? Number(quote.total) : previewTotal;
   const discountTotal = quote ? Number(quote.discount_total) : 0;
   const taxDisplay = quote
-    ? Number(quote.tax_total) + Number(quote.service_charge_total)
-    : preview.taxTotal + preview.serviceChargeTotal;
+    ? addMoney(quote.tax_total, quote.service_charge_total)
+    : addMoney(preview.taxTotal, preview.serviceChargeTotal);
   const discountNames = quote
     ? [...quote.discounts.map((d) => d.name), ...(quote.voucher ? [`Voucher ${quote.voucher.code}`] : [])].join(", ")
     : "";
@@ -88,8 +89,8 @@ export function PaymentPanel({
   // apa pun: uang pas + pecahan yang lazim diberikan pembeli. Kasbon harus pas
   // sebesar sisa tagihan, jadi saat ada kasbon hanya uang pas yang ditawarkan.
   const cashPayment = payments.find((p) => p.channel_type === "cash" && !p.is_receivable);
-  const paidByOthers = payments.reduce((sum, p) => (p === cashPayment ? sum : sum + p.amount), 0);
-  const cashDue = Math.max(0, totalFinal - paidByOthers);
+  const paidByOthers = addMoney(...payments.filter((p) => p !== cashPayment).map((p) => p.amount));
+  const cashDue = Math.max(0, subtractMoney(totalFinal, paidByOthers));
   const hasKasbon = payments.some((p) => p.is_receivable);
   const quickCash =
     cashChannel && cashDue > 0 && (payments.length === 0 || cashPayment)

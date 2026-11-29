@@ -24,6 +24,7 @@ import { useBusinessSettings } from "@/lib/stores/settings-store";
 import { useActiveOutlet } from "@/lib/stores/outlet-store";
 import { toast } from "@/lib/stores/toast-store";
 import type { Booking, BookingStatus, CatalogItem, CommissionEntry, CommissionPayment, CommissionSummaryRow, Customer, PosItemOptions, StaffOption } from "@/lib/types";
+import { addMoney } from "@/lib/money";
 
 const MANAGEMENT_ROLES = ["owner", "admin", "manager"];
 const BOOKING_LABEL: Record<BookingStatus, string> = { pending: "Menunggu", confirmed: "Terkonfirmasi", in_progress: "Dikerjakan", completed: "Selesai", cancelled: "Dibatalkan", no_show: "Tidak hadir" };
@@ -165,7 +166,7 @@ export default function BookingsPage() {
             name: line.item.name,
             variant_id: line.variant_id,
             variant_name: line.variant?.name,
-            unit_price: Number(line.item.base_price) + Number(line.variant?.price_adjustment ?? 0),
+            unit_price: addMoney(line.item.base_price, line.variant?.price_adjustment ?? 0),
             quantity: Number(line.quantity),
             commissionable,
             served_by: commissionable && booking.assigned_to && staffIds.has(booking.assigned_to) ? booking.assigned_to : null,
