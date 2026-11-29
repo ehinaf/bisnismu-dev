@@ -1726,6 +1726,9 @@ export class SalesService {
         is_active: true,
         OR: [{ start_date: null }, { start_date: { lte: now } }],
       },
+      // Promo ditumpuk berurutan, jadi urutannya harus tetap (persen vs potongan
+      // nominal memberi total berbeda): yang dibuat lebih dulu dipotong lebih dulu.
+      orderBy: [{ created_at: "asc" }, { id: "asc" }],
     });
 
     const discountRows: DiscountRow[] = [];

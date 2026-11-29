@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Ip, Param, Patch, Post, UseGuards } from "@nestjs/common";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { RolesGuard } from "../../common/guards/roles.guard";
 import { Roles } from "../../common/decorators/roles.decorator";
@@ -26,14 +26,19 @@ export class VoucherController {
   @UseGuards(RolesGuard)
   @Roles("owner", "admin", "manager")
   @Post()
-  create(@CurrentUser() user: JwtPayload, @Body() dto: CreateVoucherDto) {
-    return this.voucherService.create(user.business_id, dto);
+  create(@CurrentUser() user: JwtPayload, @Body() dto: CreateVoucherDto, @Ip() ip: string) {
+    return this.voucherService.create(user.business_id, dto, { userId: user.sub, ip });
   }
 
   @UseGuards(RolesGuard)
   @Roles("owner", "admin", "manager")
   @Patch(":id")
-  update(@CurrentUser() user: JwtPayload, @Param("id") id: string, @Body() dto: UpdateVoucherDto) {
-    return this.voucherService.update(user.business_id, id, dto);
+  update(
+    @CurrentUser() user: JwtPayload,
+    @Param("id") id: string,
+    @Body() dto: UpdateVoucherDto,
+    @Ip() ip: string,
+  ) {
+    return this.voucherService.update(user.business_id, id, dto, { userId: user.sub, ip });
   }
 }

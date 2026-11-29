@@ -1,4 +1,4 @@
-import { IsBoolean, IsDateString, IsEnum, IsInt, IsNumber, IsOptional, IsPositive, Min } from "class-validator";
+import { IsBoolean, IsISO8601, IsEnum, IsInt, IsNumber, IsOptional, IsPositive, Max, Min } from "class-validator";
 import { discount_type } from "@bisnismu/db";
 
 // code tidak bisa diubah setelah dibuat (biar tetap konsisten dengan voucher yang sudah
@@ -9,24 +9,27 @@ export class UpdateVoucherDto {
   discount_type?: discount_type;
 
   @IsOptional()
-  @IsNumber()
+  @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
+  @Max(999_999_999_999)
   value?: number;
 
   @IsOptional()
-  @IsNumber()
+  @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
+  @Max(999_999_999_999)
   min_purchase?: number;
 
   @IsOptional()
-  @IsNumber()
+  @IsNumber({ maxDecimalPlaces: 2 })
   @IsPositive()
-  max_discount?: number;
+  @Max(999_999_999_999)
+  max_discount?: number | null;
 
   @IsOptional()
   @IsInt()
   @IsPositive()
-  usage_limit?: number;
+  usage_limit?: number | null;
 
   @IsOptional()
   @IsInt()
@@ -34,12 +37,12 @@ export class UpdateVoucherDto {
   per_customer_limit?: number;
 
   @IsOptional()
-  @IsDateString()
-  start_date?: string;
+  @IsISO8601({ strict: true })
+  start_date?: string | null;
 
   @IsOptional()
-  @IsDateString()
-  end_date?: string;
+  @IsISO8601({ strict: true })
+  end_date?: string | null;
 
   @IsOptional()
   @IsBoolean()
