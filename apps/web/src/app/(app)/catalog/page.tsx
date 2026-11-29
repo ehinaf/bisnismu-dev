@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { MoneyInput } from "@/components/ui/money-input";
@@ -13,13 +14,15 @@ import { Page } from "@/components/ui/page";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { RowMenu } from "@/components/ui/row-menu";
-import { PackageOpen, Plus, Search } from "lucide-react";
+import { ListChecks, PackageOpen, Plus, Search } from "lucide-react";
 import { apiClient, ApiError } from "@/lib/api-client";
 import { getUser } from "@/lib/auth";
 import { formatCurrency } from "@/lib/format";
 import { useActiveOutlet } from "@/lib/stores/outlet-store";
 import { toast } from "@/lib/stores/toast-store";
 import { VariantsSection } from "@/components/catalog/variants-section";
+import { PriceTiersSection } from "@/components/catalog/price-tiers-section";
+import { ItemModifiersSection } from "@/components/catalog/item-modifiers-section";
 import { RecipeCompositionSection } from "@/components/catalog/recipe-composition-section";
 import { useBusinessSettings } from "@/lib/stores/settings-store";
 import type { Category, CommissionType, ItemDetail, ItemType, PricingType, Unit } from "@/lib/types";
@@ -278,9 +281,14 @@ export default function CatalogPage() {
         title="Produk"
         description="Katalog barang, jasa, dan stok awal"
         action={
-          <Button onClick={openCreateForm}>
-            <Plus className="h-4 w-4" /> Produk Baru
-          </Button>
+          <>
+            <Link href="/catalog/modifiers" className={buttonVariants({ variant: "outline" })}>
+              <ListChecks className="h-4 w-4" /> Modifier
+            </Link>
+            <Button onClick={openCreateForm}>
+              <Plus className="h-4 w-4" /> Produk Baru
+            </Button>
+          </>
         }
       />
 
@@ -488,6 +496,10 @@ export default function CatalogPage() {
             {form.id && (
               <VariantsSection itemId={form.id} basePrice={Number(form.base_price) || 0} trackStock={form.track_stock} />
             )}
+
+            {form.id && form.pricing_type !== "open" && <PriceTiersSection itemId={form.id} />}
+
+            {form.id && <ItemModifiersSection itemId={form.id} />}
 
             {form.id && (form.item_type === "bundle" || form.use_recipe) && (
               <RecipeCompositionSection itemId={form.id} itemType={form.item_type} />

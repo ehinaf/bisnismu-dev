@@ -681,3 +681,13 @@ export interface ModifierGroupDetail {
   modifiers: ModifierDetail[];
   _count: { item_modifier_groups: number };
 }
+
+// GET /catalog/items/:id/price-tiers — harga grosir.
+export interface PriceTier {
+  id: string;
+  item_id: string;
+  variant_id: string | null;
+  min_qty: string;
+  max_qty: string | null;
+  price: string;
+}

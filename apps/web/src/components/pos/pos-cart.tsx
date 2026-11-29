@@ -4,8 +4,10 @@ import { useEffect, useState } from "react";
 import { ShoppingBag, ShoppingCart, Trash2 } from "lucide-react";
 import { CartItemRow } from "@/components/cart-item-row";
 import { useCartStore } from "@/lib/stores/cart-store";
+import type { CheckoutQuote } from "@/lib/types";
 
-export function PosCart() {
+/** `quotedLines`: harga server per baris (urutan sama dengan keranjang) — memuat harga grosir. */
+export function PosCart({ quotedLines }: { quotedLines?: CheckoutQuote["lines"] }) {
   const items = useCartStore((s) => s.items);
   const updateQuantity = useCartStore((s) => s.updateQuantity);
   const removeItem = useCartStore((s) => s.removeItem);
@@ -73,10 +75,11 @@ export function PosCart() {
         </div>
       ) : (
         <div className="min-h-0 flex-1 divide-y divide-border overflow-y-auto px-4 lg:max-h-[38vh]">
-          {items.map((item) => (
+          {items.map((item, index) => (
             <CartItemRow
               key={item.line_key}
               item={item}
+              quoted={quotedLines?.[index]}
               onIncrease={() => updateQuantity(item.line_key, item.quantity + 1)}
               onDecrease={() => updateQuantity(item.line_key, item.quantity - 1)}
               onRemove={() => removeItem(item.line_key)}

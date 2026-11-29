@@ -142,7 +142,7 @@ export function PaymentPanel({
       <div className="flex flex-col gap-1.5 p-4 text-sm">
         <div className="flex justify-between">
           <span className="text-muted-foreground">Subtotal</span>
-          <span className="tabular-nums">{formatCurrency(subtotal)}</span>
+          <span className="tabular-nums">{formatCurrency(quote ? quote.subtotal : subtotal)}</span>
         </div>
         <div className="flex items-center justify-between">
           <span className="flex items-center gap-1.5 text-muted-foreground">

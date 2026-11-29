@@ -366,7 +366,7 @@ export default function TransactionsPage() {
         {/* Kolom kanan — desktop: keranjang + ringkasan, tombol Bayar selalu di dasar */}
         <div className="hidden w-[340px] shrink-0 flex-col border-l border-border bg-card lg:flex xl:w-[380px]">
           <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-            <PosCart />
+            <PosCart quotedLines={quote?.lines} />
             <PaymentPanel section="summary" {...paymentProps} />
           </div>
           <div className="shrink-0 border-t border-border p-4">
@@ -408,7 +408,7 @@ export default function TransactionsPage() {
         className="max-h-[92dvh]"
         bodyClassName="p-0"
       >
-        <PosCart />
+        <PosCart quotedLines={quote?.lines} />
         <PaymentPanel section="summary" {...paymentProps} />
         <div className="px-4 pb-2">
           <PayButton

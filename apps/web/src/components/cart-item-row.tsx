@@ -6,25 +6,32 @@ import { lineSubtotal } from "@/lib/pos-pricing";
 
 export function CartItemRow({
   item,
+  quoted,
   onIncrease,
   onDecrease,
   onRemove,
   onStaffChange,
 }: {
   item: CartItem;
+  /** Harga dari server; sebelum datang, dipakai pratinjau lokal. */
+  quoted?: { unit_price: string; subtotal: string };
   onIncrease: () => void;
   onDecrease: () => void;
   onRemove: () => void;
   onStaffChange: (staffId: string | null) => void;
 }) {
-  const lineTotal = lineSubtotal(item.unit_price, item.quantity);
+  const unitPrice = quoted ? Number(quoted.unit_price) : item.unit_price;
+  const lineTotal = quoted ? Number(quoted.subtotal) : lineSubtotal(item.unit_price, item.quantity);
 
   return (
     <div className="flex items-start gap-3 py-3">
       <div className="min-w-0 flex-1">
         <p className="truncate text-sm font-medium">{item.name}</p>
         {item.options_label && <p className="truncate text-xs text-primary">{item.options_label}</p>}
-        <p className="mt-0.5 text-xs text-muted-foreground">{formatCurrency(item.unit_price)} / item</p>
+        <p className="mt-0.5 text-xs text-muted-foreground">
+          {unitPrice !== item.unit_price && <s className="mr-1.5">{formatCurrency(item.unit_price)}</s>}
+          {formatCurrency(unitPrice)} / item
+        </p>
 
         <div className="mt-2 inline-flex items-center rounded-lg border border-border bg-card">
           <button
