@@ -1,126 +1,64 @@
 "use client";
 
-import { SkeletonRegion, SkeletonTable } from "@/components/ui/skeleton";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { ListChecks, PackageOpen, Plus, SearchX } from "lucide-react";
+import { ItemFormModal } from "@/components/catalog/item-form-modal";
+import { AvatarBlock } from "@/components/ui/avatar-block";
+import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { MoneyInput } from "@/components/ui/money-input";
-import { Label } from "@/components/ui/label";
-import { Select } from "@/components/ui/select";
-import { PageHeader } from "@/components/ui/page-header";
-import { Page } from "@/components/ui/page";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DataTable, DataTableSkeleton, ResultCount, type Column } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
-import { RowMenu } from "@/components/ui/row-menu";
-import { ListChecks, PackageOpen, Plus, Search } from "lucide-react";
+import { ErrorBanner } from "@/components/ui/error-banner";
+import { FilterChips } from "@/components/ui/filter-chips";
+import { Page } from "@/components/ui/page";
+import { PageHeader } from "@/components/ui/page-header";
+import { SearchInput } from "@/components/ui/search-input";
+import { Select } from "@/components/ui/select";
+import { SkeletonStatCards } from "@/components/ui/skeleton";
+import { StatCard } from "@/components/ui/stat-card";
 import { apiClient, ApiError } from "@/lib/api-client";
-import { getUser } from "@/lib/auth";
-import { formatCurrency } from "@/lib/format";
-import { useActiveOutlet } from "@/lib/stores/outlet-store";
+import { ITEM_TYPE_LABEL, marginOf } from "@/lib/catalog";
+import { formatCurrency, formatPercent } from "@/lib/format";
+import { useManagementGuard } from "@/lib/hooks/use-management-guard";
+import { addMoney, decimal } from "@/lib/money";
 import { toast } from "@/lib/stores/toast-store";
-import { VariantsSection } from "@/components/catalog/variants-section";
-import { PriceTiersSection } from "@/components/catalog/price-tiers-section";
-import { ItemModifiersSection } from "@/components/catalog/item-modifiers-section";
-import { RecipeCompositionSection } from "@/components/catalog/recipe-composition-section";
-import { useBusinessSettings } from "@/lib/stores/settings-store";
-import type { Category, CommissionType, ItemDetail, ItemType, PricingType, Unit } from "@/lib/types";
+import type { CatalogItem, Category, ItemDetail, ItemType, Unit } from "@/lib/types";
 
-const MANAGEMENT_ROLES = ["owner", "admin", "manager"];
+// GET /catalog/items juga mengirim jumlah varian & grup modifier tiap item.
+type Row = ItemDetail & Partial<Pick<CatalogItem, "variant_count" | "modifier_group_count">>;
 
-const ITEM_TYPE_LABEL: Record<ItemType, string> = {
-  product: "Barang",
-  service: "Jasa",
-  bundle: "Paket/Bundle",
-  ingredient: "Bahan Baku",
-};
+type TypeFilter = "all" | ItemType | "no_cost";
+type Sort = "name" | "price_desc" | "price_asc" | "margin_asc";
 
-const PRICING_TYPE_LABEL: Record<PricingType, string> = {
-  fixed: "Harga Tetap",
-  per_unit: "Per Unit",
-  per_duration: "Per Durasi",
-  tiered: "Tier Grosir",
-  open: "Harga Bebas (input manual saat jual)",
-};
-
-interface FormState {
-  id: string | null;
-  name: string;
-  category_id: string;
-  unit_id: string;
-  sku: string;
-  barcode: string;
-  base_price: string;
-  cost_price: string;
-  item_type: ItemType;
-  pricing_type: PricingType;
-  track_stock: boolean;
-  use_recipe: boolean;
-  commission_type: "" | CommissionType;
-  commission_value: string;
-  initial_stock: string;
-}
-
-const EMPTY_FORM: FormState = {
-  id: null,
-  name: "",
-  category_id: "",
-  unit_id: "",
-  sku: "",
-  barcode: "",
-  base_price: "",
-  cost_price: "",
-  item_type: "product",
-  pricing_type: "fixed",
-  track_stock: true,
-  use_recipe: false,
-  commission_type: "",
-  commission_value: "",
-  initial_stock: "0",
-};
+const needsCost = (i: Row) => (i.item_type === "product" || i.item_type === "ingredient") && Number(i.cost_price) <= 0;
+const rowMargin = (i: Row) =>
+  i.pricing_type === "open" || i.item_type === "ingredient" ? null : marginOf(i.base_price, i.cost_price);
 
 export default function CatalogPage() {
-  const router = useRouter();
-  const [ready, setReady] = useState(false);
-
-  // Stok awal produk baru dicatat di outlet yang dipilih di sidebar.
-  const outlet = useActiveOutlet();
-  const commissionEnabled = !!useBusinessSettings()?.enable_commission;
-  const [items, setItems] = useState<ItemDetail[]>([]);
+  const ready = useManagementGuard();
+  const [items, setItems] = useState<Row[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [units, setUnits] = useState<Unit[]>([]);
-
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
 
-  const [formOpen, setFormOpen] = useState(false);
-  const [form, setForm] = useState<FormState>(EMPTY_FORM);
-  const [pendingDeactivate, setPendingDeactivate] = useState<ItemDetail | null>(null);
+  // `key` tetap selama modal terbuka supaya isian tidak ter-reset saat data dimuat ulang.
+  const [editor, setEditor] = useState<{ key: number; item: Row | null } | null>(null);
+  const [pendingDeactivate, setPendingDeactivate] = useState<Row | null>(null);
   const [deactivating, setDeactivating] = useState(false);
 
   const [query, setQuery] = useState("");
-  const [categoryFilter, setCategoryFilter] = useState("");
-  const [newCategoryName, setNewCategoryName] = useState("");
-  const [newUnit, setNewUnit] = useState({ name: "", symbol: "" });
+  const [type, setType] = useState<TypeFilter>("all");
+  const [category, setCategory] = useState("all");
+  const [sort, setSort] = useState<Sort>("name");
 
-  useEffect(() => {
-    const user = getUser();
-    if (!user || !MANAGEMENT_ROLES.includes(user.role)) {
-      router.replace("/transactions");
-      return;
-    }
-    setReady(true);
-  }, [router]);
-
-  async function loadAll() {
-    setLoading(true);
+  const load = useCallback(async () => {
     setError(null);
     try {
       const [itemList, categoryList, unitList] = await Promise.all([
-        apiClient.get<ItemDetail[]>("/catalog/items"),
+        apiClient.get<Row[]>("/catalog/items"),
         apiClient.get<Category[]>("/catalog/categories"),
         apiClient.get<Unit[]>("/catalog/units"),
       ]);
@@ -132,503 +70,333 @@ export default function CatalogPage() {
     } finally {
       setLoading(false);
     }
-  }
+  }, []);
 
   useEffect(() => {
-    if (ready) loadAll();
-  }, [ready]);
+    if (ready) void load();
+  }, [ready, load]);
 
-  function openCreateForm() {
-    setForm(EMPTY_FORM);
-    setFormOpen(true);
-  }
-
-  function openEditForm(item: ItemDetail) {
-    setForm({
-      id: item.id,
-      name: item.name,
-      category_id: item.category_id ?? "",
-      unit_id: item.unit_id ?? "",
-      sku: item.sku ?? "",
-      barcode: item.barcode ?? "",
-      base_price: item.base_price,
-      cost_price: item.cost_price,
-      item_type: item.item_type,
-      pricing_type: item.pricing_type,
-      track_stock: item.track_stock,
-      use_recipe: item.use_recipe,
-      commission_type: item.commission_type ?? "",
-      commission_value: Number(item.commission_value) > 0 ? String(Number(item.commission_value)) : "",
-      initial_stock: "0",
-    });
-    setFormOpen(true);
-  }
-
-  async function handleAddCategory() {
-    if (!newCategoryName.trim()) return;
-    try {
-      const category = await apiClient.post<Category>("/catalog/categories", { name: newCategoryName.trim() });
-      setCategories((prev) => [...prev, category]);
-      setForm((f) => ({ ...f, category_id: category.id }));
-      setNewCategoryName("");
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Gagal menambah kategori.");
-    }
-  }
-
-  async function handleAddUnit() {
-    if (!newUnit.name.trim() || !newUnit.symbol.trim()) return;
-    try {
-      const unit = await apiClient.post<Unit>("/catalog/units", { name: newUnit.name.trim(), symbol: newUnit.symbol.trim() });
-      setUnits((prev) => [...prev, unit]);
-      setForm((f) => ({ ...f, unit_id: unit.id }));
-      setNewUnit({ name: "", symbol: "" });
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Gagal menambah satuan.");
-    }
-  }
-
-  async function handleSubmit() {
-    if (!form.name.trim() || !form.base_price) return;
-    setSaving(true);
-    setError(null);
-    try {
-      const payload = {
-        name: form.name.trim(),
-        category_id: form.category_id || undefined,
-        unit_id: form.unit_id || undefined,
-        sku: form.sku.trim() || undefined,
-        barcode: form.barcode.trim() || undefined,
-        base_price: Number(form.base_price),
-        cost_price: form.cost_price ? Number(form.cost_price) : undefined,
-        item_type: form.item_type,
-        pricing_type: form.pricing_type,
-        track_stock: form.track_stock,
-        use_recipe: form.item_type !== "bundle" && form.use_recipe,
-        // Hanya dikirim saat fitur komisi aktif supaya aturan lama tidak terhapus diam-diam.
-        ...(commissionEnabled
-          ? { commission_type: form.commission_type || null, commission_value: form.commission_type ? Number(form.commission_value) || 0 : 0 }
-          : {}),
-      };
-
-      let item: ItemDetail;
-      if (form.id) {
-        item = await apiClient.patch<ItemDetail>(`/catalog/items/${form.id}`, payload);
-        toast.success(`${item.name} disimpan.`);
-        setFormOpen(false);
-      } else {
-        item = await apiClient.post<ItemDetail>("/catalog/items", payload);
-        const initialStock = Number(form.initial_stock);
-        if (form.track_stock && outlet && initialStock > 0) {
-          await apiClient.post("/inventory/adjust", {
-            outlet_id: outlet.id,
-            item_id: item.id,
-            new_quantity: initialStock,
-            reason: "Stok awal saat produk dibuat",
-          });
-        }
-        // Form tetap terbuka dalam mode ubah supaya varian bisa langsung ditambahkan.
-        setForm((f) => ({ ...f, id: item.id, initial_stock: "0" }));
-        toast.success(`${item.name} dibuat. Tambahkan varian bila ada ukuran/rasa, atau tutup form.`);
-      }
-
-      await loadAll();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Gagal menyimpan produk.");
-    } finally {
-      setSaving(false);
-    }
-  }
+  const openEditor = (item: Row | null) => setEditor({ key: Date.now(), item });
 
   async function handleDeactivate() {
     if (!pendingDeactivate) return;
     setDeactivating(true);
-    setError(null);
     try {
       await apiClient.delete(`/catalog/items/${pendingDeactivate.id}`);
-      setPendingDeactivate(null);
-      await loadAll();
+      toast.success(`${pendingDeactivate.name} dinonaktifkan.`);
+      await load();
     } catch (err) {
-      setPendingDeactivate(null);
-      setError(err instanceof ApiError ? err.message : "Gagal menonaktifkan produk.");
+      toast.error(err instanceof ApiError ? err.message : "Gagal menonaktifkan produk.");
     } finally {
+      setPendingDeactivate(null);
       setDeactivating(false);
     }
   }
 
-  function categoryName(id: string | null) {
-    return categories.find((c) => c.id === id)?.name ?? "Tanpa kategori";
-  }
+  const categoryNames = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
+  const categoryName = (id: string | null) => (id ? categoryNames.get(id) : null) ?? "Tanpa kategori";
 
-  function rowActions(item: ItemDetail) {
-    return [
-      { label: "Ubah", onSelect: () => openEditForm(item) },
-      { label: "Nonaktifkan", onSelect: () => setPendingDeactivate(item), destructive: true },
+  const stats = useMemo(() => {
+    const count = (t: ItemType) => items.filter((i) => i.item_type === t).length;
+    const margins = items.map(rowMargin).filter((m) => m !== null);
+    return {
+      products: count("product"),
+      services: count("service"),
+      bundles: count("bundle"),
+      ingredients: count("ingredient"),
+      uncategorized: items.filter((i) => !i.category_id).length,
+      noCost: items.filter(needsCost).length,
+      marginCount: margins.length,
+      averageMargin: margins.length
+        ? decimal(addMoney(...margins.map((m) => m.percent)))
+            .dividedBy(margins.length)
+            .toDecimalPlaces(1)
+            .toNumber()
+        : null,
+    };
+  }, [items]);
+
+  const typeOptions = useMemo(() => {
+    const options: Array<{ value: TypeFilter; label: string; count: number }> = [
+      { value: "all", label: "Semua", count: items.length },
     ];
+    (Object.keys(ITEM_TYPE_LABEL) as ItemType[]).forEach((value) => {
+      const count = items.filter((i) => i.item_type === value).length;
+      if (count > 0) options.push({ value, label: ITEM_TYPE_LABEL[value], count });
+    });
+    if (stats.noCost > 0 || type === "no_cost") {
+      options.push({ value: "no_cost", label: "Tanpa HPP", count: stats.noCost });
+    }
+    return options;
+  }, [items, stats.noCost, type]);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const filtered = items.filter((i) => {
+      if (type === "no_cost" ? !needsCost(i) : type !== "all" && i.item_type !== type) return false;
+      if (category !== "all" && (i.category_id ?? "") !== category) return false;
+      return !q || [i.name, i.sku, i.barcode].some((v) => v?.toLowerCase().includes(q));
+    });
+    // Daftar dari server sudah urut nama.
+    if (sort === "name") return filtered;
+    if (sort === "margin_asc") {
+      const value = (i: Row) => rowMargin(i)?.percent ?? Number.POSITIVE_INFINITY;
+      return [...filtered].sort((a, b) => value(a) - value(b));
+    }
+    const direction = sort === "price_asc" ? 1 : -1;
+    return [...filtered].sort((a, b) => direction * decimal(a.base_price).comparedTo(b.base_price));
+  }, [items, query, type, category, sort]);
+
+  const filtered = query.trim() !== "" || type !== "all" || category !== "all";
+  function resetFilters() {
+    setQuery("");
+    setType("all");
+    setCategory("all");
   }
 
-  const q = query.trim().toLowerCase();
-  const visibleItems = items.filter(
-    (i) =>
-      (!categoryFilter || i.category_id === categoryFilter) &&
-      (!q || [i.name, i.sku, i.barcode].some((v) => v?.toLowerCase().includes(q))),
+  const priceLabel = (i: Row) =>
+    i.pricing_type === "open" ? (
+      <span className="text-muted-foreground">Harga bebas</span>
+    ) : i.item_type === "ingredient" && Number(i.base_price) <= 0 ? (
+      <span className="text-muted-foreground">Tidak dijual</span>
+    ) : (
+      <span className="font-semibold">{formatCurrency(i.base_price)}</span>
+    );
+
+  const identity = (i: Row) => (
+    <span className="flex min-w-0 items-center gap-3">
+      {i.image_url ? (
+        // eslint-disable-next-line @next/next/no-img-element -- URL foto bebas dari pengguna
+        <img src={i.image_url} alt="" className="h-10 w-10 shrink-0 rounded-xl object-cover" />
+      ) : (
+        <AvatarBlock name={i.name} seed={i.category_id} />
+      )}
+      <span className="min-w-0">
+        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="font-medium">{i.name}</span>
+          {!!i.variant_count && <Badge variant="muted">{i.variant_count} varian</Badge>}
+          {!!i.modifier_group_count && <Badge variant="muted">Pilihan tambahan</Badge>}
+        </span>
+        <span className="block truncate text-xs text-muted-foreground">
+          {[i.sku, i.barcode].filter(Boolean).join(" · ") || "Tanpa SKU"}
+        </span>
+      </span>
+    </span>
   );
+
+  const columns: Array<Column<Row>> = [
+    { key: "name", header: "Produk", cell: identity },
+    {
+      key: "category",
+      header: "Kategori",
+      from: "lg",
+      cell: (i) => <span className="text-muted-foreground">{categoryName(i.category_id)}</span>,
+    },
+    {
+      key: "type",
+      header: "Jenis",
+      from: "xl",
+      cell: (i) => <span className="text-muted-foreground">{ITEM_TYPE_LABEL[i.item_type]}</span>,
+    },
+    {
+      key: "cost",
+      header: "HPP",
+      align: "right",
+      from: "xl",
+      cell: (i) =>
+        Number(i.cost_price) > 0 ? (
+          <span className="text-muted-foreground">{formatCurrency(i.cost_price)}</span>
+        ) : needsCost(i) ? (
+          <Badge variant="warning">Belum diisi</Badge>
+        ) : (
+          <span className="text-muted-foreground">—</span>
+        ),
+    },
+    {
+      key: "margin",
+      header: "Margin",
+      align: "right",
+      from: "lg",
+      cell: (i) => {
+        const margin = rowMargin(i);
+        if (!margin) return <span className="text-muted-foreground">—</span>;
+        return (
+          <span className={margin.profit < 0 ? "text-destructive" : undefined}>{formatPercent(margin.percent)}</span>
+        );
+      },
+    },
+    { key: "price", header: "Harga jual", align: "right", cell: priceLabel },
+  ];
 
   if (!ready) return null;
 
   return (
-    <Page width="wide">
+    <Page width="full">
       <PageHeader
         title="Produk"
-        description="Katalog barang, jasa, dan stok awal"
+        description="Barang, jasa, paket, dan bahan baku yang Anda jual atau pakai"
         action={
           <>
             <Link href="/catalog/modifiers" className={buttonVariants({ variant: "outline" })}>
               <ListChecks className="h-4 w-4" /> Modifier
             </Link>
-            <Button onClick={openCreateForm}>
+            <Button onClick={() => openEditor(null)}>
               <Plus className="h-4 w-4" /> Produk Baru
             </Button>
           </>
         }
       />
 
-      {error && <p className="rounded-lg bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>}
+      {error && <ErrorBanner message={error} onRetry={() => void load()} />}
 
-      {formOpen && (
-        <Card>
-          <CardHeader>
-            <CardTitle>{form.id ? "Ubah Produk" : "Produk Baru"}</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="name">Nama Produk</Label>
-                <Input id="name" value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="sku">SKU</Label>
-                  <Input id="sku" value={form.sku} onChange={(e) => setForm((f) => ({ ...f, sku: e.target.value }))} />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="barcode">Barcode</Label>
-                  <Input
-                    id="barcode"
-                    maxLength={60}
-                    placeholder="Scan / ketik"
-                    value={form.barcode}
-                    onChange={(e) => setForm((f) => ({ ...f, barcode: e.target.value }))}
-                  />
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="category">Kategori</Label>
-                <div className="flex gap-2">
-                  <Select
-                    id="category"
-                    value={form.category_id}
-                    onChange={(e) => setForm((f) => ({ ...f, category_id: e.target.value }))}
-                  >
-                    <option value="">- Tanpa kategori -</option>
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-                <div className="flex gap-2">
-                  <Input
-                    placeholder="Kategori baru..."
-                    value={newCategoryName}
-                    onChange={(e) => setNewCategoryName(e.target.value)}
-                    className="h-9"
-                  />
-                  <Button type="button" size="sm" variant="outline" onClick={handleAddCategory}>
-                    Tambah
-                  </Button>
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="unit">Satuan</Label>
-                <Select id="unit" value={form.unit_id} onChange={(e) => setForm((f) => ({ ...f, unit_id: e.target.value }))}>
-                  <option value="">- Tanpa satuan -</option>
-                  {units.map((u) => (
-                    <option key={u.id} value={u.id}>
-                      {u.name} ({u.symbol})
-                    </option>
-                  ))}
-                </Select>
-                <div className="flex gap-2">
-                  <Input
-                    placeholder="Nama satuan..."
-                    value={newUnit.name}
-                    onChange={(e) => setNewUnit((s) => ({ ...s, name: e.target.value }))}
-                    className="h-9"
-                  />
-                  <Input
-                    placeholder="Simbol"
-                    value={newUnit.symbol}
-                    onChange={(e) => setNewUnit((s) => ({ ...s, symbol: e.target.value }))}
-                    className="h-9 w-20"
-                  />
-                  <Button type="button" size="sm" variant="outline" onClick={handleAddUnit}>
-                    Tambah
-                  </Button>
-                </div>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="item_type">Jenis Item</Label>
-                <Select
-                  id="item_type"
-                  value={form.item_type}
-                  onChange={(e) => setForm((f) => ({ ...f, item_type: e.target.value as ItemType, use_recipe: e.target.value === "bundle" ? false : f.use_recipe }))}
-                >
-                  {Object.entries(ITEM_TYPE_LABEL).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="pricing_type">Tipe Harga</Label>
-                <Select
-                  id="pricing_type"
-                  value={form.pricing_type}
-                  onChange={(e) => setForm((f) => ({ ...f, pricing_type: e.target.value as PricingType }))}
-                >
-                  {Object.entries(PRICING_TYPE_LABEL).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </Select>
-              </div>
-
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="base_price">Harga Jual</Label>
-                <MoneyInput
-                  id="base_price"
-                  value={Number(form.base_price) || 0}
-                  onValueChange={(v) => setForm((f) => ({ ...f, base_price: v ? String(v) : "" }))}
-                  disabled={form.pricing_type === "open"}
-                  placeholder={form.pricing_type === "open" ? "Diinput kasir saat jual" : undefined}
-                />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="cost_price">Harga Modal (HPP)</Label>
-                <MoneyInput
-                  id="cost_price"
-                  value={Number(form.cost_price) || 0}
-                  onValueChange={(v) => setForm((f) => ({ ...f, cost_price: v ? String(v) : "" }))}
-                />
-              </div>
-
-              <label className="flex items-center gap-2 text-sm">
-                <input
-                  type="checkbox"
-                  checked={form.track_stock}
-                  onChange={(e) => setForm((f) => ({ ...f, track_stock: e.target.checked }))}
-                />
-                Lacak stok produk ini
-              </label>
-
-              {form.item_type !== "bundle" && (
-                <label className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={form.use_recipe}
-                    onChange={(e) => setForm((f) => ({ ...f, use_recipe: e.target.checked }))}
-                  />
-                  Kurangi stok bahan baku dari resep saat dijual
-                </label>
-              )}
-
-              {commissionEnabled && (
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="commission_type">Komisi karyawan</Label>
-                  <div className="flex gap-2">
-                    <Select
-                      id="commission_type"
-                      value={form.commission_type}
-                      onChange={(e) => setForm((f) => ({ ...f, commission_type: e.target.value as FormState["commission_type"] }))}
-                    >
-                      <option value="">Tanpa komisi</option>
-                      <option value="percentage">Persen dari penjualan</option>
-                      <option value="fixed">Rupiah per unit</option>
-                    </Select>
-                    {form.commission_type && (
-                      <Input
-                        aria-label={form.commission_type === "percentage" ? "Persen komisi" : "Komisi per unit (Rp)"}
-                        type="number"
-                        min={0}
-                        max={form.commission_type === "percentage" ? 100 : undefined}
-                        step="any"
-                        placeholder={form.commission_type === "percentage" ? "%" : "Rp"}
-                        value={form.commission_value}
-                        onChange={(e) => setForm((f) => ({ ...f, commission_value: e.target.value }))}
-                        className="w-32"
-                      />
-                    )}
-                  </div>
-                </div>
-              )}
-
-              {!form.id && form.track_stock && (
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor="initial_stock">Stok Awal</Label>
-                  <Input
-                    id="initial_stock"
-                    type="number"
-                    min={0}
-                    value={form.initial_stock}
-                    onChange={(e) => setForm((f) => ({ ...f, initial_stock: e.target.value }))}
-                  />
-                </div>
-              )}
-            </div>
-
-            {form.id && (
-              <VariantsSection itemId={form.id} basePrice={Number(form.base_price) || 0} trackStock={form.track_stock} />
-            )}
-
-            {form.id && form.pricing_type !== "open" && <PriceTiersSection itemId={form.id} />}
-
-            {form.id && <ItemModifiersSection itemId={form.id} />}
-
-            {form.id && (form.item_type === "bundle" || form.use_recipe) && (
-              <RecipeCompositionSection itemId={form.id} itemType={form.item_type} />
-            )}
-
-            <div className="flex gap-2">
-              <Button disabled={saving} onClick={handleSubmit}>
-                {saving ? "Menyimpan..." : "Simpan"}
+      {loading ? (
+        <>
+          <SkeletonStatCards count={4} className="lg:grid-cols-4" />
+          <DataTableSkeleton label="Memuat produk" />
+        </>
+      ) : items.length === 0 ? (
+        !error && (
+          <EmptyState
+            icon={PackageOpen}
+            title="Belum ada produk"
+            description="Tambahkan produk pertama Anda — barang, jasa, atau menu."
+            action={
+              <Button size="sm" onClick={() => openEditor(null)}>
+                <Plus className="h-4 w-4" /> Produk Baru
               </Button>
-              <Button variant="outline" onClick={() => setFormOpen(false)}>
-                {form.id ? "Tutup" : "Batal"}
-              </Button>
-            </div>
-          </CardContent>
-        </Card>
-      )}
-
-      {!loading && items.length > 0 && (
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="relative flex-1">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <Input
-              aria-label="Cari produk"
-              placeholder="Cari nama, SKU, atau barcode..."
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              className="pl-9"
+            }
+          />
+        )
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <StatCard
+              label="Produk aktif"
+              value={String(items.length)}
+              hint={[
+                stats.products && `${stats.products} barang`,
+                stats.services && `${stats.services} jasa`,
+                stats.bundles && `${stats.bundles} paket`,
+                stats.ingredients && `${stats.ingredients} bahan`,
+              ]
+                .filter(Boolean)
+                .join(" · ")}
+            />
+            <StatCard
+              label="Kategori"
+              value={String(categories.length)}
+              hint={stats.uncategorized ? `${stats.uncategorized} produk tanpa kategori` : "Semua produk berkategori"}
+            />
+            <StatCard
+              label="Rata-rata margin"
+              value={stats.averageMargin === null ? "—" : formatPercent(stats.averageMargin)}
+              hint={stats.marginCount ? `Dari ${stats.marginCount} produk ber-HPP` : "Isi HPP untuk melihat margin"}
+            />
+            <StatCard
+              label="Belum ada HPP"
+              value={String(stats.noCost)}
+              hint={stats.noCost ? "Laba di laporan jadi terlalu besar" : "HPP barang sudah lengkap"}
             />
           </div>
-          <Select
-            aria-label="Filter kategori"
-            value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            className="sm:w-48"
-          >
-            <option value="">Semua kategori</option>
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.name}
-              </option>
-            ))}
-          </Select>
-        </div>
-      )}
 
-      <Card>
-        <CardContent className="p-0">
-          {loading ? (
-            <SkeletonRegion label="Memuat produk"><SkeletonTable columns={[{ label: "Nama" }, { label: "Kategori", width: "w-24" }, { label: "Jenis", width: "w-16" }, { label: "Harga", align: "right", width: "w-20" }]} actions /></SkeletonRegion>
-          ) : items.length === 0 ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <SearchInput
+              value={query}
+              onChange={setQuery}
+              label="Cari produk"
+              placeholder="Cari nama, SKU, atau barcode…"
+              className="w-full sm:w-auto sm:min-w-[16rem] sm:flex-1 xl:max-w-[26rem]"
+            />
+            <div className="flex w-full gap-2 sm:ml-auto sm:w-auto">
+              <Select
+                aria-label="Filter kategori"
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                className="h-10 rounded-xl sm:w-48"
+              >
+                <option value="all">Semua kategori</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+                {stats.uncategorized > 0 && <option value="">Tanpa kategori</option>}
+              </Select>
+              <Select
+                aria-label="Urutkan"
+                value={sort}
+                onChange={(e) => setSort(e.target.value as Sort)}
+                className="h-10 rounded-xl sm:w-48"
+              >
+                <option value="name">Nama A–Z</option>
+                <option value="price_desc">Harga tertinggi</option>
+                <option value="price_asc">Harga terendah</option>
+                <option value="margin_asc">Margin terkecil</option>
+              </Select>
+            </div>
+            <FilterChips
+              className="w-full"
+              label="Filter jenis"
+              options={typeOptions}
+              value={type}
+              onChange={setType}
+            />
+          </div>
+
+          {visible.length === 0 ? (
             <EmptyState
-              icon={PackageOpen}
-              title="Belum ada produk"
-              description="Tambahkan produk pertama Anda — barang, jasa, atau menu."
+              icon={SearchX}
+              title="Tidak ada produk yang cocok"
+              description="Ubah kata kunci atau filter."
               action={
-                <Button size="sm" onClick={openCreateForm}>
-                  <Plus className="h-4 w-4" /> Produk Baru
+                <Button size="sm" variant="outline" onClick={resetFilters}>
+                  Reset filter
                 </Button>
               }
             />
-          ) : visibleItems.length === 0 ? (
-            <p className="p-6 text-center text-sm text-muted-foreground">Tidak ada produk yang cocok.</p>
           ) : (
-            <>
-              {/* Desktop: tabel; klik nama = ubah, aksi lain di menu ⋯ */}
-              <table className="hidden w-full text-sm md:table">
-                <thead>
-                  <tr className="border-b border-border text-left text-xs text-muted-foreground">
-                    <th className="px-4 py-2.5 font-medium">Nama</th>
-                    <th className="px-4 py-2.5 font-medium">Kategori</th>
-                    <th className="px-4 py-2.5 font-medium">Jenis</th>
-                    <th className="px-4 py-2.5 text-right font-medium">Harga</th>
-                    <th className="w-12 px-2 py-2.5">
-                      <span className="sr-only">Aksi</span>
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visibleItems.map((item) => (
-                    <tr
-                      key={item.id}
-                      onClick={() => openEditForm(item)}
-                      className="cursor-pointer border-b border-border transition-colors last:border-0 hover:bg-muted/50"
-                    >
-                      <td className="px-4 py-2.5">
-                        <button type="button" className="text-left font-medium hover:underline" onClick={() => openEditForm(item)}>
-                          {item.name}
-                        </button>
-                        {(item.sku || item.barcode) && (
-                          <p className="text-xs text-muted-foreground">{[item.sku, item.barcode].filter(Boolean).join(" · ")}</p>
-                        )}
-                      </td>
-                      <td className="px-4 py-2.5 text-muted-foreground">{categoryName(item.category_id)}</td>
-                      <td className="px-4 py-2.5 text-muted-foreground">{ITEM_TYPE_LABEL[item.item_type]}</td>
-                      <td className="px-4 py-2.5 text-right">
-                        {item.pricing_type === "open" ? (
-                          <span className="text-muted-foreground">Harga bebas</span>
-                        ) : (
-                          formatCurrency(item.base_price)
-                        )}
-                      </td>
-                      <td className="px-2 py-1.5">
-                        <RowMenu label={`Aksi ${item.name}`} items={rowActions(item)} />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-
-              {/* Ponsel: daftar ringkas */}
-              <ul className="divide-y divide-border md:hidden">
-                {visibleItems.map((item) => (
-                  <li key={item.id} className="flex items-center gap-2 py-1 pl-4 pr-2">
-                    <button type="button" onClick={() => openEditForm(item)} className="min-w-0 flex-1 py-2 text-left">
-                      <p className="truncate text-sm font-medium">{item.name}</p>
-                      <p className="truncate text-xs text-muted-foreground">
-                        {categoryName(item.category_id)} ·{" "}
-                        {item.pricing_type === "open" ? "Harga bebas" : formatCurrency(item.base_price)}
-                      </p>
-                    </button>
-                    <RowMenu label={`Aksi ${item.name}`} items={rowActions(item)} />
-                  </li>
-                ))}
-              </ul>
-            </>
+            <DataTable
+              label="Daftar produk"
+              columns={columns}
+              rows={visible}
+              rowKey={(i) => i.id}
+              rowLabel={(i) => i.name}
+              onRowClick={openEditor}
+              actions={(i) => [
+                { label: "Ubah", onSelect: () => openEditor(i) },
+                { label: "Nonaktifkan", onSelect: () => setPendingDeactivate(i), destructive: true },
+              ]}
+              mobile={(i) => (
+                <span className="flex items-center justify-between gap-3">
+                  {identity(i)}
+                  <span className="shrink-0 text-sm tabular-nums">{priceLabel(i)}</span>
+                </span>
+              )}
+              footer={
+                <ResultCount
+                  shown={visible.length}
+                  total={items.length}
+                  noun="produk"
+                  onReset={filtered ? resetFilters : undefined}
+                />
+              }
+            />
           )}
-        </CardContent>
-      </Card>
+        </>
+      )}
+
+      {editor && (
+        <ItemFormModal
+          key={editor.key}
+          item={editor.item}
+          categories={categories}
+          units={units}
+          onCategoryAdded={(c) => setCategories((prev) => [...prev, c])}
+          onUnitAdded={(u) => setUnits((prev) => [...prev, u])}
+          onSaved={() => void load()}
+          onClose={() => setEditor(null)}
+        />
+      )}
 
       <ConfirmDialog
         open={!!pendingDeactivate}
@@ -637,7 +405,7 @@ export default function CatalogPage() {
         confirmLabel="Nonaktifkan"
         destructive
         busy={deactivating}
-        onConfirm={handleDeactivate}
+        onConfirm={() => void handleDeactivate()}
         onClose={() => setPendingDeactivate(null)}
       />
     </Page>

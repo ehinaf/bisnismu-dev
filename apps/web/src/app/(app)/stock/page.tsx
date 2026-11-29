@@ -1,183 +1,341 @@
 "use client";
 
-import { SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { Boxes, Search } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { EmptyState } from "@/components/ui/empty-state";
-import { Input } from "@/components/ui/input";
-import { PageHeader } from "@/components/ui/page-header";
-import { Page } from "@/components/ui/page";
+import { ArrowLeftRight, Boxes, CheckCircle2, RefreshCw, SearchX, Truck } from "lucide-react";
 import { StockAdjustDialog } from "@/components/stock/stock-adjust-dialog";
+import { AvatarBlock } from "@/components/ui/avatar-block";
+import { Badge } from "@/components/ui/badge";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { DataTable, DataTableSkeleton, ResultCount, type Column } from "@/components/ui/data-table";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorBanner } from "@/components/ui/error-banner";
+import { FilterChips } from "@/components/ui/filter-chips";
+import { Page } from "@/components/ui/page";
+import { PageHeader } from "@/components/ui/page-header";
+import { SearchInput } from "@/components/ui/search-input";
+import { Select } from "@/components/ui/select";
+import { SkeletonStatCards } from "@/components/ui/skeleton";
+import { StatCard } from "@/components/ui/stat-card";
+import { Tooltip } from "@/components/ui/tooltip";
 import { apiClient, ApiError } from "@/lib/api-client";
-import { getUser } from "@/lib/auth";
 import { useLowStockCount } from "@/lib/hooks/use-low-stock-count";
+import { useManagementGuard } from "@/lib/hooks/use-management-guard";
 import { formatQuantity, stockStatus, STOCK_STATUS } from "@/lib/stock";
 import { useActiveOutlet } from "@/lib/stores/outlet-store";
 import { cn } from "@/lib/utils";
 import type { InventoryRow } from "@/lib/types";
 
-const MANAGEMENT_ROLES = ["owner", "admin", "manager"];
+type Filter = "all" | "restock" | "out" | "ok";
+type Sort = "name" | "qty_asc" | "qty_desc" | "updated";
 
-type Filter = "all" | "low";
+function matches(row: InventoryRow, filter: Filter) {
+  const status = stockStatus(row);
+  if (filter === "restock") return status !== "ok";
+  if (filter === "out") return status === "out";
+  if (filter === "ok") return status === "ok";
+  return true;
+}
+
+const rowName = (r: InventoryRow) => (r.variant_name ? `${r.item_name} · ${r.variant_name}` : r.item_name);
+const updatedLabel = (iso: string) =>
+  new Date(iso).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 export default function StockPage() {
-  const router = useRouter();
+  const ready = useManagementGuard();
   const outlet = useActiveOutlet();
   const { refresh: refreshLowStock } = useLowStockCount();
-  const [ready, setReady] = useState(false);
   const [rows, setRows] = useState<InventoryRow[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  const [sort, setSort] = useState<Sort>("name");
   const [selected, setSelected] = useState<InventoryRow | null>(null);
 
-  useEffect(() => {
-    const user = getUser();
-    if (!user || !MANAGEMENT_ROLES.includes(user.role)) {
-      router.replace("/transactions");
-      return;
-    }
-    setReady(true);
-  }, [router]);
-
-  const load = useCallback(async () => {
-    if (!outlet) return;
-    setError(null);
-    try {
-      setRows(await apiClient.get<InventoryRow[]>(`/inventory?outlet_id=${outlet.id}`));
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Gagal memuat stok.");
-    } finally {
-      setLoading(false);
-    }
-  }, [outlet]);
+  const load = useCallback(
+    async (silent = false) => {
+      if (!outlet) return;
+      if (silent) setRefreshing(true);
+      else setLoading(true);
+      setError(null);
+      try {
+        setRows(await apiClient.get<InventoryRow[]>(`/inventory?outlet_id=${outlet.id}`));
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : "Gagal memuat stok.");
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [outlet],
+  );
 
   useEffect(() => {
-    if (!ready) return;
-    setLoading(true);
-    void load();
+    if (ready) void load();
   }, [ready, load]);
 
-  const lowCount = useMemo(() => rows.filter((r) => stockStatus(r) !== "ok").length, [rows]);
+  const counts = useMemo(
+    () => ({
+      all: rows.length,
+      restock: rows.filter((r) => matches(r, "restock")).length,
+      out: rows.filter((r) => matches(r, "out")).length,
+      ok: rows.filter((r) => matches(r, "ok")).length,
+    }),
+    [rows],
+  );
+  const low = counts.restock - counts.out;
+
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return rows.filter((r) => {
-      if (filter === "low" && stockStatus(r) === "ok") return false;
-      if (!q) return true;
-      return [r.item_name, r.variant_name, r.sku].some((v) => v?.toLowerCase().includes(q));
-    });
-  }, [rows, query, filter]);
+    const filtered = rows.filter(
+      (r) =>
+        matches(r, filter) && (!q || [r.item_name, r.variant_name, r.sku].some((v) => v?.toLowerCase().includes(q))),
+    );
+    if (sort === "name") return filtered;
+    if (sort === "updated") return [...filtered].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+    const direction = sort === "qty_asc" ? 1 : -1;
+    return [...filtered].sort((a, b) => direction * (Number(a.quantity_on_hand) - Number(b.quantity_on_hand)));
+  }, [rows, query, filter, sort]);
+
+  const filtered = query.trim() !== "" || filter !== "all";
+  function resetFilters() {
+    setQuery("");
+    setFilter("all");
+  }
+
+  const identity = (r: InventoryRow) => (
+    <span className="flex min-w-0 items-center gap-3">
+      <AvatarBlock name={r.item_name} seed={r.item_id} />
+      <span className="min-w-0">
+        <span className="block font-medium">
+          {r.item_name}
+          {r.variant_name && <span className="font-normal text-muted-foreground"> · {r.variant_name}</span>}
+        </span>
+        <span className="block truncate text-xs text-muted-foreground">{r.sku || "Tanpa SKU"}</span>
+      </span>
+    </span>
+  );
+
+  const quantity = (r: InventoryRow) => {
+    const state = stockStatus(r);
+    return (
+      <span
+        className={cn(
+          "text-base font-semibold tabular-nums",
+          state === "out" && "text-destructive",
+          state === "low" && "text-warning",
+        )}
+      >
+        {formatQuantity(r.quantity_on_hand)}
+        {r.unit_symbol && <span className="text-sm font-normal text-muted-foreground"> {r.unit_symbol}</span>}
+      </span>
+    );
+  };
+
+  // Hanya yang perlu perhatian diberi badge berwarna; stok aman cukup teks tenang.
+  const statusMark = (r: InventoryRow) => {
+    const state = stockStatus(r);
+    if (state === "ok") return <span className="text-muted-foreground">Aman</span>;
+    return (
+      <Badge variant={STOCK_STATUS[state].variant}>
+        <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-current" />
+        {STOCK_STATUS[state].label}
+      </Badge>
+    );
+  };
+
+  const columns: Array<Column<InventoryRow>> = [
+    { key: "name", header: "Produk", cell: identity },
+    { key: "status", header: "Status", cell: statusMark },
+    {
+      key: "reorder",
+      header: "Batas minimum",
+      align: "right",
+      from: "lg",
+      cell: (r) => (
+        <span className="text-muted-foreground">
+          {formatQuantity(r.reorder_level)}
+          {r.unit_symbol ? ` ${r.unit_symbol}` : ""}
+        </span>
+      ),
+    },
+    {
+      key: "updated",
+      header: "Terakhir berubah",
+      from: "xl",
+      cell: (r) => <span className="text-muted-foreground">{updatedLabel(r.updated_at)}</span>,
+    },
+    { key: "qty", header: "Stok", align: "right", cell: quantity },
+    {
+      key: "action",
+      header: "",
+      align: "right",
+      className: "w-32",
+      cell: (r) => (
+        <Button
+          size="sm"
+          variant="outline"
+          className="rounded-lg"
+          aria-label={`Sesuaikan stok ${rowName(r)}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            setSelected(r);
+          }}
+        >
+          Sesuaikan
+        </Button>
+      ),
+    },
+  ];
 
   if (!ready) return null;
 
   return (
-    <Page width="wide">
+    <Page width="full">
       <PageHeader
         title="Stok"
-        description={`Stok per outlet${outlet ? ` · ${outlet.name}` : ""} — isi stok awal, catat barang masuk, dan koreksi hasil hitung`}
-        action={<div className="flex flex-wrap gap-2"><Link href="/purchases" className="inline-flex h-10 items-center justify-center rounded-md border border-input bg-card px-4 text-sm font-medium transition-colors hover:bg-accent">Pembelian</Link><Link href="/stock/transfers" className="inline-flex h-10 items-center justify-center rounded-md border border-input bg-card px-4 text-sm font-medium transition-colors hover:bg-accent">Transfer & harga outlet</Link></div>}
+        description={`${outlet ? `${outlet.name} — ` : ""}isi stok awal, catat barang masuk, dan koreksi hasil hitung`}
+        action={
+          <>
+            <Link href="/stock/transfers" className={buttonVariants({ variant: "outline" })}>
+              <ArrowLeftRight className="h-4 w-4" /> Transfer & opname
+            </Link>
+            <Link href="/purchases" className={buttonVariants()}>
+              <Truck className="h-4 w-4" /> Pembelian
+            </Link>
+          </>
+        }
       />
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            aria-label="Cari produk"
-            placeholder="Cari nama / SKU..."
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            className="pl-9"
-          />
-        </div>
-        <div className="flex gap-2" role="group" aria-label="Filter stok">
-          {(
-            [
-              ["all", `Semua (${rows.length})`],
-              ["low", `Menipis/habis (${lowCount})`],
-            ] as const
-          ).map(([value, label]) => (
-            <button
-              key={value}
-              type="button"
-              aria-pressed={filter === value}
-              onClick={() => setFilter(value)}
-              className={cn(
-                "h-10 rounded-full border px-4 text-sm font-medium transition-colors",
-                filter === value
-                  ? "border-primary bg-primary text-primary-foreground"
-                  : "border-border bg-card hover:bg-accent",
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      {error && <p className="rounded-lg bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>}
+      {error && <ErrorBanner message={error} onRetry={() => void load()} />}
 
       {loading ? (
-        <Card><CardContent className="p-0"><SkeletonRegion label="Memuat stok"><SkeletonRows rows={6} /></SkeletonRegion></CardContent></Card>
-      ) : rows.length === 0 && !error ? (
-        <EmptyState
-          icon={Boxes}
-          title="Belum ada produk yang melacak stok"
-          description="Tambahkan produk di menu Produk dengan pilihan lacak stok aktif."
-        />
-      ) : visible.length === 0 ? (
-        <EmptyState
-          icon={Search}
-          title={filter === "low" ? "Semua stok aman" : "Tidak ditemukan"}
-          description={filter === "low" ? "Tidak ada produk yang menipis atau habis." : "Coba kata kunci lain."}
-        />
+        <>
+          <SkeletonStatCards count={4} className="lg:grid-cols-4" />
+          <DataTableSkeleton label="Memuat stok" />
+        </>
+      ) : rows.length === 0 ? (
+        !error && (
+          <EmptyState
+            icon={Boxes}
+            title="Belum ada produk yang melacak stok"
+            description="Tambahkan produk di menu Produk dengan pilihan lacak stok aktif."
+            action={
+              <Link href="/catalog" className={cn(buttonVariants({ size: "sm" }), "rounded-lg")}>
+                Buka Produk
+              </Link>
+            }
+          />
+        )
       ) : (
-        <Card>
-          <CardContent className="divide-y divide-border p-0">
-            {visible.map((r) => {
-              const state = stockStatus(r);
-              const status = STOCK_STATUS[state];
-              const unit = r.unit_symbol ? ` ${r.unit_symbol}` : "";
-              const label = `${r.item_name}${r.variant_name ? ` ${r.variant_name}` : ""}`;
-              return (
-                <div key={r.id} className="flex items-center gap-3 py-2.5 pl-4 pr-2">
-                  <div className="min-w-0 flex-1">
-                    <p className="flex items-center gap-2 text-sm font-medium">
-                      <span className="truncate">
-                        {r.item_name}
-                        {r.variant_name && <span className="text-muted-foreground"> · {r.variant_name}</span>}
-                      </span>
-                      {/* Hanya yang perlu perhatian diberi badge; stok aman tidak perlu ditandai. */}
-                      {state !== "ok" && <Badge variant={status.variant} className="shrink-0">{status.label}</Badge>}
-                    </p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {r.sku ? `${r.sku} · ` : ""}Minimum {formatQuantity(r.reorder_level)}
-                      {unit}
-                    </p>
-                  </div>
-                  <span
-                    className={cn(
-                      "w-24 shrink-0 text-right text-sm font-semibold tabular-nums",
-                      state === "out" && "text-destructive",
-                      state === "low" && "text-warning",
-                    )}
-                  >
-                    {formatQuantity(r.quantity_on_hand)}
-                    <span className="font-normal text-muted-foreground">{unit}</span>
+        <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <StatCard label="Dilacak" value={String(counts.all)} hint="Produk & varian di outlet ini" />
+            <StatCard label="Stok aman" value={String(counts.ok)} hint="Di atas batas minimum" />
+            <StatCard label="Menipis" value={String(low)} hint={low ? "Sudah menyentuh batas minimum" : "Tidak ada"} />
+            <StatCard
+              label="Habis"
+              value={String(counts.out)}
+              hint={counts.out ? "Tidak bisa dijual di kasir" : "Tidak ada"}
+              accent={counts.out ? "negative" : undefined}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <SearchInput
+              value={query}
+              onChange={setQuery}
+              label="Cari produk"
+              placeholder="Cari nama, varian, atau SKU…"
+              className="w-full sm:w-auto sm:min-w-[16rem] sm:flex-1 xl:max-w-[26rem]"
+            />
+            <div className="flex w-full gap-2 sm:ml-auto sm:w-auto">
+              <Select
+                aria-label="Urutkan"
+                value={sort}
+                onChange={(e) => setSort(e.target.value as Sort)}
+                className="h-10 rounded-xl sm:w-52"
+              >
+                <option value="name">Nama A–Z</option>
+                <option value="qty_asc">Stok paling sedikit</option>
+                <option value="qty_desc">Stok paling banyak</option>
+                <option value="updated">Baru berubah</option>
+              </Select>
+              <Tooltip content="Muat ulang stok">
+                <Button
+                  variant="outline"
+                  size="icon"
+                  className="shrink-0 rounded-xl"
+                  aria-label="Muat ulang stok"
+                  disabled={refreshing}
+                  onClick={() => {
+                    void load(true);
+                    void refreshLowStock();
+                  }}
+                >
+                  <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />
+                </Button>
+              </Tooltip>
+            </div>
+            <FilterChips
+              className="w-full"
+              label="Filter stok"
+              value={filter}
+              onChange={setFilter}
+              options={[
+                { value: "all", label: "Semua", count: counts.all },
+                { value: "restock", label: "Perlu restok", count: counts.restock },
+                { value: "out", label: "Habis", count: counts.out },
+                { value: "ok", label: "Aman", count: counts.ok },
+              ]}
+            />
+          </div>
+
+          {visible.length === 0 ? (
+            <EmptyState
+              icon={!query && filter !== "all" && filter !== "ok" ? CheckCircle2 : SearchX}
+              title={!query && filter === "restock" ? "Semua stok aman" : "Tidak ada stok yang cocok"}
+              description={
+                !query && filter === "restock"
+                  ? "Tidak ada produk yang menipis atau habis."
+                  : "Ubah kata kunci atau filter."
+              }
+              action={
+                <Button size="sm" variant="outline" onClick={resetFilters}>
+                  Reset filter
+                </Button>
+              }
+            />
+          ) : (
+            <DataTable
+              label="Daftar stok"
+              columns={columns}
+              rows={visible}
+              rowKey={(r) => r.id}
+              rowLabel={rowName}
+              onRowClick={setSelected}
+              mobile={(r) => (
+                <span className="flex items-center justify-between gap-3">
+                  {identity(r)}
+                  <span className="flex shrink-0 flex-col items-end gap-1 text-sm">
+                    {quantity(r)}
+                    {stockStatus(r) !== "ok" && statusMark(r)}
                   </span>
-                  <Button size="sm" variant="ghost" onClick={() => setSelected(r)} aria-label={`Sesuaikan stok ${label}`} className="shrink-0 text-primary">
-                    Sesuaikan
-                  </Button>
-                </div>
-              );
-            })}
-          </CardContent>
-        </Card>
+                </span>
+              )}
+              footer={
+                <ResultCount
+                  shown={visible.length}
+                  total={rows.length}
+                  noun="baris stok"
+                  onReset={filtered ? resetFilters : undefined}
+                />
+              }
+            />
+          )}
+        </>
       )}
 
       {outlet && (
@@ -187,7 +345,7 @@ export default function StockPage() {
           onClose={() => setSelected(null)}
           onSaved={() => {
             setSelected(null);
-            void load();
+            void load(true);
             void refreshLowStock();
           }}
         />
