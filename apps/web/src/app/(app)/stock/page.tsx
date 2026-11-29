@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { Boxes, Search } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -79,6 +80,7 @@ export default function StockPage() {
       <PageHeader
         title="Stok"
         description={`Stok per outlet${outlet ? ` · ${outlet.name}` : ""} — isi stok awal, catat barang masuk, dan koreksi hasil hitung`}
+        action={<div className="flex flex-wrap gap-2"><Link href="/purchases" className="inline-flex h-10 items-center justify-center rounded-md border border-input bg-card px-4 text-sm font-medium transition-colors hover:bg-accent">Pembelian</Link><Link href="/stock/transfers" className="inline-flex h-10 items-center justify-center rounded-md border border-input bg-card px-4 text-sm font-medium transition-colors hover:bg-accent">Transfer & harga outlet</Link></div>}
       />
 
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center">

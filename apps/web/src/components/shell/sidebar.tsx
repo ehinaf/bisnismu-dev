@@ -55,6 +55,7 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Laporan", href: "/reports", icon: BarChart3, managementOnly: true },
   { label: "Pengeluaran", href: "/expenses", icon: ReceiptText, managementOnly: true },
   { label: "Promo / Diskon", href: "/promotions", icon: Percent, managementOnly: true },
+  { label: "Pembelian", href: "/purchases", icon: Package, managementOnly: true },
   { label: "Pengaturan", href: "/settings", icon: Settings, managementOnly: true },
 ];
 

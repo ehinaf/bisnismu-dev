@@ -14,6 +14,7 @@ import { ExpenseModule } from "./modules/expense/expense.module";
 import { CustomerModule } from "./modules/customer/customer.module";
 import { PromotionModule } from "./modules/promotion/promotion.module";
 import { PublicModule } from "./modules/public/public.module";
+import { ProcurementModule } from "./modules/procurement/procurement.module";
 
 @Module({
   imports: [
@@ -38,6 +39,7 @@ import { PublicModule } from "./modules/public/public.module";
     CustomerModule,
     PromotionModule,
     PublicModule,
+    ProcurementModule,
   ],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
 })
