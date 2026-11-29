@@ -1,30 +1,37 @@
 "use client";
 
-import { SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
-import { useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import { Download, Pencil, Plus, ReceiptText } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Download, Pencil, Plus, ReceiptText, SearchX } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { ListCard, ResultCount } from "@/components/ui/data-table";
+import { DATE_PRESETS, DateRangeFilter, rangeDays, rangeLabel, type DateRange } from "@/components/ui/date-range";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorBanner } from "@/components/ui/error-banner";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Modal } from "@/components/ui/modal";
 import { MoneyInput } from "@/components/ui/money-input";
-import { PageHeader } from "@/components/ui/page-header";
 import { Page } from "@/components/ui/page";
+import { PageHeader } from "@/components/ui/page-header";
+import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
+import { SkeletonRegion, SkeletonRows, SkeletonStatCards } from "@/components/ui/skeleton";
+import { StatCard } from "@/components/ui/stat-card";
 import { apiClient, ApiError } from "@/lib/api-client";
-import { getUser } from "@/lib/auth";
-import { monthStartIso, todayIso } from "@/lib/dates";
-import { formatCurrency } from "@/lib/format";
+import { categoryColor } from "@/lib/category-colors";
+import { todayIso } from "@/lib/dates";
+import { saveBlob } from "@/lib/download";
+import { formatCurrency, formatPercent } from "@/lib/format";
+import { useManagementGuard } from "@/lib/hooks/use-management-guard";
+import { addMoney, decimal, roundRupiah } from "@/lib/money";
 import { useActiveOutlet } from "@/lib/stores/outlet-store";
 import { toast } from "@/lib/stores/toast-store";
+import { cn } from "@/lib/utils";
 import type { Expense, ExpenseCategory } from "@/lib/types";
-import { addMoney } from "@/lib/money";
 
-const MANAGEMENT_ROLES = ["owner", "admin", "manager"];
 const NEW_CATEGORY = "__new__";
+const NO_CATEGORY = "Tanpa kategori";
+const PRESETS = [DATE_PRESETS.today, DATE_PRESETS.week, DATE_PRESETS.thisMonth, DATE_PRESETS.lastMonth];
 
 interface FormState {
   id: string | null;
@@ -44,14 +51,15 @@ const emptyForm = (): FormState => ({
   description: "",
 });
 
+const dayLabel = (iso: string) =>
+  new Date(`${iso}T00:00:00`).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long" });
+
 // Pengeluaran dicatat per outlet aktif — laporan laba/rugi outlet hanya
 // menghitung pengeluaran yang tercatat di outlet tersebut.
 export default function ExpensesPage() {
-  const router = useRouter();
+  const ready = useManagementGuard();
   const outlet = useActiveOutlet();
-  const [ready, setReady] = useState(false);
-  const [from, setFrom] = useState(monthStartIso());
-  const [to, setTo] = useState(todayIso());
+  const [range, setRange] = useState<DateRange>(() => DATE_PRESETS.thisMonth.range());
   const [expenses, setExpenses] = useState<Expense[]>([]);
   const [categories, setCategories] = useState<ExpenseCategory[]>([]);
   const [loading, setLoading] = useState(true);
@@ -60,31 +68,33 @@ export default function ExpensesPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [query, setQuery] = useState("");
+  const [category, setCategory] = useState("all");
+  const latest = useRef(0);
 
   useEffect(() => {
-    const user = getUser();
-    if (!user || !MANAGEMENT_ROLES.includes(user.role)) {
-      router.replace("/transactions");
-      return;
-    }
-    setReady(true);
+    if (!ready) return;
     apiClient
       .get<ExpenseCategory[]>("/expenses/categories")
       .then(setCategories)
       .catch(() => setCategories([]));
-  }, [router]);
+  }, [ready]);
 
   const load = useCallback(async () => {
-    if (!outlet || !from || !to) return;
+    if (!outlet) return;
+    const request = ++latest.current;
     setError(null);
     try {
-      setExpenses(await apiClient.get<Expense[]>(`/expenses?outlet_id=${outlet.id}&from=${from}&to=${to}`));
+      const rows = await apiClient.get<Expense[]>(`/expenses?outlet_id=${outlet.id}&from=${range.from}&to=${range.to}`);
+      if (request === latest.current) setExpenses(rows);
     } catch (err) {
+      if (request !== latest.current) return;
+      setExpenses([]);
       setError(err instanceof ApiError ? err.message : "Gagal memuat pengeluaran.");
     } finally {
-      setLoading(false);
+      if (request === latest.current) setLoading(false);
     }
-  }, [outlet, from, to]);
+  }, [outlet, range]);
 
   useEffect(() => {
     if (!ready) return;
@@ -92,7 +102,59 @@ export default function ExpensesPage() {
     void load();
   }, [ready, load]);
 
-  const total = addMoney(...expenses.map((e) => e.amount));
+  const categoryName = (e: Expense) => e.category?.name ?? NO_CATEGORY;
+
+  const stats = useMemo(() => {
+    const total = addMoney(...expenses.map((e) => e.amount));
+    const groups = new Map<string, { id: string | null; amounts: string[] }>();
+    for (const e of expenses) {
+      const name = e.category?.name ?? NO_CATEGORY;
+      const group = groups.get(name);
+      if (group) group.amounts.push(e.amount);
+      else groups.set(name, { id: e.category_id, amounts: [e.amount] });
+    }
+    const byCategory = [...groups]
+      .map(([name, group]) => ({
+        name,
+        id: group.id,
+        count: group.amounts.length,
+        total: addMoney(...group.amounts),
+      }))
+      .sort((a, b) => b.total - a.total);
+    return { total, byCategory };
+  }, [expenses]);
+
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return expenses.filter((e) => {
+      const name = e.category?.name ?? NO_CATEGORY;
+      if (category !== "all" && name !== category) return false;
+      return !q || [name, e.description].some((v) => v?.toLowerCase().includes(q));
+    });
+  }, [expenses, query, category]);
+
+  // Server sudah urut tanggal terbaru → kelompokkan berurutan.
+  const days = useMemo(() => {
+    const groups = new Map<string, Expense[]>();
+    for (const e of visible) {
+      const day = e.expense_date.slice(0, 10);
+      const group = groups.get(day);
+      if (group) group.push(e);
+      else groups.set(day, [e]);
+    }
+    return [...groups];
+  }, [visible]);
+
+  const filtered = query.trim() !== "" || category !== "all";
+  function resetFilters() {
+    setQuery("");
+    setCategory("all");
+  }
+
+  function changeRange(next: DateRange) {
+    setRange(next);
+    resetFilters();
+  }
 
   function openCreate() {
     setFormError(null);
@@ -124,8 +186,12 @@ export default function ExpensesPage() {
     try {
       let categoryId = form.category_id || undefined;
       if (form.category_id === NEW_CATEGORY) {
-        const created = await apiClient.post<ExpenseCategory>("/expenses/categories", { name: form.new_category.trim() });
+        const created = await apiClient.post<ExpenseCategory>("/expenses/categories", {
+          name: form.new_category.trim(),
+        });
         setCategories((prev) => [...prev, created].sort((a, b) => a.name.localeCompare(b.name)));
+        // Simpan ulang setelah gagal tidak membuat kategori kembar.
+        setForm({ ...form, category_id: created.id, new_category: "" });
         categoryId = created.id;
       }
       const body = {
@@ -151,13 +217,10 @@ export default function ExpensesPage() {
     if (!outlet) return;
     setExporting(true);
     try {
-      const blob = await apiClient.download(`/reports/expenses/export?outlet_id=${outlet.id}&from=${from}&to=${to}`);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `pengeluaran-${from}_${to}.csv`;
-      a.click();
-      URL.revokeObjectURL(url);
+      const blob = await apiClient.download(
+        `/reports/expenses/export?outlet_id=${outlet.id}&from=${range.from}&to=${range.to}`,
+      );
+      saveBlob(blob, `pengeluaran-${range.from}_${range.to}.csv`);
     } catch (err) {
       toast.error(err instanceof ApiError ? err.message : "Gagal mengekspor CSV.");
     } finally {
@@ -167,89 +230,223 @@ export default function ExpensesPage() {
 
   if (!ready) return null;
 
+  const dayCount = rangeDays(range);
+  const top = stats.byCategory[0];
+
   return (
-    <Page width="wide">
+    <Page width="full">
       <PageHeader
         title="Pengeluaran"
-        description={`Biaya operasional${outlet ? ` · ${outlet.name}` : ""} — mengurangi laba bersih di Laporan`}
+        description={`${outlet ? `${outlet.name} — ` : ""}biaya operasional yang mengurangi laba bersih di Laporan`}
         action={
-          <Button onClick={openCreate}>
-            <Plus className="h-4 w-4" /> Catat
-          </Button>
+          <>
+            <Button variant="outline" disabled={exporting || expenses.length === 0} onClick={() => void handleExport()}>
+              <Download className="h-4 w-4" /> {exporting ? "Mengekspor..." : "Ekspor CSV"}
+            </Button>
+            <Button onClick={openCreate}>
+              <Plus className="h-4 w-4" /> Catat Pengeluaran
+            </Button>
+          </>
         }
       />
 
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="expense-from">Dari</Label>
-            <Input id="expense-from" type="date" value={from} max={to} onChange={(e) => setFrom(e.target.value)} className="w-40" />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="expense-to">Sampai</Label>
-            <Input id="expense-to" type="date" value={to} min={from} onChange={(e) => setTo(e.target.value)} className="w-40" />
-          </div>
-        </div>
-        <div className="flex items-center gap-3">
-          {!loading && !error && (
-            <p className="text-sm text-muted-foreground">
-              Total <span className="font-semibold tabular-nums text-foreground">{formatCurrency(total)}</span>
-            </p>
-          )}
-          <Button variant="outline" size="sm" disabled={exporting || expenses.length === 0} onClick={handleExport}>
-            <Download className="h-4 w-4" /> CSV
-          </Button>
-        </div>
-      </div>
+      <DateRangeFilter idPrefix="expense" value={range} onChange={changeRange} presets={PRESETS} />
 
-      {error && <p className="rounded-lg bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>}
+      {error && <ErrorBanner message={error} onRetry={() => void load()} />}
 
       {loading ? (
-        <Card><CardContent className="p-0"><SkeletonRegion label="Memuat pengeluaran"><SkeletonRows rows={5} /></SkeletonRegion></CardContent></Card>
-      ) : expenses.length === 0 && !error ? (
-        <EmptyState
-          icon={ReceiptText}
-          title="Belum ada pengeluaran"
-          description="Catat biaya seperti listrik, sewa, gas, atau belanja bahan supaya laba bersih akurat."
-          action={
-            <Button size="sm" onClick={openCreate}>
-              <Plus className="h-4 w-4" /> Catat pengeluaran
-            </Button>
-          }
-        />
+        <>
+          <SkeletonStatCards count={4} className="lg:grid-cols-4" />
+          <SkeletonRegion label="Memuat pengeluaran" className="rounded-2xl border border-border bg-card">
+            <SkeletonRows rows={6} leading />
+          </SkeletonRegion>
+        </>
+      ) : expenses.length === 0 ? (
+        !error && (
+          <EmptyState
+            icon={ReceiptText}
+            title={`Belum ada pengeluaran · ${rangeLabel(range)}`}
+            description="Catat biaya seperti listrik, sewa, gas, atau belanja bahan supaya laba bersih akurat."
+            action={
+              <Button size="sm" onClick={openCreate}>
+                <Plus className="h-4 w-4" /> Catat pengeluaran
+              </Button>
+            }
+          />
+        )
       ) : (
-        <Card>
-          <CardContent className="divide-y divide-border p-0">
-            {expenses.map((e) => (
-              <div key={e.id} className="flex items-center gap-3 px-4 py-3">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium">{e.category?.name ?? "Tanpa kategori"}</p>
-                  <p className="truncate text-xs text-muted-foreground">
-                    {new Date(`${e.expense_date.slice(0, 10)}T00:00:00`).toLocaleDateString("id-ID", {
-                      day: "numeric",
-                      month: "short",
-                      year: "numeric",
-                    })}
-                    {e.description && ` · ${e.description}`}
-                  </p>
-                </div>
-                <span className="text-sm font-semibold tabular-nums">{formatCurrency(e.amount)}</span>
-                <Button size="sm" variant="ghost" onClick={() => openEdit(e)} aria-label={`Ubah pengeluaran ${e.category?.name ?? ""} ${formatCurrency(e.amount)}`}>
-                  <Pencil className="h-3.5 w-3.5" />
-                </Button>
+        <>
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <StatCard label="Total pengeluaran" value={formatCurrency(stats.total)} hint={rangeLabel(range)} />
+            <StatCard label="Catatan" value={String(expenses.length)} hint={`Di ${stats.byCategory.length} kategori`} />
+            <StatCard
+              label="Rata-rata per hari"
+              value={formatCurrency(roundRupiah(decimal(stats.total).dividedBy(dayCount)))}
+              hint={`Dari ${dayCount} hari`}
+            />
+            <StatCard label="Kategori terbesar" value={top.name} hint={formatCurrency(top.total)} />
+          </div>
+
+          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
+            <div className="order-2 flex min-w-0 flex-col gap-3 xl:order-1">
+              <div className="flex flex-col gap-3 sm:flex-row">
+                <SearchInput
+                  value={query}
+                  onChange={setQuery}
+                  label="Cari pengeluaran"
+                  placeholder="Cari keterangan atau kategori…"
+                  className="flex-1"
+                />
+                <Select
+                  aria-label="Filter kategori"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                  className="h-10 rounded-xl sm:w-56"
+                >
+                  <option value="all">Semua kategori</option>
+                  {stats.byCategory.map((c) => (
+                    <option key={c.name} value={c.name}>
+                      {c.name}
+                    </option>
+                  ))}
+                </Select>
               </div>
-            ))}
-          </CardContent>
-        </Card>
+
+              {visible.length === 0 ? (
+                <EmptyState
+                  icon={SearchX}
+                  title="Tidak ada pengeluaran yang cocok"
+                  action={
+                    <Button size="sm" variant="outline" onClick={resetFilters}>
+                      Reset filter
+                    </Button>
+                  }
+                />
+              ) : (
+                <ListCard
+                  label="Daftar pengeluaran"
+                  footer={
+                    <>
+                      <ResultCount
+                        shown={visible.length}
+                        total={expenses.length}
+                        noun="catatan"
+                        onReset={filtered ? resetFilters : undefined}
+                      />
+                      <span>
+                        {filtered ? "Total ditampilkan" : "Total"}{" "}
+                        <span className="font-semibold tabular-nums text-foreground">
+                          {formatCurrency(addMoney(...visible.map((e) => e.amount)))}
+                        </span>
+                      </span>
+                    </>
+                  }
+                >
+                  {days.map(([day, rows], index) => (
+                    <section key={day}>
+                      <h2
+                        className={cn(
+                          "flex justify-between gap-3 border-b border-border bg-muted/30 px-4 py-2 text-xs font-medium text-muted-foreground",
+                          index === 0 ? "rounded-t-2xl" : "border-t",
+                        )}
+                      >
+                        <span>{dayLabel(day)}</span>
+                        <span className="tabular-nums">{formatCurrency(addMoney(...rows.map((e) => e.amount)))}</span>
+                      </h2>
+                      <ul className="divide-y divide-border">
+                        {rows.map((e) => (
+                          <li key={e.id}>
+                            <button
+                              type="button"
+                              onClick={() => openEdit(e)}
+                              aria-label={`Ubah pengeluaran ${categoryName(e)} ${formatCurrency(e.amount)}`}
+                              className="group flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/40 focus-visible:bg-muted/40 focus-visible:outline-none"
+                            >
+                              <span
+                                aria-hidden
+                                className="h-9 w-1 shrink-0 rounded-full bg-border"
+                                style={{ backgroundColor: categoryColor(e.category_id) ?? undefined }}
+                              />
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-sm font-medium">
+                                  {e.description || categoryName(e)}
+                                </span>
+                                <span className="block truncate text-xs text-muted-foreground">{categoryName(e)}</span>
+                              </span>
+                              <span className="shrink-0 text-sm font-semibold tabular-nums">
+                                {formatCurrency(e.amount)}
+                              </span>
+                              <Pencil
+                                aria-hidden
+                                className="h-4 w-4 shrink-0 text-muted-foreground opacity-60 group-hover:opacity-100"
+                              />
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  ))}
+                </ListCard>
+              )}
+            </div>
+
+            <section
+              aria-label="Pengeluaran per kategori"
+              className="order-1 rounded-2xl border border-border bg-card p-4 xl:order-2"
+            >
+              <h2 className="text-base font-semibold">Per kategori</h2>
+              <p className="mb-3 text-xs text-muted-foreground">Klik untuk menyaring daftar</p>
+              <ul className="flex flex-col gap-1">
+                {stats.byCategory.map((c) => {
+                  const percent = decimal(c.total).dividedBy(stats.total || 1).times(100).toDecimalPlaces(1).toNumber();
+                  const active = category === c.name;
+                  return (
+                    <li key={c.name}>
+                      <button
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setCategory(active ? "all" : c.name)}
+                        className={cn(
+                          "w-full rounded-xl border px-3 py-2 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                          active ? "border-primary bg-primary/5" : "border-transparent hover:bg-muted/60",
+                        )}
+                      >
+                        <span className="flex items-baseline justify-between gap-3 text-sm">
+                          <span className="truncate font-medium">{c.name}</span>
+                          <span className="shrink-0 font-semibold tabular-nums">{formatCurrency(c.total)}</span>
+                        </span>
+                        <span aria-hidden className="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-muted">
+                          <span
+                            className="block h-full rounded-full bg-primary"
+                            style={{ width: `${Math.max(0, percent)}%` }}
+                          />
+                        </span>
+                        <span className="mt-1 block text-xs text-muted-foreground">
+                          {c.count} catatan · {formatPercent(percent)}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          </div>
+        </>
       )}
 
-      <Modal open={form !== null} onClose={() => setForm(null)} title={form?.id ? "Ubah Pengeluaran" : "Catat Pengeluaran"}>
+      <Modal
+        open={form !== null}
+        onClose={() => setForm(null)}
+        title={form?.id ? "Ubah Pengeluaran" : "Catat Pengeluaran"}
+        description={outlet?.name}
+      >
         {form && (
           <form
+            noValidate
             className="flex flex-col gap-4"
             onSubmit={(e) => {
               e.preventDefault();
-              handleSubmit();
+              void handleSubmit();
             }}
           >
             <div className="flex flex-col gap-1.5">
@@ -258,8 +455,9 @@ export default function ExpensesPage() {
                 id="expense-amount"
                 autoFocus
                 placeholder="0"
+                className="h-12 text-lg font-semibold"
                 value={form.amount}
-                onValueChange={(v) => setForm({ ...form, amount: v })}
+                onValueChange={(amount) => setForm({ ...form, amount })}
               />
             </div>
             <div className="grid grid-cols-2 gap-3">
@@ -306,14 +504,20 @@ export default function ExpensesPage() {
               <Label htmlFor="expense-description">Keterangan (opsional)</Label>
               <Input
                 id="expense-description"
+                placeholder="mis. Token listrik November"
                 value={form.description}
                 onChange={(e) => setForm({ ...form, description: e.target.value })}
               />
             </div>
-            <p className="text-xs text-muted-foreground">
-              Dibayar pakai uang laci? Catat juga sebagai Kas Keluar di menu Kas & Laci supaya saldo laci cocok saat tutup shift.
+            <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
+              Dibayar pakai uang laci? Catat juga sebagai Kas Keluar di menu Kas & Laci supaya saldo laci cocok saat
+              tutup shift.
             </p>
-            {formError && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{formError}</p>}
+            {formError && (
+              <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                {formError}
+              </p>
+            )}
             <div className="flex justify-end gap-2">
               <Button type="button" variant="outline" onClick={() => setForm(null)}>
                 Batal
