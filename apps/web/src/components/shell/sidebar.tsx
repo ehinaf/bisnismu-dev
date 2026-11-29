@@ -6,6 +6,7 @@ import {
   BarChart3,
   Boxes,
   Calculator,
+  CalendarClock,
   ChevronsUpDown,
   HelpCircle,
   History,
@@ -15,6 +16,7 @@ import {
   Percent,
   ReceiptText,
   Settings,
+  Truck,
   Users,
   Wallet,
   type LucideIcon,
@@ -36,6 +38,8 @@ interface NavItem {
   /** Nama menu bila fitur meja nonaktif (halaman tetap dipakai untuk order yang ditahan). */
   labelWithoutTables?: string;
   badge?: "open-orders" | "low-stock";
+  /** Hanya tampil bila salah satu fitur ini aktif. */
+  features?: Array<"enable_bookings" | "enable_commission">;
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -55,8 +59,8 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Laporan", href: "/reports", icon: BarChart3, managementOnly: true },
   { label: "Pengeluaran", href: "/expenses", icon: ReceiptText, managementOnly: true },
   { label: "Promo / Diskon", href: "/promotions", icon: Percent, managementOnly: true },
-  { label: "Booking & Komisi", href: "/bookings", icon: Users, managementOnly: true },
-  { label: "Pembelian", href: "/purchases", icon: Package, managementOnly: true },
+  { label: "Booking & Komisi", href: "/bookings", icon: CalendarClock, managementOnly: true, features: ["enable_bookings", "enable_commission"] },
+  { label: "Pembelian", href: "/purchases", icon: Truck, managementOnly: true },
   { label: "Pengaturan", href: "/settings", icon: Settings, managementOnly: true },
 ];
 
@@ -113,9 +117,11 @@ export function SidebarContent({
     router.replace("/login");
   }
 
-  const items = NAV_ITEMS.filter((item) => !item.managementOnly || canManage).map((item) =>
-    item.labelWithoutTables && settings && !settings.enable_tables ? { ...item, label: item.labelWithoutTables } : item,
-  );
+  const items = NAV_ITEMS.filter((item) => !item.managementOnly || canManage)
+    .filter((item) => !item.features || item.features.some((feature) => settings?.[feature]))
+    .map((item) =>
+      item.labelWithoutTables && settings && !settings.enable_tables ? { ...item, label: item.labelWithoutTables } : item,
+    );
 
   return (
     <div className="flex h-full flex-col overflow-y-auto border-r border-border bg-card text-muted-foreground">

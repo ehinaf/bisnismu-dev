@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@bisnismu/db";
 import { CommissionService } from "./commission.service";
 import { PrismaService } from "../../prisma/prisma.service";
@@ -41,37 +41,39 @@ describe("CommissionService", () => {
     expect(result[0].payable.toString()).toBe("15000");
   });
 
-  it("menandai positive commission dibayar dan menulis audit", async () => {
-    tx.$queryRaw.mockResolvedValueOnce([{ id: "entry-1", user_id: "staff-1", amount: new Prisma.Decimal(10000), is_paid: false }]);
-    tx.commissionEntry.findMany.mockResolvedValue([{ user_id: "staff-1", amount: new Prisma.Decimal(10000), is_paid: false }]);
-    tx.commissionEntry.updateMany.mockResolvedValue({ count: 1 });
+  const pay = (amount: number) => service.markPaid("biz", { userId: "manager-1", ip: "127.0.0.1" }, "staff-1", amount);
 
-    await service.markPaid("biz", { userId: "manager-1", ip: "127.0.0.1" }, ["entry-1"]);
+  it("membayar seluruh entri terutang termasuk potongan, dengan jumlah bersih", async () => {
+    tx.$queryRaw.mockResolvedValueOnce([
+      { id: "entry-1", amount: new Prisma.Decimal(10000) },
+      { id: "entry-2", amount: new Prisma.Decimal(-4000) },
+    ]);
 
-    expect(tx.commissionEntry.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: { id: { in: ["entry-1"] }, business_id: "biz", is_paid: false }, data: { is_paid: true, paid_at: expect.any(Date) } }));
+    const result = await pay(6000);
+
+    expect(result.amount.toString()).toBe("6000");
+    expect(tx.commissionEntry.updateMany).toHaveBeenCalledWith({ where: { id: { in: ["entry-1", "entry-2"] }, business_id: "biz" }, data: { is_paid: true, paid_at: expect.any(Date) } });
     expect(tx.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: "pay_commission" }) }));
   });
 
-  it("menolak membayar adjustment negatif", async () => {
-    tx.$queryRaw.mockResolvedValueOnce([{ id: "entry-1", user_id: "staff-1", amount: new Prisma.Decimal(-5000), is_paid: false }]);
+  it("menolak bila potongan lebih besar dari komisi", async () => {
+    tx.$queryRaw.mockResolvedValueOnce([{ id: "entry-1", amount: new Prisma.Decimal(-5000) }]);
 
-    await expect(service.markPaid("biz", { userId: "manager-1" }, ["entry-1"])).rejects.toThrow(BadRequestException);
+    await expect(pay(5000)).rejects.toThrow(BadRequestException);
+    expect(tx.commissionEntry.updateMany).not.toHaveBeenCalled();
   });
 
-  it("menolak payout lebih dari net payable", async () => {
-    tx.$queryRaw.mockResolvedValueOnce([{ id: "entry-1", user_id: "staff-1", amount: new Prisma.Decimal(20000), is_paid: false }]);
-    tx.commissionEntry.findMany.mockResolvedValue([
-      { user_id: "staff-1", amount: new Prisma.Decimal(10000), is_paid: false },
-      { user_id: "staff-1", amount: new Prisma.Decimal(-5000), is_paid: false },
-    ]);
+  it("menolak bila saldo sudah berubah sejak ditampilkan", async () => {
+    tx.$queryRaw.mockResolvedValueOnce([{ id: "entry-1", amount: new Prisma.Decimal(20000) }]);
 
-    await expect(service.markPaid("biz", { userId: "manager-1" }, ["entry-1"])).rejects.toThrow(BadRequestException);
+    await expect(pay(15000)).rejects.toThrow(ConflictException);
+    expect(tx.commissionEntry.updateMany).not.toHaveBeenCalled();
   });
 
-  it("menolak entry dari business lain", async () => {
+  it("menolak karyawan tanpa komisi terutang (termasuk milik bisnis lain)", async () => {
     tx.$queryRaw.mockResolvedValueOnce([]);
 
-    await expect(service.markPaid("biz", { userId: "manager-1" }, ["foreign-entry"])).rejects.toThrow(NotFoundException);
+    await expect(pay(1000)).rejects.toThrow(NotFoundException);
   });
 
   it("menolak akses saat fitur komisi dimatikan", async () => {

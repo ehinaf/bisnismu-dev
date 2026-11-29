@@ -1,4 +1,5 @@
 import { Minus, Plus, Trash2 } from "lucide-react";
+import { ServedBySelect } from "@/components/pos/served-by-select";
 import { formatCurrency } from "@/lib/format";
 import type { CartItem } from "@/lib/stores/cart-store";
 
@@ -7,11 +8,13 @@ export function CartItemRow({
   onIncrease,
   onDecrease,
   onRemove,
+  onStaffChange,
 }: {
   item: CartItem;
   onIncrease: () => void;
   onDecrease: () => void;
   onRemove: () => void;
+  onStaffChange: (staffId: string | null) => void;
 }) {
   const lineTotal = item.unit_price * item.quantity;
 
@@ -41,6 +44,7 @@ export function CartItemRow({
             <Plus className="h-3.5 w-3.5" />
           </button>
         </div>
+        {item.commissionable && <ServedBySelect itemName={item.name} value={item.served_by} onChange={onStaffChange} />}
       </div>
 
       <div className="flex flex-col items-end gap-2">

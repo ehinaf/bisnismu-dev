@@ -1,4 +1,4 @@
-import { IsBoolean, IsEnum, IsNumber, IsOptional, IsString, IsUUID, Min, MaxLength, MinLength } from "class-validator";
+import { IsBoolean, IsEnum, IsIn, IsNumber, IsOptional, IsString, IsUUID, Min, MaxLength, MinLength } from "class-validator";
 import { item_type, pricing_type } from "@bisnismu/db";
 
 export class UpdateItemDto {
@@ -59,6 +59,17 @@ export class UpdateItemDto {
   @IsOptional()
   @IsString()
   image_url?: string;
+
+  /** null = produk tanpa komisi. */
+  @IsOptional()
+  @IsIn(["percentage", "fixed"])
+  commission_type?: "percentage" | "fixed" | null;
+
+  /** Persen (0–100) atau rupiah per unit, sesuai commission_type. */
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
+  commission_value?: number;
 
   @IsOptional()
   @IsBoolean()

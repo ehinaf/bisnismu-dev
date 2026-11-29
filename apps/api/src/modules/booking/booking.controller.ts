@@ -4,6 +4,7 @@ import { RolesGuard } from "../../common/guards/roles.guard";
 import { Roles } from "../../common/decorators/roles.decorator";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import type { JwtPayload } from "../../common/interfaces/jwt-payload.interface";
+import { BookingQueryDto } from "./dto/booking-query.dto";
 import { CreateBookingDto } from "./dto/create-booking.dto";
 import { UpdateBookingDto } from "./dto/update-booking.dto";
 import { BookingService } from "./booking.service";
@@ -14,8 +15,8 @@ export class BookingController {
   constructor(private readonly bookingService: BookingService) {}
 
   @Get()
-  list(@CurrentUser() user: JwtPayload, @Query("outlet_id") outletId: string, @Query("from") from?: string, @Query("to") to?: string) {
-    return this.bookingService.list(user.business_id, outletId, from, to);
+  list(@CurrentUser() user: JwtPayload, @Query() query: BookingQueryDto) {
+    return this.bookingService.list(user.business_id, query.outlet_id, query.from, query.to);
   }
 
   @Get(":id")

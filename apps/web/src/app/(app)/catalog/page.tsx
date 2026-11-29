@@ -21,7 +21,8 @@ import { useActiveOutlet } from "@/lib/stores/outlet-store";
 import { toast } from "@/lib/stores/toast-store";
 import { VariantsSection } from "@/components/catalog/variants-section";
 import { RecipeCompositionSection } from "@/components/catalog/recipe-composition-section";
-import type { Category, ItemDetail, ItemType, PricingType, Unit } from "@/lib/types";
+import { useBusinessSettings } from "@/lib/stores/settings-store";
+import type { Category, CommissionType, ItemDetail, ItemType, PricingType, Unit } from "@/lib/types";
 
 const MANAGEMENT_ROLES = ["owner", "admin", "manager"];
 
@@ -53,6 +54,8 @@ interface FormState {
   pricing_type: PricingType;
   track_stock: boolean;
   use_recipe: boolean;
+  commission_type: "" | CommissionType;
+  commission_value: string;
   initial_stock: string;
 }
 
@@ -69,6 +72,8 @@ const EMPTY_FORM: FormState = {
   pricing_type: "fixed",
   track_stock: true,
   use_recipe: false,
+  commission_type: "",
+  commission_value: "",
   initial_stock: "0",
 };
 
@@ -78,6 +83,7 @@ export default function CatalogPage() {
 
   // Stok awal produk baru dicatat di outlet yang dipilih di sidebar.
   const outlet = useActiveOutlet();
+  const commissionEnabled = !!useBusinessSettings()?.enable_commission;
   const [items, setItems] = useState<ItemDetail[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [units, setUnits] = useState<Unit[]>([]);
@@ -147,6 +153,8 @@ export default function CatalogPage() {
       pricing_type: item.pricing_type,
       track_stock: item.track_stock,
       use_recipe: item.use_recipe,
+      commission_type: item.commission_type ?? "",
+      commission_value: Number(item.commission_value) > 0 ? String(Number(item.commission_value)) : "",
       initial_stock: "0",
     });
     setFormOpen(true);
@@ -193,6 +201,10 @@ export default function CatalogPage() {
         pricing_type: form.pricing_type,
         track_stock: form.track_stock,
         use_recipe: form.item_type !== "bundle" && form.use_recipe,
+        // Hanya dikirim saat fitur komisi aktif supaya aturan lama tidak terhapus diam-diam.
+        ...(commissionEnabled
+          ? { commission_type: form.commission_type || null, commission_value: form.commission_type ? Number(form.commission_value) || 0 : 0 }
+          : {}),
       };
 
       let item: ItemDetail;
@@ -427,6 +439,36 @@ export default function CatalogPage() {
                   />
                   Kurangi stok bahan baku dari resep saat dijual
                 </label>
+              )}
+
+              {commissionEnabled && (
+                <div className="flex flex-col gap-1.5">
+                  <Label htmlFor="commission_type">Komisi karyawan</Label>
+                  <div className="flex gap-2">
+                    <Select
+                      id="commission_type"
+                      value={form.commission_type}
+                      onChange={(e) => setForm((f) => ({ ...f, commission_type: e.target.value as FormState["commission_type"] }))}
+                    >
+                      <option value="">Tanpa komisi</option>
+                      <option value="percentage">Persen dari penjualan</option>
+                      <option value="fixed">Rupiah per unit</option>
+                    </Select>
+                    {form.commission_type && (
+                      <Input
+                        aria-label={form.commission_type === "percentage" ? "Persen komisi" : "Komisi per unit (Rp)"}
+                        type="number"
+                        min={0}
+                        max={form.commission_type === "percentage" ? 100 : undefined}
+                        step="any"
+                        placeholder={form.commission_type === "percentage" ? "%" : "Rp"}
+                        value={form.commission_value}
+                        onChange={(e) => setForm((f) => ({ ...f, commission_value: e.target.value }))}
+                        className="w-32"
+                      />
+                    )}
+                  </div>
+                </div>
               )}
 
               {!form.id && form.track_stock && (

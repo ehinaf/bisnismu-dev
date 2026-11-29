@@ -9,7 +9,7 @@ import { MoneyInput } from "@/components/ui/money-input";
 import { cn } from "@/lib/utils";
 import { apiClient, ApiError } from "@/lib/api-client";
 import { formatCurrency } from "@/lib/format";
-import type { NewCartLine } from "@/lib/cart-lines";
+import { isCommissionable, type NewCartLine } from "@/lib/cart-lines";
 import type { CatalogItem, PosItemOptions } from "@/lib/types";
 
 /** Item yang harus dipilih opsinya dulu (varian, modifier, atau harga manual). */
@@ -106,6 +106,7 @@ export function ItemOptionsModal({
       modifier_names: chosenModifiers.map((m) => m.name),
       open_price: isOpen ? openPrice : null,
       notes,
+      commissionable: !!item && isCommissionable(item),
     });
   }
 

@@ -86,8 +86,8 @@ describe("ItemService", () => {
           action: "update_item_price",
           entity_id: "item-1",
           user_id: "user-1",
-          old_value: { base_price: "15000", cost_price: "8000" },
-          new_value: { base_price: "17000", cost_price: "8000" },
+          old_value: expect.objectContaining({ base_price: "15000", cost_price: "8000" }),
+          new_value: expect.objectContaining({ base_price: "17000", cost_price: "8000" }),
           ip_address: "127.0.0.1",
         }),
       });

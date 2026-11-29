@@ -21,7 +21,7 @@ import { toast } from "@/lib/stores/toast-store";
 import { checkPayments } from "@/lib/payment-rules";
 import { newClientRef } from "@/lib/utils";
 import { cartSubtotal } from "@/lib/stores/cart-store";
-import { addCartLine, setCartLineQuantity, toTransactionLine, type CartItem } from "@/lib/cart-lines";
+import { addCartLine, isCommissionable, setCartLineQuantity, setCartLineStaff, toTransactionLine, type CartItem } from "@/lib/cart-lines";
 import { ItemOptionsModal, needsOptions } from "@/components/pos/item-options-modal";
 import { useActiveOutlet, useOutletStore } from "@/lib/stores/outlet-store";
 import type { CatalogItem, DiningTable, OpenBillTransaction, PaymentChannel } from "@/lib/types";
@@ -56,7 +56,11 @@ export default function TableBillPage({ params }: { params: Promise<{ tableId: s
   // Sama dengan layar kasir: item bervarian/bermodifier/harga bebas → pemilih opsi dulu.
   function handleAddPending(item: CatalogItem) {
     if (needsOptions(item)) setOptionsItem(item);
-    else setPending((p) => addCartLine(p, { item_id: item.id, name: item.name, unit_price: Number(item.base_price) }));
+    else {
+      setPending((p) =>
+        addCartLine(p, { item_id: item.id, name: item.name, unit_price: Number(item.base_price), commissionable: isCommissionable(item) }),
+      );
+    }
   }
   const [addingItems, setAddingItems] = useState(false);
 
@@ -214,6 +218,7 @@ export default function TableBillPage({ params }: { params: Promise<{ tableId: s
                     onIncrease={() => setPending((p) => setCartLineQuantity(p, item.line_key, item.quantity + 1))}
                     onDecrease={() => setPending((p) => setCartLineQuantity(p, item.line_key, item.quantity - 1))}
                     onRemove={() => setPending((p) => setCartLineQuantity(p, item.line_key, 0))}
+                    onStaffChange={(staffId) => setPending((p) => setCartLineStaff(p, item.line_key, staffId))}
                   />
                 ))}
               </div>
@@ -269,6 +274,7 @@ export default function TableBillPage({ params }: { params: Promise<{ tableId: s
                         onIncrease={() => setPending((p) => setCartLineQuantity(p, item.line_key, item.quantity + 1))}
                         onDecrease={() => setPending((p) => setCartLineQuantity(p, item.line_key, item.quantity - 1))}
                         onRemove={() => setPending((p) => setCartLineQuantity(p, item.line_key, 0))}
+                        onStaffChange={(staffId) => setPending((p) => setCartLineStaff(p, item.line_key, staffId))}
                       />
                     ))}
                   </div>

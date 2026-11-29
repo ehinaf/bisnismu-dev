@@ -10,7 +10,7 @@ const BOOKING_INCLUDE = {
   outlet: { select: { id: true, name: true } },
   customer: { select: { id: true, name: true, phone: true } },
   assignee: { select: { id: true, name: true } },
-  items: { include: { item: { select: { id: true, name: true, base_price: true, duration_minutes: true } }, variant: { select: { id: true, name: true } } } },
+  items: { include: { item: { select: { id: true, name: true, base_price: true, duration_minutes: true, commission_type: true, commission_value: true } }, variant: { select: { id: true, name: true, price_adjustment: true } } } },
 } satisfies Prisma.BookingInclude;
 
 @Injectable()

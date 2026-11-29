@@ -14,9 +14,12 @@ export interface CatalogItem {
   base_price: string;
   image_url: string | null;
   pricing_type: PricingType;
+  item_type: ItemType;
   // >0 → kasir harus memilih opsi lewat pemilih item sebelum masuk keranjang.
   variant_count: number;
   modifier_group_count: number;
+  commission_type: CommissionType | null;
+  commission_value: string;
   /** Varian aktif yang punya barcode — scan langsung memasukkan varian itu. */
   variant_barcodes: Array<{ id: string; name: string; barcode: string; price_adjustment: string }>;
 }
@@ -115,6 +118,17 @@ export interface ItemDetail {
   use_recipe: boolean;
   image_url: string | null;
   is_active: boolean;
+  commission_type: CommissionType | null;
+  commission_value: string;
+}
+
+export type CommissionType = "percentage" | "fixed";
+
+// GET /tenant/staff — karyawan aktif untuk dipilih sebagai pengerja layanan.
+export interface StaffOption {
+  id: string;
+  name: string;
+  role: string;
 }
 
 export interface Category {
@@ -554,7 +568,7 @@ export interface Booking {
   transaction_id: string | null;
   customer: { id: string; name: string | null; phone: string | null } | null;
   assignee: { id: string; name: string } | null;
-  items: Array<{ id: string; item_id: string; variant_id: string | null; quantity: string; item: { id: string; name: string; base_price: string; duration_minutes: number | null }; variant: { id: string; name: string } | null }>;
+  items: Array<{ id: string; item_id: string; variant_id: string | null; quantity: string; item: { id: string; name: string; base_price: string; duration_minutes: number | null; commission_type: CommissionType | null; commission_value: string }; variant: { id: string; name: string; price_adjustment: string } | null }>;
 }
 
 export interface CommissionEntry {
@@ -568,12 +582,20 @@ export interface CommissionEntry {
   transaction_item: { id: string; item: { name: string } | null; transaction: { id: string; transaction_number: string; status: TransactionStatus } };
 }
 
+// POST /commissions/pay
+export interface CommissionPayment {
+  user_id: string;
+  amount: string;
+  entry_count: number;
+}
+
 export interface CommissionSummaryRow {
   user_id: string;
   name: string;
   earned: string;
   paid: string;
   balance: string;
+  /** Negatif = potongan yang diambil dari komisi berikutnya. */
   payable: string;
 }
 

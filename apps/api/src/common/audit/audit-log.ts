@@ -36,6 +36,7 @@ export const AUDIT_ACTIONS = {
   PAY_COMMISSION: "pay_commission",
   ADJUST_COMMISSION: "adjust_commission",
   UPDATE_LOYALTY_PROGRAM: "update_loyalty_program",
+  UPDATE_ITEM_COMMISSION: "update_item_commission",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];

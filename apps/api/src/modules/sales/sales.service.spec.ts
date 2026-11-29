@@ -73,6 +73,7 @@ function buildMockTx(overrides: Record<string, unknown> = {}) {
       create: jest.fn().mockImplementation(({ data }) => Promise.resolve({ id: "txn-item-1", ...data })),
       findMany: jest.fn().mockResolvedValue([]),
     },
+    booking: { update: jest.fn().mockResolvedValue({}), updateMany: jest.fn().mockResolvedValue({ count: 0 }) },
     transactionItemModifier: { create: jest.fn().mockResolvedValue({}) },
     transactionTax: { create: jest.fn().mockResolvedValue({}), deleteMany: jest.fn().mockResolvedValue({}) },
     transactionDiscount: { create: jest.fn().mockResolvedValue({}) },
@@ -1093,6 +1094,7 @@ describe("SalesService", () => {
 
     it("refund parsial membalik komisi secara proporsional dari ledger awal", async () => {
       const mockTx = buildMockTx({
+        transactionItem: { aggregate: jest.fn().mockResolvedValue({ _sum: { quantity: new Prisma.Decimal(-1) } }) },
         commissionEntry: { count: jest.fn(), create: jest.fn().mockResolvedValue({}), findMany: jest.fn().mockResolvedValue([{ user_id: "staff-1", amount: new Prisma.Decimal(20000), is_paid: false }]) },
       });
       await (service as any).reverseCommissionsForRefund(

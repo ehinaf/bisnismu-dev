@@ -1,8 +1,11 @@
-import { ArrayMinSize, IsArray, IsUUID } from "class-validator";
+import { IsNumber, IsPositive, IsUUID } from "class-validator";
 
 export class PayCommissionDto {
-  @IsArray()
-  @ArrayMinSize(1)
-  @IsUUID("4", { each: true })
-  entry_ids!: string[];
+  @IsUUID()
+  user_id!: string;
+
+  /** Jumlah yang ditampilkan ke pembayar — harus sama dengan saldo terutang saat ini. */
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsPositive()
+  amount!: number;
 }

@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@bisnismu/db";
 import { PrismaService } from "../../prisma/prisma.service";
 import { AUDIT_ACTIONS, writeAuditLog, type AuditActor } from "../../common/audit/audit-log";
@@ -88,6 +88,7 @@ export class ItemService {
   }
 
   async create(business_id: string, dto: CreateItemDto) {
+    this.assertCommission(dto.commission_type, dto.commission_value);
     const item = await this.prisma.item.create({ data: { ...dto, business_id } });
 
     // Item baru otomatis dapat baris inventory (stok 0) di semua outlet bisnis ini,
@@ -110,7 +111,10 @@ export class ItemService {
     const changed = (next: number | undefined, current: Prisma.Decimal) =>
       next !== undefined && !new Prisma.Decimal(next).equals(current);
     const priceChanged = changed(dto.base_price, existing.base_price) || changed(dto.cost_price, existing.cost_price);
-    if (!priceChanged) return this.prisma.item.update({ where: { id }, data: dto });
+    const commissionType = dto.commission_type === undefined ? existing.commission_type : dto.commission_type;
+    this.assertCommission(commissionType, dto.commission_value ?? existing.commission_value);
+    const commissionChanged = commissionType !== existing.commission_type || changed(dto.commission_value, existing.commission_value);
+    if (!priceChanged && !commissionChanged) return this.prisma.item.update({ where: { id }, data: dto });
 
     // Ubah harga = aksi sensitif (CLAUDE.md #7): update & jejak audit dalam satu transaksi.
     return this.prisma.$transaction(async (tx) => {
@@ -118,15 +122,30 @@ export class ItemService {
       await writeAuditLog(tx, {
         businessId: business_id,
         userId: actor?.userId ?? null,
-        action: AUDIT_ACTIONS.UPDATE_ITEM_PRICE,
+        action: priceChanged ? AUDIT_ACTIONS.UPDATE_ITEM_PRICE : AUDIT_ACTIONS.UPDATE_ITEM_COMMISSION,
         entityType: "item",
         entityId: id,
-        oldValue: { base_price: existing.base_price.toString(), cost_price: existing.cost_price.toString() },
-        newValue: { base_price: item.base_price.toString(), cost_price: item.cost_price.toString() },
+        oldValue: this.auditedFields(existing),
+        newValue: this.auditedFields(item),
         ip: actor?.ip,
       });
       return item;
     });
+  }
+
+  private assertCommission(type: string | null | undefined, value: number | Prisma.Decimal | undefined) {
+    if (type === "percentage" && new Prisma.Decimal(value ?? 0).greaterThan(100)) {
+      throw new BadRequestException("Komisi persen tidak boleh lebih dari 100");
+    }
+  }
+
+  private auditedFields(item: { base_price: Prisma.Decimal; cost_price: Prisma.Decimal; commission_type: string | null; commission_value: Prisma.Decimal }) {
+    return {
+      base_price: item.base_price.toString(),
+      cost_price: item.cost_price.toString(),
+      commission_type: item.commission_type,
+      commission_value: String(item.commission_value ?? 0),
+    };
   }
 
   async softDelete(business_id: string, id: string) {

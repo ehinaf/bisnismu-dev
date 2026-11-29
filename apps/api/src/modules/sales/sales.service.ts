@@ -39,6 +39,8 @@ const TRANSACTION_INCLUDE = {
 
 type TransactionWithRelations = Prisma.TransactionGetPayload<{ include: typeof TRANSACTION_INCLUDE }>;
 
+const PAYABLE_BOOKING_STATUSES = ["confirmed", "in_progress", "completed"];
+
 // Tipe minimal untuk baris hasil raw query SELECT ... FOR UPDATE.
 interface InventoryLockRow {
   id: string;
@@ -180,8 +182,8 @@ export class SalesService {
           }
 
           const bookingRows = dto.booking_id
-            ? await tx.$queryRaw<Array<{ id: string; status: string; customer_id: string | null }>>`
-                SELECT id, status, customer_id FROM bookings
+            ? await tx.$queryRaw<Array<{ id: string; status: string; customer_id: string | null; transaction_id: string | null }>>`
+                SELECT id, status, customer_id, transaction_id FROM bookings
                 WHERE id = ${dto.booking_id} AND business_id = ${businessId} AND outlet_id = ${dto.outlet_id}
                 FOR UPDATE
               `
@@ -200,14 +202,24 @@ export class SalesService {
           if (dto.loyalty_points_to_redeem !== undefined && customer) {
             await tx.$queryRaw`SELECT id FROM customers WHERE id = ${customer.id} AND business_id = ${businessId} FOR NO KEY UPDATE`;
           }
-          if (booking && booking.status !== "confirmed" && booking.status !== "in_progress") {
-            throw new BadRequestException("Booking harus berstatus terkonfirmasi atau sedang dikerjakan sebelum dibayar");
+          if (booking?.transaction_id) throw new ConflictException("Booking ini sudah dibayar");
+          if (booking && !PAYABLE_BOOKING_STATUSES.includes(booking.status)) {
+            throw new BadRequestException("Booking harus berstatus terkonfirmasi, dikerjakan, atau selesai sebelum dibayar");
           }
           if (booking) {
             const bookingItems = await tx.bookingItem.findMany({ where: { booking_id: booking.id } });
-            for (const bookingItem of bookingItems) {
-              const checkoutLine = dto.items.find((line) => line.item_id === bookingItem.item_id && (line.variant_id ?? null) === bookingItem.variant_id);
-              if (!checkoutLine || new Prisma.Decimal(String(checkoutLine.quantity)).lessThan(bookingItem.quantity)) {
+            const keyOf = (itemId: string, variantId?: string | null) => `${itemId}:${variantId ?? ""}`;
+            // Dijumlahkan per item+varian: satu layanan bisa terbagi ke beberapa baris (beda karyawan).
+            const required = new Map<string, Prisma.Decimal>();
+            for (const line of bookingItems) {
+              const key = keyOf(line.item_id, line.variant_id);
+              required.set(key, (required.get(key) ?? new Prisma.Decimal(0)).plus(line.quantity));
+            }
+            for (const [key, quantity] of required) {
+              const checkedOut = dto.items
+                .filter((line) => keyOf(line.item_id, line.variant_id) === key)
+                .reduce((sum, line) => sum.plus(String(line.quantity)), new Prisma.Decimal(0));
+              if (checkedOut.lessThan(quantity)) {
                 throw new BadRequestException("Keranjang transaksi belum mencakup seluruh item booking");
               }
             }
@@ -788,6 +800,11 @@ export class SalesService {
         await tx.transaction.update({
           where: { id: transactionId },
           data: { status: "void", void_reason: reason, voided_by: actor.userId },
+        });
+        // Booking yang dibayar transaksi ini kembali belum dibayar.
+        await tx.booking.updateMany({
+          where: { transaction_id: transactionId, business_id: businessId },
+          data: { status: "confirmed", transaction_id: null },
         });
 
         await writeAuditLog(tx, {
@@ -1835,10 +1852,15 @@ export class SalesService {
       const original = entries.find((entry) => entry.amount.greaterThan(0));
       if (!original || originalItem.quantity.isZero()) continue;
       const priorReversal = entries.filter((entry) => entry.amount.isNegative()).reduce((sum, entry) => sum.plus(entry.amount.negated()), new Prisma.Decimal(0));
-      const reversedNow = Prisma.Decimal.min(
-        new Prisma.Decimal(original.amount).times(refunded.quantity).dividedBy(originalItem.quantity).minus(priorReversal),
-        new Prisma.Decimal(original.amount).minus(priorReversal),
-      );
+      // Dihitung kumulatif: total yang seharusnya sudah dibalik (semua refund baris ini, termasuk
+      // yang sedang disimpan) dikurangi yang sudah dibalik — refund terakhir menutup sisa pembulatan.
+      const refundedRows = await tx.transactionItem.aggregate({
+        where: { refunded_item_id: originalItem.id, transaction: { status: { in: COUNTED_STATUSES } } },
+        _sum: { quantity: true },
+      });
+      const refundedQuantity = Prisma.Decimal.min(new Prisma.Decimal(refundedRows._sum.quantity ?? 0).abs(), originalItem.quantity);
+      const target = roundMoney(new Prisma.Decimal(original.amount).times(refundedQuantity).dividedBy(originalItem.quantity));
+      const reversedNow = target.minus(priorReversal);
       const rounded = roundMoney(Prisma.Decimal.max(reversedNow, 0));
       if (rounded.isZero()) continue;
       await tx.commissionEntry.create({ data: { business_id: businessId, user_id: original.user_id, transaction_item_id: originalItem.id, amount: rounded.negated() } });

@@ -15,7 +15,7 @@ export class CommissionController {
 
   @Get()
   list(@CurrentUser() user: JwtPayload, @Query() query: CommissionQueryDto) {
-    return this.commissionService.list(user.business_id, query.from, query.to, query.staff_id);
+    return this.commissionService.list(user.business_id, query.from, query.to, query.staff_id, query.status === "unpaid");
   }
 
   @Get("summary")
@@ -27,6 +27,6 @@ export class CommissionController {
   @Roles("owner", "admin", "manager")
   @Post("pay")
   markPaid(@CurrentUser() user: JwtPayload, @Body() dto: PayCommissionDto, @Ip() ip: string) {
-    return this.commissionService.markPaid(user.business_id, { userId: user.sub, ip }, dto.entry_ids);
+    return this.commissionService.markPaid(user.business_id, { userId: user.sub, ip }, dto.user_id, dto.amount);
   }
 }

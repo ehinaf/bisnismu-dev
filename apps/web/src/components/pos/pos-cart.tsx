@@ -9,6 +9,7 @@ export function PosCart() {
   const items = useCartStore((s) => s.items);
   const updateQuantity = useCartStore((s) => s.updateQuantity);
   const removeItem = useCartStore((s) => s.removeItem);
+  const setServedBy = useCartStore((s) => s.setServedBy);
   const clear = useCartStore((s) => s.clear);
   const orderNotes = useCartStore((s) => s.orderNotes);
   const setOrderNotes = useCartStore((s) => s.setOrderNotes);
@@ -79,6 +80,7 @@ export function PosCart() {
               onIncrease={() => updateQuantity(item.line_key, item.quantity + 1)}
               onDecrease={() => updateQuantity(item.line_key, item.quantity - 1)}
               onRemove={() => removeItem(item.line_key)}
+              onStaffChange={(staffId) => setServedBy(item.line_key, staffId)}
             />
           ))}
         </div>

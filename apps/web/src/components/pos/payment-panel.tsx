@@ -177,7 +177,7 @@ export function PaymentPanel({
                 inputMode="numeric"
                 value={loyaltyPointsToRedeem || ""}
                 onChange={(event) => setLoyaltyPointsToRedeem(Number(event.target.value) || 0)}
-                className="h-9 w-28 rounded-md border border-input bg-background px-2 text-right text-sm tabular-nums"
+                className="h-9 w-28 rounded-md border border-input bg-card px-2 text-right text-sm tabular-nums"
               />
             </div>
             {quote && quote.loyalty_points_redeemed > 0 && (

@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import { lineSubtotal } from "@/lib/pos-pricing";
 import { newClientRef } from "@/lib/utils";
-import { addCartLine, setCartLineQuantity, type CartItem, type NewCartLine } from "@/lib/cart-lines";
+import { addCartLine, setCartLineQuantity, setCartLineStaff, type CartItem, type NewCartLine } from "@/lib/cart-lines";
 
 export type { CartItem } from "@/lib/cart-lines";
 
@@ -14,6 +14,13 @@ export interface PosCustomer {
 export interface PosTable {
   id: string;
   name: string;
+}
+
+/** Booking yang sedang dibayar di kasir. */
+export interface PosBooking {
+  id: string;
+  number: string;
+  outlet_id: string;
 }
 
 export interface PosPayment {
@@ -35,7 +42,12 @@ interface CartState {
   payments: PosPayment[];
   // Idempotency key (client_ref) percobaan simpan saat ini, per jenis aksi.
   clientRefs: Partial<Record<ClientRefKind, string>>;
+  booking: PosBooking | null;
 
+  /** Mulai keranjang baru berisi layanan satu booking. */
+  startBooking: (booking: PosBooking, lines: NewCartLine[], customer: PosCustomer | null) => void;
+  releaseBooking: () => void;
+  setServedBy: (line_key: string, staffId: string | null) => void;
   addLine: (line: NewCartLine) => void;
   removeItem: (line_key: string) => void;
   updateQuantity: (line_key: string, quantity: number) => void;
@@ -78,6 +90,14 @@ export const useCartStore = create<CartState>((set, get) => ({
   loyaltyPointsToRedeem: 0,
   payments: [],
   clientRefs: {},
+  booking: null,
+
+  startBooking: (booking, lines, customer) => {
+    get().clearAll();
+    set({ booking, customer, items: lines.reduce<CartItem[]>((acc, line) => addCartLine(acc, line), []) });
+  },
+  releaseBooking: () => set({ booking: null }),
+  setServedBy: (line_key, staffId) => set((state) => ({ items: setCartLineStaff(state.items, line_key, staffId) })),
 
   addLine: (line) => set((state) => ({ items: addCartLine(state.items, line) })),
 
@@ -85,7 +105,7 @@ export const useCartStore = create<CartState>((set, get) => ({
 
   updateQuantity: (line_key, quantity) => set((state) => ({ items: setCartLineQuantity(state.items, line_key, quantity) })),
 
-  clear: () => set({ items: [] }),
+  clear: () => set({ items: [], booking: null }),
 
   // Poin milik pelanggan sebelumnya tidak boleh terbawa — tanpa ini quote gagal dan kolomnya tersembunyi.
   setCustomer: (customer) => set({ customer, loyaltyPointsToRedeem: 0 }),
@@ -150,6 +170,7 @@ export const useCartStore = create<CartState>((set, get) => ({
       loyaltyPointsToRedeem: 0,
       payments: [],
       clientRefs: {},
+      booking: null,
     }),
 }));
 

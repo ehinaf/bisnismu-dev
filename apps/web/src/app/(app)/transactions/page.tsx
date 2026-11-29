@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { PauseCircle, ShoppingCart, Wallet } from "lucide-react";
+import { CalendarClock, PauseCircle, ShoppingCart, Wallet } from "lucide-react";
 import { ProductGrid } from "@/components/product-grid";
 import { Modal } from "@/components/ui/modal";
 import { Kbd } from "@/components/ui/kbd";
@@ -24,7 +24,7 @@ import { useCashdrawer } from "@/lib/hooks/use-cashdrawer";
 import { useOpenOrdersCount } from "@/lib/hooks/use-open-orders-count";
 import { useOutletStore } from "@/lib/stores/outlet-store";
 import { cartSubtotal, useCartStore } from "@/lib/stores/cart-store";
-import { toTransactionLine } from "@/lib/cart-lines";
+import { isCommissionable, toTransactionLine } from "@/lib/cart-lines";
 import { toast } from "@/lib/stores/toast-store";
 import type { BusinessSettings, CatalogItem, Category, PaymentChannel, Tax } from "@/lib/types";
 
@@ -51,6 +51,8 @@ export default function TransactionsPage() {
   const payments = useCartStore((s) => s.payments);
   const clearAll = useCartStore((s) => s.clearAll);
   const ensureClientRef = useCartStore((s) => s.ensureClientRef);
+  const booking = useCartStore((s) => s.booking);
+  const releaseBooking = useCartStore((s) => s.releaseBooking);
 
   const [catalogItems, setCatalogItems] = useState<CatalogItem[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -139,7 +141,7 @@ export default function TransactionsPage() {
   // Item bervarian / bermodifier / harga bebas → pemilih opsi dulu; lainnya langsung masuk.
   function handleAdd(item: CatalogItem) {
     if (needsOptions(item)) setOptionsItem(item);
-    else addLine({ item_id: item.id, name: item.name, unit_price: Number(item.base_price) });
+    else addLine({ item_id: item.id, name: item.name, unit_price: Number(item.base_price), commissionable: isCommissionable(item) });
   }
 
   // Enter di kolom cari: barcode/SKU persis → tambah; satu-satunya produk yang
@@ -159,6 +161,7 @@ export default function TransactionsPage() {
           unit_price: Number(item.base_price) + Number(variant.price_adjustment),
           variant_id: variant.id,
           variant_name: variant.name,
+          commissionable: isCommissionable(item),
         });
       }
       setQuery("");
@@ -183,6 +186,11 @@ export default function TransactionsPage() {
 
   async function handleHoldOrder() {
     if (!activeOutletId || items.length === 0) return;
+    // Order ditahan tidak menyimpan tautan booking — dibayar langsung, atau lepaskan dulu.
+    if (booking) {
+      toast.info("Pembayaran booking tidak bisa ditahan. Selesaikan pembayaran atau lepas booking dulu.");
+      return;
+    }
     setHolding(true);
     setSubmitError(null);
     try {
@@ -225,6 +233,7 @@ export default function TransactionsPage() {
           client_ref: ensureClientRef("sale"),
           outlet_id: activeOutletId,
           customer_id: customer?.id,
+          booking_id: booking?.id,
           dining_table_id: table?.id,
           notes: orderNotes.trim() || undefined,
           voucher_code: voucherCode ?? undefined,
@@ -255,6 +264,7 @@ export default function TransactionsPage() {
       orderNotes,
       voucherCode,
       loyaltyPointsToRedeem,
+      booking,
       clearAll,
       ensureClientRef,
       refreshOpenOrders,
@@ -311,6 +321,23 @@ export default function TransactionsPage() {
             className="shrink-0 rounded-md border border-warning/40 px-3 py-1 text-sm font-medium hover:bg-warning/10"
           >
             Buka Shift
+          </button>
+        </div>
+      )}
+
+      {booking && (
+        <div className="no-print flex items-center gap-3 border-b border-primary/20 bg-primary/10 px-4 py-2 text-sm">
+          <CalendarClock className="h-4 w-4 shrink-0 text-primary" />
+          <span className="flex-1">
+            Pembayaran booking <span className="font-semibold">{booking.number}</span>
+            {booking.outlet_id !== activeOutletId && " — milik outlet lain, pindah outlet untuk menyimpan."}
+          </span>
+          <button
+            type="button"
+            onClick={releaseBooking}
+            className="shrink-0 rounded-md border border-border bg-card px-3 py-1 text-sm font-medium hover:bg-accent"
+          >
+            Lepas booking
           </button>
         </div>
       )}

@@ -12,6 +12,7 @@ import { TaxService } from "./tax.service";
 import { UserPermissionController } from "./user-permission.controller";
 import { UserPermissionService } from "./user-permission.service";
 import { UserService } from "./user.service";
+import { StaffController } from "./staff.controller";
 
 @Module({
   controllers: [
@@ -21,6 +22,7 @@ import { UserService } from "./user.service";
     DiningTableController,
     TaxController,
     UserPermissionController,
+    StaffController,
   ],
   providers: [
     BusinessService,

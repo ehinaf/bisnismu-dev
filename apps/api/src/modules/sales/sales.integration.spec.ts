@@ -12,6 +12,8 @@ import { CashdrawerService } from "../cashdrawer/cashdrawer.service";
 import { CustomerService } from "../customer/customer.service";
 import { ReportService } from "../report/report.service";
 import { CommissionService } from "../commission/commission.service";
+import { StockOpnameService } from "../inventory/stock-opname.service";
+import { StockTransferService } from "../inventory/stock-transfer.service";
 import { OutletService } from "../tenant/outlet.service";
 import { PublicReceiptService } from "../public/public-receipt.service";
 import { SalesService } from "./sales.service";
@@ -77,6 +79,9 @@ describe("SalesService (integration)", () => {
     // Sama untuk booking_items → items dan commission_entries → users.
     await prisma.booking.deleteMany({ where: { business_id: businessId } });
     await prisma.commissionEntry.deleteMany({ where: { business_id: businessId } });
+    // Dokumen stok merujuk item & outlet tanpa cascade.
+    await prisma.stockTransfer.deleteMany({ where: { business_id: businessId } });
+    await prisma.stockOpname.deleteMany({ where: { outlet: { business_id: businessId } } });
     await prisma.business.delete({ where: { id: businessId } });
     await prisma.$disconnect();
   });
@@ -1341,5 +1346,149 @@ describe("SalesService (integration)", () => {
 
       expect([row.earned, row.paid, row.balance, row.payable].map((v) => v.toNumber())).toEqual([600000, 100000, 600000, 500000]);
     });
+  });
+
+  // ── Komisi dibayar, booking, transfer, opname ───────────────────────
+
+  async function newStaff(name: string) {
+    return prisma.user.create({
+      data: { business_id: businessId, name, email: `staff-${randomUUID()}@integration.test`, password_hash: "unused", role: "cashier" },
+    });
+  }
+
+  async function sellService(name: string, staffId: string, quantity: number) {
+    const item = await createItemWithStock(name, 50, 100000);
+    await prisma.item.update({ where: { id: item.id }, data: { commission_type: "percentage", commission_value: 20 } });
+    const sale = await service.createTransaction(businessId, cashierId, {
+      outlet_id: outletId,
+      items: [{ item_id: item.id, quantity, served_by: staffId }],
+      payments: [{ payment_channel_id: qrisChannelId, amount: 100000 * quantity }],
+    });
+    return { item, sale, line: lineOf(sale, item.id) };
+  }
+
+  const refundOne = (saleId: string, line: string, reason: string) =>
+    service.refundTransaction(
+      businessId,
+      saleId,
+      { lines: refundLines([[line, 1]]), payment_channel_id: qrisChannelId, reason },
+      refundActor(),
+    );
+
+  it("refund bertahap membalik komisi tiap kali; refund seluruhnya menyisakan nol", async () => {
+    await withFeatures({ enable_commission: true }, async () => {
+      const staff = await newStaff("Barber Refund");
+      const { sale, line } = await sellService("Jasa Refund Bertahap", staff.id, 3);
+      const balances: number[] = [];
+      for (const reason of ["Retur 1", "Retur 2", "Retur 3"]) {
+        await refundOne(sale.id, line, reason);
+        balances.push(sumAmount(await prisma.commissionEntry.findMany({ where: { user_id: staff.id } })));
+      }
+      expect(balances).toEqual([40000, 20000, 0]);
+    });
+  });
+
+  it("refund setelah komisi dibayar menjadi potongan yang dipotong dari pembayaran berikutnya", async () => {
+    await withFeatures({ enable_commission: true }, async () => {
+      const commissions = new CommissionService(prisma);
+      const staff = await newStaff("Barber Potongan");
+      const summary = async () => (await commissions.summary(businessId, staff.id))[0];
+      const first = await sellService("Jasa Dibayar", staff.id, 1);
+      await commissions.markPaid(businessId, actor(), staff.id, 20000);
+      await refundOne(first.sale.id, first.line, "Komplain");
+
+      expect((await summary()).payable.toNumber()).toBe(-20000);
+      await expect(commissions.markPaid(businessId, actor(), staff.id, 20000)).rejects.toThrow(/Potongan/);
+
+      await sellService("Jasa Berikutnya", staff.id, 3);
+      await expect(commissions.markPaid(businessId, actor(), staff.id, 60000)).rejects.toThrow(/berubah/);
+      const paid = await commissions.markPaid(businessId, actor(), staff.id, 40000);
+
+      expect(paid.amount.toNumber()).toBe(40000);
+      const after = await summary();
+      expect([after.paid.toNumber(), after.payable.toNumber()]).toEqual([60000, 0]);
+    });
+  });
+
+  it("booking: dibayar lewat dua baris karyawan, tidak bisa dibayar dua kali, bisa dibayar lagi setelah void", async () => {
+    const item = await createItemWithStock("Jasa Booking Ulang", 10, 50000);
+    const booking = await prisma.booking.create({
+      data: {
+        business_id: businessId,
+        outlet_id: outletId,
+        booking_number: `BKG-${randomUUID().slice(0, 8)}`,
+        scheduled_at: new Date(),
+        status: "confirmed",
+        items: { create: [{ item_id: item.id, quantity: 2 }] },
+      },
+    });
+    const second = await newStaff("Terapis Kedua");
+    const dto = {
+      outlet_id: outletId,
+      booking_id: booking.id,
+      items: [
+        { item_id: item.id, quantity: 1, served_by: cashierId },
+        { item_id: item.id, quantity: 1, served_by: second.id },
+      ],
+      payments: [{ payment_channel_id: qrisChannelId, amount: 100000 }],
+    };
+    const state = () => prisma.booking.findUniqueOrThrow({ where: { id: booking.id } });
+
+    const sale = await service.createTransaction(businessId, cashierId, dto);
+    expect((await state()).transaction_id).toBe(sale.id);
+    await expect(service.createTransaction(businessId, cashierId, dto)).rejects.toThrow(/sudah dibayar/);
+
+    await service.voidTransaction(businessId, sale.id, "Salah metode bayar", actor());
+    expect([(await state()).status, (await state()).transaction_id]).toEqual(["confirmed", null]);
+
+    const again = await service.createTransaction(businessId, cashierId, dto);
+    expect((await state()).transaction_id).toBe(again.id);
+  });
+
+  it("transfer stok membawa HPP ke outlet tujuan; pengiriman yang dibatalkan kembali ke asal", async () => {
+    const transfers = new StockTransferService(prisma);
+    const target = await prisma.outlet.create({ data: { business_id: businessId, name: "Outlet Tujuan" } });
+    const item = await createItemWithStock("Item Transfer", 10, 10000); // HPP katalog 6.000
+    await prisma.inventory.create({ data: { outlet_id: target.id, item_id: item.id, quantity_on_hand: 4, avg_cost: 9000 } });
+    const rowAt = (id: string) => prisma.inventory.findFirstOrThrow({ where: { outlet_id: id, item_id: item.id } });
+    const make = () =>
+      transfers.create(businessId, actor(), {
+        from_outlet_id: outletId,
+        to_outlet_id: target.id,
+        items: [{ item_id: item.id, quantity: 2 }],
+      });
+
+    const first = await make();
+    await transfers.send(businessId, first.id, actor());
+    await transfers.receive(businessId, first.id, actor());
+    const received = await rowAt(target.id);
+    // (4 × 9.000 + 2 × 6.000) / 6 = 8.000
+    expect([received.quantity_on_hand.toNumber(), received.avg_cost.toNumber()]).toEqual([6, 8000]);
+
+    const second = await make();
+    await transfers.send(businessId, second.id, actor());
+    expect(await stockOf(item.id)).toBe(6);
+    await transfers.cancel(businessId, second.id, actor());
+
+    expect(await stockOf(item.id)).toBe(8);
+    expect((await rowAt(target.id)).quantity_on_hand.toNumber()).toBe(6);
+    await expect(transfers.receive(businessId, second.id, actor())).rejects.toThrow(ConflictException);
+  });
+
+  it("opname di toko yang tetap berjualan: hanya selisih hitungan yang diterapkan", async () => {
+    const opnames = new StockOpnameService(prisma);
+    const outlet = await prisma.outlet.create({ data: { business_id: businessId, name: "Outlet Opname" } });
+    const item = await createItemWithStock("Item Opname", 10, 10000, outlet.id);
+    const sell = () =>
+      service.createTransaction(businessId, cashierId, { ...buildDto(item.id, 1, 10000), outlet_id: outlet.id });
+    const opname = await opnames.create(businessId, actor(), { outlet_id: outlet.id });
+
+    await sell(); // terjual sebelum dihitung → sistem 9
+    await opnames.updateCounts(businessId, actor(), opname.id, { items: [{ id: opname.items[0].id, counted_qty: 8 }] });
+    await sell(); // terjual sesudah dihitung → sistem 8
+    await opnames.complete(businessId, actor(), opname.id);
+
+    // Selisih saat dihitung −1 → 8 − 1 = 7
+    expect(await stockOf(item.id, outlet.id)).toBe(7);
   });
 });

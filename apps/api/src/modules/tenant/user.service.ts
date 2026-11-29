@@ -29,6 +29,15 @@ export function toBusinessUser<T extends SelectedUser>({ pin_code, ...u }: T) {
 export class UserService {
   constructor(private readonly prisma: PrismaService) {}
 
+  /** Karyawan aktif untuk dipilih sebagai pengerja layanan (tanpa email/izin). */
+  listStaff(business_id: string) {
+    return this.prisma.user.findMany({
+      where: { business_id, deleted_at: null, is_active: true },
+      select: { id: true, name: true, role: true },
+      orderBy: { name: "asc" },
+    });
+  }
+
   async create(actor: JwtPayload, dto: CreateUserDto, audit: AuditActor) {
     if (!manageableRoles(actor.role).includes(dto.role)) {
       throw new ForbiddenException("Anda tidak boleh membuat pengguna dengan peran ini");

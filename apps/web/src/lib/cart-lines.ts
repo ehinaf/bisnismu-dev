@@ -14,6 +14,10 @@ export interface CartItem {
   /** Harga manual untuk item pricing_type='open'. */
   open_price: number | null;
   notes: string | null;
+  /** Karyawan yang mengerjakan — dasar komisi. */
+  served_by: string | null;
+  /** Produk ini punya aturan komisi → baris menampilkan pemilih karyawan. */
+  commissionable: boolean;
   unit_price: number;
   quantity: number;
 }
@@ -29,10 +33,16 @@ export interface NewCartLine {
   modifier_names?: string[];
   open_price?: number | null;
   notes?: string | null;
+  served_by?: string | null;
+  commissionable?: boolean;
 }
 
-function lineKey(line: Pick<CartItem, "item_id" | "variant_id" | "modifier_ids" | "open_price" | "notes">): string {
-  return [line.item_id, line.variant_id ?? "", [...line.modifier_ids].sort().join(","), line.open_price ?? "", line.notes ?? ""].join("|");
+export function isCommissionable(item: { commission_type: string | null; commission_value: string }): boolean {
+  return !!item.commission_type && Number(item.commission_value) > 0;
+}
+
+function lineKey(line: Pick<CartItem, "item_id" | "variant_id" | "modifier_ids" | "open_price" | "notes" | "served_by">): string {
+  return [line.item_id, line.variant_id ?? "", [...line.modifier_ids].sort().join(","), line.open_price ?? "", line.notes ?? "", line.served_by ?? ""].join("|");
 }
 
 export function addCartLine(lines: CartItem[], line: NewCartLine): CartItem[] {
@@ -44,6 +54,7 @@ export function addCartLine(lines: CartItem[], line: NewCartLine): CartItem[] {
     modifier_ids,
     open_price: line.open_price ?? null,
     notes,
+    served_by: line.served_by ?? null,
   };
   const key = lineKey(candidate);
   const quantity = line.quantity ?? 1;
@@ -54,13 +65,28 @@ export function addCartLine(lines: CartItem[], line: NewCartLine): CartItem[] {
   const label = [line.variant_name, ...(line.modifier_names ?? []), notes].filter(Boolean).join(" · ");
   return [
     ...lines,
-    { ...candidate, line_key: key, name: line.name, options_label: label || null, unit_price: line.unit_price, quantity },
+    { ...candidate, line_key: key, name: line.name, options_label: label || null, unit_price: line.unit_price, quantity, commissionable: !!line.commissionable },
   ];
 }
 
 export function setCartLineQuantity(lines: CartItem[], key: string, quantity: number): CartItem[] {
   if (quantity <= 0) return lines.filter((l) => l.line_key !== key);
   return lines.map((l) => (l.line_key === key ? { ...l, quantity } : l));
+}
+
+/** Ganti karyawan satu baris; bila jadi identik dengan baris lain, keduanya digabung. */
+export function setCartLineStaff(lines: CartItem[], key: string, servedBy: string | null): CartItem[] {
+  const target = lines.find((l) => l.line_key === key);
+  if (!target) return lines;
+  const nextKey = lineKey({ ...target, served_by: servedBy });
+  if (nextKey === key) return lines;
+  const twin = lines.find((l) => l.line_key === nextKey);
+  if (twin) {
+    return lines
+      .filter((l) => l.line_key !== key)
+      .map((l) => (l.line_key === nextKey ? { ...l, quantity: l.quantity + target.quantity } : l));
+  }
+  return lines.map((l) => (l.line_key === key ? { ...l, served_by: servedBy, line_key: nextKey } : l));
 }
 
 /** Bentuk baris untuk API (quote, simpan, hold, tambah pesanan) — harga dihitung server. */
@@ -72,5 +98,6 @@ export function toTransactionLine(line: CartItem) {
     ...(line.modifier_ids.length > 0 ? { modifier_ids: line.modifier_ids } : {}),
     ...(line.open_price !== null ? { unit_price: line.open_price } : {}),
     ...(line.notes ? { notes: line.notes } : {}),
+    ...(line.served_by ? { served_by: line.served_by } : {}),
   };
 }

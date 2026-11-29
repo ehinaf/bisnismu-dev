@@ -1,4 +1,4 @@
-import { IsDateString, IsOptional, IsUUID } from "class-validator";
+import { IsDateString, IsIn, IsOptional, IsUUID } from "class-validator";
 
 export class CommissionQueryDto {
   @IsOptional()
@@ -12,4 +12,8 @@ export class CommissionQueryDto {
   @IsOptional()
   @IsUUID()
   staff_id?: string;
+
+  @IsOptional()
+  @IsIn(["unpaid"])
+  status?: "unpaid";
 }

@@ -7,10 +7,10 @@ import { AUDIT_ACTIONS, writeAuditLog, type AuditActor } from "../../common/audi
 export class CommissionService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async list(businessId: string, from?: string, to?: string, staffId?: string) {
+  async list(businessId: string, from?: string, to?: string, staffId?: string, unpaidOnly = false) {
     await this.assertEnabled(businessId);
     return this.prisma.commissionEntry.findMany({
-      where: { business_id: businessId, ...(staffId ? { user_id: staffId } : {}), ...(from || to ? { created_at: { ...(from ? { gte: new Date(from) } : {}), ...(to ? { lt: new Date(to) } : {}) } } : {}) },
+      where: { business_id: businessId, ...(staffId ? { user_id: staffId } : {}), ...(unpaidOnly ? { is_paid: false } : {}), ...(from || to ? { created_at: { ...(from ? { gte: new Date(from) } : {}), ...(to ? { lt: new Date(to) } : {}) } } : {}) },
       include: { user: { select: { id: true, name: true } }, transaction_item: { include: { transaction: { select: { id: true, transaction_number: true, status: true } }, item: { select: { name: true } } } } },
       orderBy: { created_at: "desc" },
       take: 500,
@@ -26,7 +26,7 @@ export class CommissionService {
     const [balances, earned, paid] = await Promise.all([
       sumByStaff({}),
       sumByStaff({ amount: { gt: 0 } }),
-      sumByStaff({ amount: { gt: 0 }, is_paid: true }),
+      sumByStaff({ is_paid: true }),
     ]);
     const users = await this.prisma.user.findMany({
       where: { business_id: businessId, id: { in: balances.map((row) => row.user_id) } },
@@ -44,38 +44,32 @@ export class CommissionService {
         earned: amountOf(earned, user.id),
         paid: paidAmount,
         balance,
-        payable: Prisma.Decimal.max(balance.minus(paidAmount), 0),
+        // Negatif = potongan (refund/void atas komisi yang sudah dibayar), dipotong dari pembayaran berikutnya.
+        payable: balance.minus(paidAmount),
       };
     });
   }
 
-  async markPaid(businessId: string, actor: AuditActor, entryIds: string[]) {
-    if (entryIds.length === 0) throw new BadRequestException("Pilih minimal satu entri komisi");
+  /**
+   * Bayar seluruh komisi terutang satu karyawan, termasuk potongan (entri negatif).
+   * `amount` = angka yang dilihat pembayar; ditolak bila saldo sudah berubah.
+   */
+  async markPaid(businessId: string, actor: AuditActor, userId: string, amount: number) {
     return this.prisma.$transaction(async (tx) => {
-      const uniqueIds = [...new Set(entryIds)];
-      const rows = await tx.$queryRaw<Array<{ id: string; user_id: string; amount: Prisma.Decimal | string; is_paid: boolean }>>`
-        SELECT id, user_id, amount, is_paid FROM commission_entries
-        WHERE id = ANY(${uniqueIds}::uuid[]) AND business_id = ${businessId}
-        ORDER BY user_id, id FOR UPDATE
+      const rows = await tx.$queryRaw<Array<{ id: string; amount: Prisma.Decimal | string }>>`
+        SELECT id, amount FROM commission_entries
+        WHERE business_id = ${businessId} AND user_id = ${userId} AND is_paid = false
+        ORDER BY id FOR UPDATE
       `;
-      if (rows.length !== uniqueIds.length) throw new NotFoundException("Sebagian entri komisi tidak ditemukan");
-      if (rows.some((row) => row.is_paid)) throw new ConflictException("Sebagian entri komisi sudah dibayar");
-      if (rows.some((row) => new Prisma.Decimal(row.amount).lessThanOrEqualTo(0))) throw new BadRequestException("Entri koreksi negatif tidak dapat ditandai sebagai pembayaran");
+      if (rows.length === 0) throw new NotFoundException("Tidak ada komisi terutang untuk karyawan ini");
+      const net = rows.reduce((sum, row) => sum.plus(row.amount), new Prisma.Decimal(0));
+      if (net.lessThanOrEqualTo(0)) throw new BadRequestException("Potongan masih lebih besar dari komisi — belum ada yang perlu dibayar");
+      if (!net.equals(new Prisma.Decimal(String(amount)))) throw new ConflictException("Saldo komisi sudah berubah — muat ulang lalu coba lagi");
 
-      const userIds = [...new Set(rows.map((row) => row.user_id))];
-      const allRows = await tx.commissionEntry.findMany({ where: { business_id: businessId, user_id: { in: userIds } }, orderBy: [{ user_id: "asc" }, { created_at: "asc" }] });
-      for (const userId of userIds) {
-        const userEntries = allRows.filter((entry) => entry.user_id === userId);
-        const balance = userEntries.reduce((sum, entry) => sum.plus(entry.amount), new Prisma.Decimal(0));
-        const paid = userEntries.filter((entry) => entry.is_paid).reduce((sum, entry) => sum.plus(entry.amount), new Prisma.Decimal(0));
-        const requested = rows.filter((row) => row.user_id === userId).reduce((sum, row) => sum.plus(row.amount), new Prisma.Decimal(0));
-        if (requested.greaterThan(Prisma.Decimal.max(balance.minus(paid), 0))) throw new BadRequestException("Pembayaran komisi melebihi saldo bersih karyawan");
-      }
-
-      const now = new Date();
-      await tx.commissionEntry.updateMany({ where: { id: { in: uniqueIds }, business_id: businessId, is_paid: false }, data: { is_paid: true, paid_at: now } });
-      await writeAuditLog(tx, { businessId, userId: actor.userId, action: AUDIT_ACTIONS.PAY_COMMISSION, entityType: "commission_entry", newValue: { entry_ids: uniqueIds, amount: rows.reduce((sum, row) => sum.plus(row.amount), new Prisma.Decimal(0)).toString() }, ip: actor.ip });
-      return tx.commissionEntry.findMany({ where: { id: { in: uniqueIds }, business_id: businessId }, include: { user: { select: { id: true, name: true } } } });
+      const ids = rows.map((row) => row.id);
+      await tx.commissionEntry.updateMany({ where: { id: { in: ids }, business_id: businessId }, data: { is_paid: true, paid_at: new Date() } });
+      await writeAuditLog(tx, { businessId, userId: actor.userId, action: AUDIT_ACTIONS.PAY_COMMISSION, entityType: "user", entityId: userId, newValue: { entry_ids: ids, amount: net.toString() }, ip: actor.ip });
+      return { user_id: userId, amount: net, entry_count: ids.length };
     });
   }
 
