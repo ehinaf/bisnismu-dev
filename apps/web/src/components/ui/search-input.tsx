@@ -13,16 +13,20 @@ export function SearchInput({
   label,
   placeholder,
   className,
+  shortcut = true,
 }: {
   value: string;
   onChange: (value: string) => void;
   label: string;
   placeholder: string;
   className?: string;
+  /** false = tanpa pintasan "/" (mis. kolom cari di dalam modal). */
+  shortcut?: boolean;
 }) {
   const ref = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    if (!shortcut) return;
     function onKey(e: KeyboardEvent) {
       if (e.key !== "/" || e.ctrlKey || e.metaKey || e.altKey) return;
       const t = e.target as HTMLElement | null;
@@ -33,7 +37,7 @@ export function SearchInput({
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [shortcut]);
 
   return (
     <div className={cn("relative", className)}>
@@ -49,6 +53,8 @@ export function SearchInput({
         onKeyDown={(e) => {
           if (e.key === "Escape" && value) {
             e.preventDefault();
+            // Jangan ikut menutup modal induk — Escape pertama hanya mengosongkan.
+            e.stopPropagation();
             onChange("");
           }
         }}
@@ -69,7 +75,7 @@ export function SearchInput({
           <X className="h-4 w-4" />
         </button>
       ) : (
-        <Kbd className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 sm:inline-flex">/</Kbd>
+        shortcut && <Kbd className="pointer-events-none absolute right-3 top-1/2 hidden -translate-y-1/2 sm:inline-flex">/</Kbd>
       )}
     </div>
   );
