@@ -28,6 +28,11 @@ export class QuoteTransactionDto {
   voucher_code?: string;
 
   @IsOptional()
+  @IsNumber()
+  @IsPositive()
+  loyalty_points_to_redeem?: number;
+
+  @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
   @IsPositive()
   delivery_fee?: number;

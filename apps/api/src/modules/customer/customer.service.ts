@@ -4,6 +4,8 @@ import { PrismaService } from "../../prisma/prisma.service";
 import { CreateCustomerDto } from "./dto/create-customer.dto";
 import { UpdateCustomerDto } from "./dto/update-customer.dto";
 import { CreateReceivablePaymentDto } from "./dto/create-receivable-payment.dto";
+import { UpdateLoyaltyProgramDto } from "./dto/update-loyalty-program.dto";
+import { AUDIT_ACTIONS, writeAuditLog, type AuditActor } from "../../common/audit/audit-log";
 
 @Injectable()
 export class CustomerService {
@@ -34,6 +36,42 @@ export class CustomerService {
   async softDelete(business_id: string, id: string) {
     await this.getOne(business_id, id);
     return this.prisma.customer.update({ where: { id }, data: { deleted_at: new Date() } });
+  }
+
+  getLoyaltyProgram(businessId: string) {
+    return this.prisma.loyaltyProgram.findUnique({ where: { business_id: businessId } });
+  }
+
+  async updateLoyaltyProgram(businessId: string, actor: AuditActor, dto: UpdateLoyaltyProgramDto) {
+    return this.prisma.$transaction(async (tx) => {
+      const previous = await tx.loyaltyProgram.findUnique({ where: { business_id: businessId } });
+      const program = await tx.loyaltyProgram.upsert({
+        where: { business_id: businessId },
+        create: { business_id: businessId, ...dto, is_active: true },
+        update: dto,
+      });
+      await writeAuditLog(tx, {
+        businessId,
+        userId: actor.userId,
+        action: AUDIT_ACTIONS.UPDATE_LOYALTY_PROGRAM,
+        entityType: "loyalty_program",
+        entityId: businessId,
+        oldValue: previous ? { points_per_amount: previous.points_per_amount.toString(), point_value: previous.point_value.toString(), min_redeem_points: previous.min_redeem_points, is_active: previous.is_active } : undefined,
+        newValue: { points_per_amount: program.points_per_amount.toString(), point_value: program.point_value.toString(), min_redeem_points: program.min_redeem_points, is_active: program.is_active },
+        ip: actor.ip,
+      });
+      return program;
+    });
+  }
+
+  async loyaltyHistory(businessId: string, customerId: string) {
+    await this.getOne(businessId, customerId);
+    return this.prisma.loyaltyPointEntry.findMany({
+      where: { customer_id: customerId, customer: { business_id: businessId } },
+      include: { transaction: { select: { id: true, transaction_number: true, status: true } } },
+      orderBy: { created_at: "desc" },
+      take: 200,
+    });
   }
 
   async getReceivables(business_id: string, customerId: string) {

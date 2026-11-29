@@ -47,6 +47,7 @@ export default function TransactionsPage() {
   const table = useCartStore((s) => s.table);
   const orderNotes = useCartStore((s) => s.orderNotes);
   const voucherCode = useCartStore((s) => s.voucherCode);
+  const loyaltyPointsToRedeem = useCartStore((s) => s.loyaltyPointsToRedeem);
   const payments = useCartStore((s) => s.payments);
   const clearAll = useCartStore((s) => s.clearAll);
   const ensureClientRef = useCartStore((s) => s.ensureClientRef);
@@ -123,10 +124,11 @@ export default function TransactionsPage() {
             outlet_id: activeOutletId,
             customer_id: customer?.id,
             voucher_code: voucherCode ?? undefined,
+            loyalty_points_to_redeem: loyaltyPointsToRedeem || undefined,
             items: items.map(toTransactionLine),
           }
         : null,
-    [activeOutletId, items, customer, voucherCode],
+    [activeOutletId, items, customer, voucherCode, loyaltyPointsToRedeem],
   );
   const {
     quote,
@@ -226,6 +228,7 @@ export default function TransactionsPage() {
           dining_table_id: table?.id,
           notes: orderNotes.trim() || undefined,
           voucher_code: voucherCode ?? undefined,
+          loyalty_points_to_redeem: loyaltyPointsToRedeem || undefined,
           items: items.map(toTransactionLine),
           payments: filledPayments.map((p) => ({
             payment_channel_id: p.payment_channel_id,
@@ -251,6 +254,7 @@ export default function TransactionsPage() {
       table,
       orderNotes,
       voucherCode,
+      loyaltyPointsToRedeem,
       clearAll,
       ensureClientRef,
       refreshOpenOrders,

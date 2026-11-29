@@ -24,6 +24,7 @@ function buildMockTx(overrides: Record<string, unknown> = {}) {
         rounding: "none",
         enable_kasbon: false,
         enable_loyalty: false,
+        enable_commission: false,
       }),
     },
     item: {
@@ -85,8 +86,11 @@ function buildMockTx(overrides: Record<string, unknown> = {}) {
     inventory: { update: jest.fn().mockResolvedValue({}) },
     stockMovement: { create: jest.fn().mockResolvedValue({}) },
     payment: { create: jest.fn().mockResolvedValue({}) },
+    auditLog: { create: jest.fn().mockResolvedValue({}) },
     loyaltyProgram: { findFirst: jest.fn().mockResolvedValue(null) },
     loyaltyPointEntry: { create: jest.fn().mockResolvedValue({}) },
+    commissionEntry: { count: jest.fn().mockResolvedValue(0), create: jest.fn().mockResolvedValue({}), findMany: jest.fn().mockResolvedValue([]), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+    user: { findFirst: jest.fn().mockResolvedValue({ id: "staff-1" }) },
     // Kunci baris inventory → stok 50; kunci lain (sesi laci, voucher, pelanggan) → tidak ada baris.
     $queryRaw: jest
       .fn()
@@ -111,7 +115,7 @@ function rawCallsMatching(queryRaw: jest.Mock, fragment: string): unknown[][] {
 
 describe("SalesService", () => {
   let service: SalesService;
-  let prisma: { $transaction: jest.Mock };
+  let prisma: any;
 
   const baseDto: CreateTransactionDto = {
     outlet_id: "outlet-1",
@@ -971,6 +975,142 @@ describe("SalesService", () => {
       await run(dto, mockTx); // 12.500 x 0,333 = 4.162,5 → 4.163
       expect(mockTx.transaction.create.mock.calls[0][0].data.subtotal.toNumber()).toBe(4163);
       expect(mockTx.transactionItem.create.mock.calls[0][0].data.subtotal.toNumber()).toBe(4163);
+    });
+  });
+
+  describe("penukaran poin loyalti", () => {
+    const customer = { id: "customer-1", credit_limit: new Prisma.Decimal(0) };
+    const loyaltySettings = { business_id: "biz-1", rounding: "none", enable_kasbon: false, enable_loyalty: true, enable_commission: false };
+    const program = { business_id: "biz-1", is_active: true, points_per_amount: new Prisma.Decimal(10000), point_value: new Prisma.Decimal(100), min_redeem_points: 10 };
+
+    it("quote mengurangi total dengan nilai poin dan mengembalikan ringkasan redemption", async () => {
+      const mockTx = buildMockTx({
+        item: { findFirst: jest.fn().mockResolvedValue({ id: "item-1", business_id: "biz-1", name: "Nasi Goreng", item_type: "product", track_stock: true, use_recipe: false, commission_value: new Prisma.Decimal(0), base_price: new Prisma.Decimal(20000), cost_price: new Prisma.Decimal(0) }) },
+        customer: { findFirst: jest.fn().mockResolvedValue({ id: "customer-1", loyalty_points: 50 }), update: jest.fn() },
+        businessSetting: { findFirst: jest.fn().mockResolvedValue(loyaltySettings) },
+        loyaltyProgram: { findFirst: jest.fn().mockResolvedValue(program) },
+      });
+      prisma.$transaction.mockImplementation((fn: any) => fn(mockTx));
+      Object.assign(prisma, mockTx);
+      const quote = await service.quoteTransaction("biz-1", { outlet_id: "outlet-1", customer_id: "customer-1", loyalty_points_to_redeem: 20, items: [{ item_id: "item-1", quantity: 1 }] });
+      expect(quote.loyalty_points_redeemed).toBe(20);
+      expect(quote.loyalty_discount.toNumber()).toBe(2000);
+      expect(quote.total.toNumber()).toBe(18000);
+      expect(mockTx.customer.update).not.toHaveBeenCalled();
+    });
+
+    it("checkout menyimpan redemption negatif dan mengurangi saldo dalam transaksi atomik", async () => {
+      const mockTx = buildMockTx({
+        customer: { findFirst: jest.fn().mockResolvedValue(customer), update: jest.fn().mockResolvedValue({}) },
+        businessSetting: { findFirst: jest.fn().mockResolvedValue(loyaltySettings) },
+        loyaltyProgram: { findFirst: jest.fn().mockResolvedValue(program) },
+        $queryRaw: jest.fn().mockImplementation((strings: TemplateStringsArray) => Promise.resolve(rawSql(strings).includes("FROM inventory") ? [{ id: "inv-1", quantity_on_hand: new Prisma.Decimal(50) }] : [])),
+      });
+      const result = await run({ ...baseDto, customer_id: "customer-1", loyalty_points_to_redeem: 20, payments: [{ payment_channel_id: "channel-1", amount: 18000 }] }, mockTx);
+      expect(result).toBeDefined();
+      expect(mockTx.customer.update).toHaveBeenCalledWith({ where: { id: "customer-1" }, data: { loyalty_points: { decrement: 20 } } });
+      expect(mockTx.loyaltyPointEntry.create).toHaveBeenCalledWith({ data: { customer_id: "customer-1", entry_type: "redeem", points: -20, transaction_id: "txn-1", notes: "Tukar poin senilai Rp2000" } });
+    });
+
+    it("refund mengembalikan poin yang ditukar secara proporsional dan idempoten kumulatif", async () => {
+      const mockTx = buildMockTx({
+        loyaltyPointEntry: {
+          aggregate: jest.fn()
+            .mockResolvedValueOnce({ _sum: { points: -20 } })
+            .mockResolvedValueOnce({ _sum: { points: 0 } }),
+          create: jest.fn().mockResolvedValue({}),
+        },
+        customer: { findFirst: jest.fn(), update: jest.fn().mockResolvedValue({}) },
+      });
+      await (service as any).reverseRedeemedPointsForRefund(
+        mockTx,
+        { id: "txn-1", customer_id: "customer-1", total: new Prisma.Decimal(10000) },
+        "refund-1",
+        new Prisma.Decimal(5000),
+        new Prisma.Decimal(5000),
+      );
+      expect(mockTx.customer.update).toHaveBeenCalledWith({ where: { id: "customer-1" }, data: { loyalty_points: { increment: 10 } } });
+      expect(mockTx.loyaltyPointEntry.create).toHaveBeenCalledWith({ data: { customer_id: "customer-1", entry_type: "adjustment", points: 10, transaction_id: "refund-1", notes: "Refund poin (5000)" } });
+    });
+
+    it("menolak redeem di bawah minimum program", async () => {
+      const mockTx = buildMockTx({
+        customer: { findFirst: jest.fn().mockResolvedValue({ id: "customer-1", loyalty_points: 50 }) },
+        businessSetting: { findFirst: jest.fn().mockResolvedValue(loyaltySettings) },
+        loyaltyProgram: { findFirst: jest.fn().mockResolvedValue(program) },
+      });
+      Object.assign(prisma, mockTx);
+      await expect(service.quoteTransaction("biz-1", { outlet_id: "outlet-1", customer_id: "customer-1", loyalty_points_to_redeem: 9, items: [{ item_id: "item-1", quantity: 1 }] })).rejects.toThrow(/Minimal tukar 10 poin/);
+    });
+
+    it("menolak redeem di atas saldo atau di atas nilai sisa belanja", async () => {
+      const insufficient = buildMockTx({
+        customer: { findFirst: jest.fn().mockResolvedValue({ id: "customer-1", loyalty_points: 10 }) },
+        businessSetting: { findFirst: jest.fn().mockResolvedValue(loyaltySettings) },
+        loyaltyProgram: { findFirst: jest.fn().mockResolvedValue(program) },
+      });
+      prisma.$transaction.mockImplementation((fn: any) => fn(insufficient));
+      Object.assign(prisma, insufficient);
+      await expect(service.quoteTransaction("biz-1", { outlet_id: "outlet-1", customer_id: "customer-1", loyalty_points_to_redeem: 20, items: [{ item_id: "item-1", quantity: 1 }] })).rejects.toThrow(/Saldo poin/);
+
+      const exceeds = buildMockTx({
+        item: { findFirst: jest.fn().mockResolvedValue({ id: "item-1", business_id: "biz-1", name: "Item", item_type: "product", track_stock: true, use_recipe: false, commission_value: 0, base_price: new Prisma.Decimal(1000), cost_price: new Prisma.Decimal(0) }) },
+        customer: { findFirst: jest.fn().mockResolvedValue({ id: "customer-1", loyalty_points: 100 }) },
+        businessSetting: { findFirst: jest.fn().mockResolvedValue(loyaltySettings) },
+        loyaltyProgram: { findFirst: jest.fn().mockResolvedValue(program) },
+      });
+      prisma.$transaction.mockImplementation((fn: any) => fn(exceeds));
+      Object.assign(prisma, exceeds);
+      await expect(service.quoteTransaction("biz-1", { outlet_id: "outlet-1", customer_id: "customer-1", loyalty_points_to_redeem: 20, items: [{ item_id: "item-1", quantity: 1 }] })).rejects.toThrow(/melebihi sisa belanja/);
+    });
+  });
+
+  describe("komisi karyawan", () => {
+    const commissionServiceItem = {
+      id: "service-1", business_id: "biz-1", name: "Potong Rambut", item_type: "service", track_stock: false, use_recipe: false,
+      commission_type: "percentage", commission_value: new Prisma.Decimal(20),
+      base_price: new Prisma.Decimal(100000), cost_price: new Prisma.Decimal(0),
+    };
+
+    it("checkout berbayar membuat entri komisi dari basis item", async () => {
+      const mockTx = buildMockTx({
+        item: { findFirst: jest.fn().mockResolvedValue(commissionServiceItem), findUniqueOrThrow: jest.fn() },
+        businessSetting: { findFirst: jest.fn().mockResolvedValue({ business_id: "biz-1", rounding: "none", enable_kasbon: false, enable_loyalty: false, enable_commission: true }) },
+        transactionItem: { create: jest.fn().mockImplementation(({ data }) => Promise.resolve({ id: "txn-item-service", ...data })), findMany: jest.fn().mockResolvedValue([{ id: "txn-item-service", served_by: "staff-1", subtotal: new Prisma.Decimal(100000), quantity: new Prisma.Decimal(1), item: { commission_type: "percentage", commission_value: new Prisma.Decimal(20) } }]) },
+      });
+      await run({ ...baseDto, items: [{ item_id: "service-1", quantity: 1, served_by: "staff-1" }], payments: [{ payment_channel_id: "channel-1", amount: 100000 }] }, mockTx);
+      expect(mockTx.commissionEntry.create).toHaveBeenCalledWith({ data: { business_id: "biz-1", user_id: "staff-1", transaction_item_id: "txn-item-service", amount: new Prisma.Decimal(20000) } });
+    });
+
+    it("void membalik saldo komisi dengan entri negatif", async () => {
+      const mockTx = buildMockTx({
+        transactionItem: { findMany: jest.fn().mockResolvedValue([{ id: "line-1" }]) },
+        commissionEntry: { count: jest.fn(), create: jest.fn().mockResolvedValue({}), findMany: jest.fn().mockResolvedValue([{ user_id: "staff-1", amount: new Prisma.Decimal(20000), is_paid: false }]) },
+      });
+      await (service as any).reverseCommissionsForVoid(mockTx, "biz-1", "txn-1", { userId: "manager-1", ip: "127.0.0.1" });
+      expect(mockTx.commissionEntry.create).toHaveBeenCalledWith({ data: { business_id: "biz-1", user_id: "staff-1", transaction_item_id: "line-1", amount: new Prisma.Decimal(-20000) } });
+    });
+
+    it("refund parsial membalik komisi secara proporsional dari ledger awal", async () => {
+      const mockTx = buildMockTx({
+        commissionEntry: { count: jest.fn(), create: jest.fn().mockResolvedValue({}), findMany: jest.fn().mockResolvedValue([{ user_id: "staff-1", amount: new Prisma.Decimal(20000), is_paid: false }]) },
+      });
+      await (service as any).reverseCommissionsForRefund(
+        mockTx, "biz-1", "txn-1", "refund-1",
+        [{ lineId: "line-1", quantity: new Prisma.Decimal(1), value: new Prisma.Decimal(50000) }],
+        [{ id: "line-1", quantity: new Prisma.Decimal(2) }],
+        { userId: "manager-1", ip: "127.0.0.1" },
+      );
+      expect(mockTx.commissionEntry.create).toHaveBeenCalledWith({ data: { business_id: "biz-1", user_id: "staff-1", transaction_item_id: "line-1", amount: new Prisma.Decimal(-10000) } });
+    });
+
+    it("menolak reversal bila komisi asal sudah dibayar", async () => {
+      const mockTx = buildMockTx({
+        transactionItem: { findMany: jest.fn().mockResolvedValue([{ id: "line-1" }]) },
+        commissionEntry: { count: jest.fn(), create: jest.fn().mockResolvedValue({}), findMany: jest.fn().mockResolvedValue([{ user_id: "staff-1", amount: new Prisma.Decimal(20000), is_paid: true }]) },
+      });
+      await expect((service as any).reverseCommissionsForVoid(mockTx, "biz-1", "txn-1", { userId: "manager-1" })).rejects.toThrow(ConflictException);
+      expect(mockTx.commissionEntry.create).not.toHaveBeenCalled();
     });
   });
 

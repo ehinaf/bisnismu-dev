@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Ip, Param, Patch, Post, UseGuards } from "@nestjs/common";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { RolesGuard } from "../../common/guards/roles.guard";
 import { Roles } from "../../common/decorators/roles.decorator";
@@ -8,11 +8,24 @@ import { CustomerService } from "./customer.service";
 import { CreateCustomerDto } from "./dto/create-customer.dto";
 import { UpdateCustomerDto } from "./dto/update-customer.dto";
 import { CreateReceivablePaymentDto } from "./dto/create-receivable-payment.dto";
+import { UpdateLoyaltyProgramDto } from "./dto/update-loyalty-program.dto";
 
 @UseGuards(JwtAuthGuard)
 @Controller("customers")
 export class CustomerController {
   constructor(private readonly customerService: CustomerService) {}
+
+  @Get("loyalty-program")
+  getLoyaltyProgram(@CurrentUser() user: JwtPayload) {
+    return this.customerService.getLoyaltyProgram(user.business_id);
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles("owner", "admin", "manager")
+  @Patch("loyalty-program")
+  updateLoyaltyProgram(@CurrentUser() user: JwtPayload, @Body() dto: UpdateLoyaltyProgramDto, @Ip() ip: string) {
+    return this.customerService.updateLoyaltyProgram(user.business_id, { userId: user.sub, ip }, dto);
+  }
 
   @Get()
   list(@CurrentUser() user: JwtPayload) {
@@ -43,6 +56,11 @@ export class CustomerController {
   @Delete(":id")
   remove(@CurrentUser() user: JwtPayload, @Param("id") id: string) {
     return this.customerService.softDelete(user.business_id, id);
+  }
+
+  @Get(":id/loyalty")
+  loyaltyHistory(@CurrentUser() user: JwtPayload, @Param("id") id: string) {
+    return this.customerService.loyaltyHistory(user.business_id, id);
   }
 
   @Get(":id/receivables")

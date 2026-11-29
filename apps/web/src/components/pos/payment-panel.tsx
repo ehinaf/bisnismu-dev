@@ -48,6 +48,8 @@ export function PaymentPanel({
 }) {
   const customer = useCartStore((s) => s.customer);
   const voucherCode = useCartStore((s) => s.voucherCode);
+  const loyaltyPointsToRedeem = useCartStore((s) => s.loyaltyPointsToRedeem);
+  const setLoyaltyPointsToRedeem = useCartStore((s) => s.setLoyaltyPointsToRedeem);
   const payments = useCartStore((s) => s.payments);
   const addPayment = useCartStore((s) => s.addPayment);
   const addKasbon = useCartStore((s) => s.addKasbon);
@@ -160,6 +162,31 @@ export function PaymentPanel({
             <span className="text-xs text-muted-foreground">{quoteLoading ? "Menghitung…" : "Dihitung saat simpan"}</span>
           )}
         </div>
+        {customer && customer.loyalty_points > 0 && (
+          <div className="flex flex-col gap-1.5 rounded-lg border border-border p-3">
+            <div className="flex items-center justify-between gap-2">
+              <label htmlFor="loyalty-points-redeem" className="text-xs font-medium text-muted-foreground">
+                Poin loyalti · saldo {customer.loyalty_points.toLocaleString("id-ID")}
+              </label>
+              <input
+                id="loyalty-points-redeem"
+                type="number"
+                min={0}
+                max={customer.loyalty_points}
+                step={1}
+                inputMode="numeric"
+                value={loyaltyPointsToRedeem || ""}
+                onChange={(event) => setLoyaltyPointsToRedeem(Number(event.target.value) || 0)}
+                className="h-9 w-28 rounded-md border border-input bg-background px-2 text-right text-sm tabular-nums"
+              />
+            </div>
+            {quote && quote.loyalty_points_redeemed > 0 && (
+              <p className="text-right text-xs text-success">
+                {quote.loyalty_points_redeemed.toLocaleString("id-ID")} poin = − {formatCurrency(quote.loyalty_discount)}
+              </p>
+            )}
+          </div>
+        )}
         <div className="flex justify-between">
           <span className="text-muted-foreground">Pajak</span>
           <span className="tabular-nums">{formatCurrency(taxDisplay)}</span>

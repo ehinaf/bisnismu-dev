@@ -13,7 +13,7 @@ import { StatCard } from "@/components/ui/stat-card";
 import { apiClient, ApiError } from "@/lib/api-client";
 import { getUser } from "@/lib/auth";
 import { formatCurrency } from "@/lib/format";
-import type { Customer, CustomerReceivable, ReceivableStatus } from "@/lib/types";
+import type { Customer, CustomerReceivable, LoyaltyPointEntry, ReceivableStatus } from "@/lib/types";
 
 const MANAGEMENT_ROLES = ["owner", "admin", "manager"];
 
@@ -42,6 +42,7 @@ export default function CustomerDetailPage({ params }: { params: Promise<{ id: s
 
   const [customer, setCustomer] = useState<Customer | null>(null);
   const [receivables, setReceivables] = useState<CustomerReceivable[]>([]);
+  const [loyaltyEntries, setLoyaltyEntries] = useState<LoyaltyPointEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -63,12 +64,14 @@ export default function CustomerDetailPage({ params }: { params: Promise<{ id: s
     setLoading(true);
     setError(null);
     try {
-      const [cust, recv] = await Promise.all([
+      const [cust, recv, loyalty] = await Promise.all([
         apiClient.get<Customer>(`/customers/${id}`),
         apiClient.get<CustomerReceivable[]>(`/customers/${id}/receivables`),
+        apiClient.get<LoyaltyPointEntry[]>(`/customers/${id}/loyalty`),
       ]);
       setCustomer(cust);
       setReceivables(recv);
+      setLoyaltyEntries(loyalty);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal memuat data pelanggan.");
     } finally {
@@ -137,6 +140,27 @@ export default function CustomerDetailPage({ params }: { params: Promise<{ id: s
           accent={totalOutstanding > 0 ? "negative" : undefined}
         />
       </div>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Riwayat Poin Loyalti</CardTitle>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-2">
+          {loyaltyEntries.length === 0 ? (
+            <p className="text-sm text-muted-foreground">Belum ada perolehan atau penukaran poin.</p>
+          ) : (
+            loyaltyEntries.map((entry) => (
+              <div key={entry.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-border py-2 last:border-0">
+                <div>
+                  <p className="text-sm font-medium">{entry.entry_type === "earn" ? "Poin diperoleh" : entry.entry_type === "redeem" ? "Poin ditukar" : entry.entry_type === "expired" ? "Poin kedaluwarsa" : "Penyesuaian poin"}</p>
+                  <p className="text-xs text-muted-foreground">{new Date(entry.created_at).toLocaleString("id-ID")}{entry.transaction ? ` · ${entry.transaction.transaction_number}` : ""}{entry.notes ? ` · ${entry.notes}` : ""}</p>
+                </div>
+                <span className={`text-sm font-semibold tabular-nums ${entry.points < 0 ? "text-destructive" : "text-success"}`}>{entry.points > 0 ? "+" : ""}{entry.points.toLocaleString("id-ID")}</span>
+              </div>
+            ))
+          )}
+        </CardContent>
+      </Card>
 
       <Card>
         <CardHeader>

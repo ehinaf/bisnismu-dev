@@ -11,6 +11,7 @@ import { zonedParts } from "../../common/utils/business-time";
 import { CashdrawerService } from "../cashdrawer/cashdrawer.service";
 import { CustomerService } from "../customer/customer.service";
 import { ReportService } from "../report/report.service";
+import { CommissionService } from "../commission/commission.service";
 import { OutletService } from "../tenant/outlet.service";
 import { PublicReceiptService } from "../public/public-receipt.service";
 import { SalesService } from "./sales.service";
@@ -73,6 +74,9 @@ describe("SalesService (integration)", () => {
     // Sesi laci dihapus dulu: FK opened_by → users (RESTRICT) bisa mendahului
     // cascade outlet → cash_drawer_sessions.
     await prisma.cashDrawerSession.deleteMany({ where: { outlet: { business_id: businessId } } });
+    // Sama untuk booking_items → items dan commission_entries → users.
+    await prisma.booking.deleteMany({ where: { business_id: businessId } });
+    await prisma.commissionEntry.deleteMany({ where: { business_id: businessId } });
     await prisma.business.delete({ where: { id: businessId } });
     await prisma.$disconnect();
   });
@@ -1119,5 +1123,223 @@ describe("SalesService (integration)", () => {
     } finally {
       await prisma.tax.update({ where: { id: tax.id }, data: { is_active: false } });
     }
+  });
+
+  // ── Loyalti, booking, dan komisi ────────────────────────────────────
+
+  async function withFeatures(flags: { enable_loyalty?: boolean; enable_commission?: boolean }, run: () => Promise<void>) {
+    await prisma.businessSetting.upsert({
+      where: { business_id: businessId },
+      create: { business_id: businessId, ...flags },
+      update: flags,
+    });
+    const program = { points_per_amount: 10000, point_value: 100, is_active: true };
+    await prisma.loyaltyProgram.upsert({
+      where: { business_id: businessId },
+      create: { business_id: businessId, ...program },
+      update: program,
+    });
+    try {
+      await run();
+    } finally {
+      await prisma.businessSetting.update({
+        where: { business_id: businessId },
+        data: { enable_loyalty: false, enable_commission: false },
+      });
+    }
+  }
+
+  const customerOf = (id: string) => prisma.customer.findUniqueOrThrow({ where: { id } });
+
+  it("void transaksi yang menukar & mendapat poin: saldo kembali seperti semula", async () => {
+    await withFeatures({ enable_loyalty: true }, async () => {
+      const customer = await prisma.customer.create({
+        data: { business_id: businessId, name: "Pelanggan Void Tukar", loyalty_points: 100 },
+      });
+      const item = await createItemWithStock("Item Void Tukar", 10, 50000);
+      const sale = await service.createTransaction(businessId, cashierId, {
+        outlet_id: outletId,
+        customer_id: customer.id,
+        loyalty_points_to_redeem: 100,
+        items: [{ item_id: item.id, quantity: 1 }],
+        payments: [{ payment_channel_id: qrisChannelId, amount: 40000 }],
+      });
+      expect((await customerOf(customer.id)).loyalty_points).toBe(4);
+
+      await service.voidTransaction(businessId, sale.id, "Salah input", actor());
+
+      expect((await customerOf(customer.id)).loyalty_points).toBe(100);
+    });
+  });
+
+  it("refund bertahap: riwayat poin tukar & poin dapat dicatat terpisah dan proporsional", async () => {
+    await withFeatures({ enable_loyalty: true }, async () => {
+      const customer = await prisma.customer.create({
+        data: { business_id: businessId, name: "Pelanggan Refund Tukar", loyalty_points: 100 },
+      });
+      const item = await createItemWithStock("Item Refund Tukar", 10, 55000);
+      const sale = await service.createTransaction(businessId, cashierId, {
+        outlet_id: outletId,
+        customer_id: customer.id,
+        loyalty_points_to_redeem: 100,
+        items: [{ item_id: item.id, quantity: 2 }],
+        payments: [{ payment_channel_id: qrisChannelId, amount: 100000 }],
+      });
+      const line = lineOf(sale, item.id);
+      const history: number[][] = [];
+      for (const reason of ["Retur 1", "Retur 2"]) {
+        const refund = await service.refundTransaction(
+          businessId,
+          sale.id,
+          { lines: refundLines([[line, 1]]), payment_channel_id: qrisChannelId, reason },
+          refundActor(),
+        );
+        const entries = await prisma.loyaltyPointEntry.findMany({ where: { transaction_id: refund.id } });
+        history.push(entries.map((e) => e.points).sort((a, b) => a - b));
+      }
+
+      expect(history).toEqual([[-5, 50], [-5, 50]]);
+      expect((await customerOf(customer.id)).loyalty_points).toBe(100);
+    });
+  });
+
+  it("checkout booking tanpa pilih pelanggan: statistik & poin pelanggan booking bertambah, void membaliknya", async () => {
+    await withFeatures({ enable_loyalty: true }, async () => {
+      const customer = await prisma.customer.create({ data: { business_id: businessId, name: "Pelanggan Booking" } });
+      const item = await createItemWithStock("Item Booking", 10, 50000);
+      const booking = await prisma.booking.create({
+        data: {
+          business_id: businessId,
+          outlet_id: outletId,
+          customer_id: customer.id,
+          booking_number: `BKG-${randomUUID().slice(0, 8)}`,
+          scheduled_at: new Date(),
+          status: "confirmed",
+          items: { create: [{ item_id: item.id, quantity: 1 }] },
+        },
+      });
+      const sale = await service.createTransaction(businessId, cashierId, {
+        ...buildDto(item.id, 1, 50000),
+        booking_id: booking.id,
+      });
+      expect(sale.customer_id).toBe(customer.id);
+      const paid = await customerOf(customer.id);
+      expect([paid.total_spent.toNumber(), paid.visit_count, paid.loyalty_points]).toEqual([50000, 1, 5]);
+
+      await service.voidTransaction(businessId, sale.id, "Batal", actor());
+
+      const voided = await customerOf(customer.id);
+      expect([voided.total_spent.toNumber(), voided.visit_count, voided.loyalty_points]).toEqual([0, 0, 0]);
+    });
+  });
+
+  async function sellWithCommission(name: string) {
+    const item = await createItemWithStock(name, 10, 100000);
+    await prisma.item.update({ where: { id: item.id }, data: { commission_type: "percentage", commission_value: 20 } });
+    const sale = await service.createTransaction(businessId, cashierId, {
+      outlet_id: outletId,
+      items: [{ item_id: item.id, quantity: 1, served_by: cashierId }],
+      payments: [{ payment_channel_id: paymentChannelId, amount: 100000 }],
+    });
+    const entries = () =>
+      prisma.commissionEntry.findMany({ where: { transaction_item_id: lineOf(sale, item.id) } });
+    return { item, sale, entries };
+  }
+
+  const sumAmount = (rows: Array<{ amount: Prisma.Decimal }>) => rows.reduce((sum, r) => sum + r.amount.toNumber(), 0);
+
+  it("komisi tetap dibalik saat void walau fitur komisi sudah dimatikan", async () => {
+    await withFeatures({ enable_commission: true }, async () => {
+      const { sale, entries } = await sellWithCommission("Jasa Komisi Nonaktif");
+      expect(sumAmount(await entries())).toBe(20000);
+      await prisma.businessSetting.update({ where: { business_id: businessId }, data: { enable_commission: false } });
+
+      await service.voidTransaction(businessId, sale.id, "Salah input", actor());
+
+      expect(sumAmount(await entries())).toBe(0);
+    });
+  });
+
+  it("void ditolak bila komisi sudah dibayar; stok & status tidak berubah", async () => {
+    await withFeatures({ enable_commission: true }, async () => {
+      const { item, sale, entries } = await sellWithCommission("Jasa Komisi Dibayar");
+      await prisma.commissionEntry.updateMany({
+        where: { id: { in: (await entries()).map((e) => e.id) } },
+        data: { is_paid: true, paid_at: new Date() },
+      });
+
+      await expect(service.voidTransaction(businessId, sale.id, "Terlambat", actor())).rejects.toThrow(/Komisi/);
+
+      expect(await stockOf(item.id)).toBe(9);
+      expect(await entries()).toHaveLength(1);
+      expect((await prisma.transaction.findUniqueOrThrow({ where: { id: sale.id } })).status).toBe("completed");
+    });
+  });
+
+  it("tukar poin di bawah minimum ditolak; saldo & stok tidak berubah", async () => {
+    await withFeatures({ enable_loyalty: true }, async () => {
+      const customer = await prisma.customer.create({
+        data: { business_id: businessId, name: "Pelanggan Minimum", loyalty_points: 100 },
+      });
+      const item = await createItemWithStock("Item Minimum Poin", 10, 50000);
+
+      await expect(
+        service.createTransaction(businessId, cashierId, {
+          ...buildDto(item.id, 1, 50000),
+          customer_id: customer.id,
+          loyalty_points_to_redeem: 9,
+        }),
+      ).rejects.toThrow(/Minimal tukar 10 poin/);
+
+      expect((await customerOf(customer.id)).loyalty_points).toBe(100);
+      expect(await stockOf(item.id)).toBe(10);
+    });
+  });
+
+  it("karyawan dinonaktifkan setelah bill dibuka: bill tetap bisa dibayar & komisinya tercatat; penjualan baru ditolak", async () => {
+    await withFeatures({ enable_commission: true }, async () => {
+      const staff = await prisma.user.create({
+        data: { business_id: businessId, name: "Terapis", email: `staff-${randomUUID()}@integration.test`, password_hash: "unused", role: "cashier" },
+      });
+      const item = await createItemWithStock("Jasa Terapis", 10, 100000);
+      await prisma.item.update({ where: { id: item.id }, data: { commission_type: "percentage", commission_value: 20 } });
+      const items = [{ item_id: item.id, quantity: 1, served_by: staff.id }];
+      const bill = await service.openBill(businessId, cashierId, { outlet_id: outletId, items });
+      await prisma.user.update({ where: { id: staff.id }, data: { is_active: false } });
+
+      await service.closeBill(businessId, cashierId, bill.id, { payments: [{ payment_channel_id: paymentChannelId, amount: 100000 }] });
+
+      const entries = await prisma.commissionEntry.findMany({ where: { business_id: businessId, user_id: staff.id } });
+      expect(sumAmount(entries)).toBe(20000);
+      await expect(
+        service.createTransaction(businessId, cashierId, {
+          outlet_id: outletId,
+          items,
+          payments: [{ payment_channel_id: paymentChannelId, amount: 100000 }],
+        }),
+      ).rejects.toThrow(/Karyawan/);
+    });
+  });
+
+  it("ringkasan komisi menjumlahkan seluruh ledger, bukan hanya 500 entri terbaru", async () => {
+    await withFeatures({ enable_commission: true }, async () => {
+      const staff = await prisma.user.create({
+        data: { business_id: businessId, name: "Stylist", email: `staff-${randomUUID()}@integration.test`, password_hash: "unused", role: "cashier" },
+      });
+      const { sale, item } = await sellWithCommission("Jasa Ledger Panjang");
+      await prisma.commissionEntry.createMany({
+        data: Array.from({ length: 600 }, (_, i) => ({
+          business_id: businessId,
+          user_id: staff.id,
+          transaction_item_id: lineOf(sale, item.id),
+          amount: 1000,
+          is_paid: i < 100,
+        })),
+      });
+
+      const row = (await new CommissionService(prisma).summary(businessId, staff.id))[0];
+
+      expect([row.earned, row.paid, row.balance, row.payable].map((v) => v.toNumber())).toEqual([600000, 100000, 600000, 500000]);
+    });
   });
 });

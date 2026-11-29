@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { ArrayMinSize, IsArray, IsOptional, IsString, ValidateNested } from "class-validator";
+import { ArrayMinSize, IsArray, IsNumber, IsOptional, IsPositive, IsString, ValidateNested } from "class-validator";
 import { CreateTransactionPaymentDto } from "./create-transaction-payment.dto";
 
 export class CloseBillDto {
@@ -8,6 +8,11 @@ export class CloseBillDto {
   @IsOptional()
   @IsString()
   voucher_code?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @IsPositive()
+  loyalty_points_to_redeem?: number;
 
   @IsArray()
   @ArrayMinSize(1)

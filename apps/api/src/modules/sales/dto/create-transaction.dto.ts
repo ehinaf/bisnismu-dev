@@ -35,6 +35,10 @@ export class CreateTransactionDto {
   dining_table_id?: string;
 
   @IsOptional()
+  @IsUUID()
+  booking_id?: string;
+
+  @IsOptional()
   @IsEnum(order_type)
   order_type?: order_type;
 
@@ -61,6 +65,11 @@ export class CreateTransactionDto {
   @IsOptional()
   @IsString()
   voucher_code?: string;
+
+  @IsOptional()
+  @IsNumber()
+  @IsPositive()
+  loyalty_points_to_redeem?: number;
 
   @IsArray()
   @ArrayMinSize(1)

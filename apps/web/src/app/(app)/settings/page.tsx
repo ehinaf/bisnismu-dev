@@ -9,6 +9,7 @@ import { OutletsCard } from "@/components/settings/outlets-card";
 import { PaymentChannelsCard } from "@/components/settings/payment-channels-card";
 import { TaxesCard } from "@/components/settings/taxes-card";
 import { UsersCard } from "@/components/settings/users-card";
+import { LoyaltyProgramCard } from "@/components/settings/loyalty-program-card";
 import { getUser } from "@/lib/auth";
 import type { UserRole } from "@/lib/types";
 
@@ -20,6 +21,7 @@ const SECTIONS = [
   { id: "outlet", label: "Outlet" },
   { id: "pengguna", label: "Pengguna & Izin" },
   { id: "pembayaran", label: "Metode Pembayaran" },
+  { id: "loyalti", label: "Program Loyalti" },
 ];
 
 export default function SettingsPage() {
@@ -62,6 +64,7 @@ export default function SettingsPage() {
             <OutletsCard />
             <UsersCard currentUserId={me.id} currentRole={me.role} />
             <PaymentChannelsCard />
+            <LoyaltyProgramCard />
           </div>
         </div>
       ) : null}

@@ -8,6 +8,7 @@ export type { CartItem } from "@/lib/cart-lines";
 export interface PosCustomer {
   id: string;
   name: string;
+  loyalty_points: number;
 }
 
 export interface PosTable {
@@ -30,6 +31,7 @@ interface CartState {
   table: PosTable | null;
   orderNotes: string;
   voucherCode: string | null;
+  loyaltyPointsToRedeem: number;
   payments: PosPayment[];
   // Idempotency key (client_ref) percobaan simpan saat ini, per jenis aksi.
   clientRefs: Partial<Record<ClientRefKind, string>>;
@@ -43,6 +45,7 @@ interface CartState {
   setTable: (table: PosTable | null) => void;
   setOrderNotes: (notes: string) => void;
   setVoucherCode: (code: string | null) => void;
+  setLoyaltyPointsToRedeem: (points: number) => void;
 
   addPayment: (channel: { id: string; name: string; channel_type: string }, amount?: number) => void;
   updatePaymentAmount: (key: string, amount: number) => void;
@@ -72,6 +75,7 @@ export const useCartStore = create<CartState>((set, get) => ({
   table: null,
   orderNotes: "",
   voucherCode: null,
+  loyaltyPointsToRedeem: 0,
   payments: [],
   clientRefs: {},
 
@@ -83,10 +87,12 @@ export const useCartStore = create<CartState>((set, get) => ({
 
   clear: () => set({ items: [] }),
 
-  setCustomer: (customer) => set({ customer }),
+  // Poin milik pelanggan sebelumnya tidak boleh terbawa — tanpa ini quote gagal dan kolomnya tersembunyi.
+  setCustomer: (customer) => set({ customer, loyaltyPointsToRedeem: 0 }),
   setTable: (table) => set({ table }),
   setOrderNotes: (orderNotes) => set({ orderNotes }),
   setVoucherCode: (voucherCode) => set({ voucherCode }),
+  setLoyaltyPointsToRedeem: (loyaltyPointsToRedeem) => set({ loyaltyPointsToRedeem: Math.max(0, Math.floor(loyaltyPointsToRedeem)) }),
 
   addPayment: (channel, amount = 0) =>
     set((state) => ({
@@ -141,6 +147,7 @@ export const useCartStore = create<CartState>((set, get) => ({
       table: null,
       orderNotes: "",
       voucherCode: null,
+      loyaltyPointsToRedeem: 0,
       payments: [],
       clientRefs: {},
     }),

@@ -7,9 +7,8 @@ import { useSettingsStore } from "@/lib/stores/settings-store";
 import { toast } from "@/lib/stores/toast-store";
 import type { BusinessSettings } from "@/lib/types";
 
-type FeatureKey = "enable_tables" | "enable_kasbon" | "low_stock_alert";
+type FeatureKey = "enable_tables" | "enable_kasbon" | "enable_bookings" | "enable_loyalty" | "enable_commission" | "low_stock_alert";
 
-// Hanya fitur yang sudah ada layarnya; booking/loyalty/komisi menyusul.
 const FEATURES: Array<{ key: FeatureKey; label: string; hint: string }> = [
   {
     key: "enable_tables",
@@ -20,6 +19,21 @@ const FEATURES: Array<{ key: FeatureKey; label: string; hint: string }> = [
     key: "enable_kasbon",
     label: "Kasbon pelanggan",
     hint: "Pelanggan boleh berutang sesuai batas kredit, dibayar dicicil.",
+  },
+  {
+    key: "enable_bookings",
+    label: "Booking layanan",
+    hint: "Jadwalkan layanan, pelanggan, dan staf yang menangani.",
+  },
+  {
+    key: "enable_loyalty",
+    label: "Loyalti poin",
+    hint: "Pelanggan memperoleh dan dapat menukar poin saat checkout.",
+  },
+  {
+    key: "enable_commission",
+    label: "Komisi staf",
+    hint: "Hitung komisi dari layanan dan catat pembayaran staf.",
   },
   {
     key: "low_stock_alert",

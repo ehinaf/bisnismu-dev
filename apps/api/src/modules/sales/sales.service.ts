@@ -60,6 +60,8 @@ interface ResolvedItem {
   item_type: string;
   track_stock: boolean;
   use_recipe: boolean;
+  commission_type: string | null;
+  commission_value: Prisma.Decimal;
   item_name_snapshot: string;
   variant_name_snapshot: string | null;
   quantity: Prisma.Decimal;
@@ -103,6 +105,8 @@ interface VoucherResult {
 interface CheckoutPricing {
   discountRows: DiscountRow[];
   voucher: VoucherResult | null;
+  loyaltyPointsRedeemed: number;
+  loyaltyDiscount: Prisma.Decimal;
   discountTotal: Prisma.Decimal;
   taxRows: TaxRow[];
   taxTotal: Prisma.Decimal;
@@ -117,6 +121,8 @@ export interface CheckoutQuote {
   discount_total: Prisma.Decimal;
   discounts: Array<{ name: string; amount: Prisma.Decimal }>;
   voucher: { code: string; amount: Prisma.Decimal } | null;
+  loyalty_points_redeemed: number;
+  loyalty_discount: Prisma.Decimal;
   tax_total: Prisma.Decimal;
   service_charge_total: Prisma.Decimal;
   delivery_fee: Prisma.Decimal;
@@ -159,18 +165,52 @@ export class SalesService {
           // supaya modul cashdrawer tetap independen (belum buka laci ≠ tidak bisa jual).
           const cashDrawerSessionId = await this.lockOpenDrawerSession(tx, dto.outlet_id);
 
-          const customer = dto.customer_id
+          const requestedCustomer = dto.customer_id
             ? await tx.customer.findFirst({
                 where: { id: dto.customer_id, business_id: businessId, deleted_at: null },
               })
             : null;
-          if (dto.customer_id && !customer) throw new NotFoundException("Pelanggan tidak ditemukan");
+          if (dto.customer_id && !requestedCustomer) throw new NotFoundException("Pelanggan tidak ditemukan");
 
           if (dto.dining_table_id) {
             const table = await tx.diningTable.findFirst({
               where: { id: dto.dining_table_id, outlet_id: dto.outlet_id },
             });
             if (!table) throw new NotFoundException("Meja tidak ditemukan");
+          }
+
+          const bookingRows = dto.booking_id
+            ? await tx.$queryRaw<Array<{ id: string; status: string; customer_id: string | null }>>`
+                SELECT id, status, customer_id FROM bookings
+                WHERE id = ${dto.booking_id} AND business_id = ${businessId} AND outlet_id = ${dto.outlet_id}
+                FOR UPDATE
+              `
+            : [];
+          const booking = bookingRows[0] ?? null;
+          if (dto.booking_id && !booking) throw new NotFoundException("Booking tidak ditemukan");
+          // Tanpa pilihan kasir, pelanggan booking dipakai penuh (statistik, poin, kasbon, voucher)
+          // — bukan hanya disalin ke transaksi, supaya void/refund membalik angka yang memang ditambah.
+          const customer =
+            requestedCustomer ??
+            (booking?.customer_id
+              ? await tx.customer.findFirst({
+                  where: { id: booking.customer_id, business_id: businessId, deleted_at: null },
+                })
+              : null);
+          if (dto.loyalty_points_to_redeem !== undefined && customer) {
+            await tx.$queryRaw`SELECT id FROM customers WHERE id = ${customer.id} AND business_id = ${businessId} FOR NO KEY UPDATE`;
+          }
+          if (booking && booking.status !== "confirmed" && booking.status !== "in_progress") {
+            throw new BadRequestException("Booking harus berstatus terkonfirmasi atau sedang dikerjakan sebelum dibayar");
+          }
+          if (booking) {
+            const bookingItems = await tx.bookingItem.findMany({ where: { booking_id: booking.id } });
+            for (const bookingItem of bookingItems) {
+              const checkoutLine = dto.items.find((line) => line.item_id === bookingItem.item_id && (line.variant_id ?? null) === bookingItem.variant_id);
+              if (!checkoutLine || new Prisma.Decimal(String(checkoutLine.quantity)).lessThan(bookingItem.quantity)) {
+                throw new BadRequestException("Keranjang transaksi belum mencakup seluruh item booking");
+              }
+            }
           }
 
           const settings = await tx.businessSetting.findFirst({ where: { business_id: businessId } });
@@ -191,6 +231,7 @@ export class SalesService {
             lines: resolvedItems,
             voucherCode: dto.voucher_code,
             customerId: customer?.id ?? null,
+            loyaltyPointsToRedeem: dto.loyalty_points_to_redeem,
             deliveryFee: dto.delivery_fee,
             rounding: settings?.rounding ?? "none",
             timeZone,
@@ -207,6 +248,7 @@ export class SalesService {
               outlet_id: dto.outlet_id,
               cashier_id: cashierId,
               customer_id: customer?.id,
+              booking_id: booking?.id,
               dining_table_id: dto.dining_table_id,
               cash_drawer_session_id: cashDrawerSessionId,
               transaction_number: transactionNumber,
@@ -249,6 +291,14 @@ export class SalesService {
 
           // ── 11. Pembayaran, kasbon, poin loyalty ──
           await this.finalizePayment(tx, businessId, { id: transaction.id, total: pricing.total }, dto.payments, customer, settings);
+          if (settings?.enable_commission) await this.createCommissions(tx, businessId, transaction.id);
+          if (pricing.loyaltyPointsRedeemed > 0 && customer) {
+            await tx.customer.update({ where: { id: customer.id }, data: { loyalty_points: { decrement: pricing.loyaltyPointsRedeemed } } });
+            await tx.loyaltyPointEntry.create({ data: { customer_id: customer.id, entry_type: "redeem", points: -pricing.loyaltyPointsRedeemed, transaction_id: transaction.id, notes: `Tukar poin senilai Rp${pricing.loyaltyDiscount.toFixed(0)}` } });
+          }
+          if (booking) {
+            await tx.booking.update({ where: { id: booking.id }, data: { status: "completed", transaction_id: transaction.id } });
+          }
 
           // ── 12. Kembalikan transaksi lengkap ──
           return tx.transaction.findUniqueOrThrow({
@@ -300,6 +350,7 @@ export class SalesService {
       lines: resolvedItems,
       voucherCode: dto.voucher_code,
       customerId: dto.customer_id ?? null,
+      loyaltyPointsToRedeem: dto.loyalty_points_to_redeem,
       deliveryFee: dto.delivery_fee,
       rounding: settings?.rounding ?? "none",
       timeZone,
@@ -323,6 +374,7 @@ export class SalesService {
       lines: await this.billDiscountLines(db, bill.id),
       voucherCode: dto.voucher_code,
       customerId: bill.customer_id,
+      loyaltyPointsToRedeem: dto.loyalty_points_to_redeem,
       deliveryFee: bill.delivery_fee,
       rounding: settings?.rounding ?? "none",
       timeZone,
@@ -516,6 +568,9 @@ export class SalesService {
         const customer = locked.customer_id
           ? await tx.customer.findFirst({ where: { id: locked.customer_id, business_id: businessId } })
           : null;
+        if (dto.loyalty_points_to_redeem !== undefined && locked.customer_id) {
+          await tx.$queryRaw`SELECT id FROM customers WHERE id = ${locked.customer_id} AND business_id = ${businessId} FOR NO KEY UPDATE`;
+        }
         const settings = await tx.businessSetting.findFirst({ where: { business_id: businessId } });
         const timeZone = await this.businessTimeZone(tx, businessId);
 
@@ -532,6 +587,7 @@ export class SalesService {
           lines: await this.billDiscountLines(tx, transactionId),
           voucherCode: dto.voucher_code,
           customerId: locked.customer_id,
+          loyaltyPointsToRedeem: dto.loyalty_points_to_redeem,
           deliveryFee: locked.delivery_fee,
           rounding: settings?.rounding ?? "none",
           timeZone,
@@ -567,6 +623,11 @@ export class SalesService {
           status: "completed",
           completed_at: new Date(),
         });
+        if (settings?.enable_commission) await this.createCommissions(tx, businessId, transactionId);
+        if (pricing.loyaltyPointsRedeemed > 0 && locked.customer_id) {
+          await tx.customer.update({ where: { id: locked.customer_id }, data: { loyalty_points: { decrement: pricing.loyaltyPointsRedeemed } } });
+          await tx.loyaltyPointEntry.create({ data: { customer_id: locked.customer_id, entry_type: "redeem", points: -pricing.loyaltyPointsRedeemed, transaction_id: transactionId, notes: `Tukar poin senilai Rp${pricing.loyaltyDiscount.toFixed(0)}` } });
+        }
 
         if (locked.dining_table_id) {
           await tx.diningTable.update({ where: { id: locked.dining_table_id }, data: { status: "available" } });
@@ -686,6 +747,8 @@ export class SalesService {
         }
 
         await this.restoreStockForTransaction(tx, transactionId, locked.transaction_number, actor.userId);
+        // Dibalik berdasarkan entri yang ada — fitur komisi bisa saja sudah dimatikan sejak penjualan.
+        if (!wasOpenBill) await this.reverseCommissionsForVoid(tx, businessId, transactionId, actor);
 
         // Baris redemption disimpan sebagai riwayat; resolveVoucher tidak menghitung
         // redemption milik transaksi void untuk batas per pelanggan.
@@ -703,22 +766,18 @@ export class SalesService {
             where: { id: locked.customer_id },
             data: { total_spent: { decrement: total }, visit_count: { decrement: 1 } },
           });
-          const earned = await tx.loyaltyPointEntry.aggregate({
-            where: { transaction_id: transactionId, entry_type: "earn" },
-            _sum: { points: true },
-          });
-          const points = earned._sum.points ?? 0;
-          if (points > 0) {
-            await tx.customer.update({ where: { id: locked.customer_id }, data: { loyalty_points: { decrement: points } } });
-            await tx.loyaltyPointEntry.create({
-              data: {
-                customer_id: locked.customer_id,
-                entry_type: "adjustment",
-                points: -points,
-                transaction_id: transactionId,
-                notes: `Void ${locked.transaction_number}`,
-              },
-            });
+          const entries = await tx.loyaltyPointEntry.findMany({ where: { transaction_id: transactionId }, select: { entry_type: true, points: true } });
+          const earnedPoints = entries.filter((entry) => entry.entry_type === "earn").reduce((sum, entry) => sum + entry.points, 0);
+          const redeemedPoints = entries.filter((entry) => entry.entry_type === "redeem").reduce((sum, entry) => sum + Math.abs(entry.points), 0);
+          if (earnedPoints > 0 || redeemedPoints > 0) {
+            // Satu operasi bersih: Prisma menolak increment dan decrement pada field yang sama.
+            await tx.customer.update({ where: { id: locked.customer_id }, data: { loyalty_points: { increment: redeemedPoints - earnedPoints } } });
+            if (earnedPoints > 0) {
+              await tx.loyaltyPointEntry.create({ data: { customer_id: locked.customer_id, entry_type: "adjustment", points: -earnedPoints, transaction_id: transactionId, notes: `Void earn ${locked.transaction_number}` } });
+            }
+            if (redeemedPoints > 0) {
+              await tx.loyaltyPointEntry.create({ data: { customer_id: locked.customer_id, entry_type: "adjustment", points: redeemedPoints, transaction_id: transactionId, notes: `Void redeem ${locked.transaction_number}` } });
+            }
           }
         }
 
@@ -938,6 +997,7 @@ export class SalesService {
           }
 
           await this.restockRefundLines(tx, original.outlet_id, refund.id, refundNumber, actor.userId, restockLines, original.items);
+          await this.reverseCommissionsForRefund(tx, businessId, original.id, refund.id, computation.lines, original.items, actor);
 
           if (original.customer_id) {
             await tx.customer.update({
@@ -945,6 +1005,7 @@ export class SalesService {
               data: { total_spent: { decrement: computation.amount } },
             });
             await this.reverseLoyaltyForRefund(tx, original, refund.id, refundNumber, transaction.refundedTotal.plus(computation.amount));
+            await this.reverseRedeemedPointsForRefund(tx, original, refund.id, computation.amount, transaction.refundedTotal.plus(computation.amount));
           }
 
           const fullyRefundedLineIds = lines
@@ -1038,6 +1099,32 @@ export class SalesService {
     return { original, transaction, lines };
   }
 
+  private async reverseRedeemedPointsForRefund(
+    tx: Prisma.TransactionClient,
+    original: { id: string; customer_id: string | null; total: Prisma.Decimal },
+    refundId: string,
+    refundAmount: Prisma.Decimal,
+    refundedTotalAfter: Prisma.Decimal,
+  ) {
+    if (!original.customer_id || original.total.isZero()) return;
+    const redemption = await tx.loyaltyPointEntry.aggregate({
+      where: { transaction_id: original.id, entry_type: "redeem" },
+      _sum: { points: true },
+    });
+    const redeemed = Math.abs(redemption._sum.points ?? 0);
+    if (redeemed <= 0) return;
+    const priorReturns = await tx.loyaltyPointEntry.aggregate({
+      where: { entry_type: "adjustment", points: { gt: 0 }, transaction: { reference_transaction_id: original.id } },
+      _sum: { points: true },
+    });
+    const alreadyReturned = priorReturns._sum.points ?? 0;
+    const targetReturned = Number(new Prisma.Decimal(redeemed).times(refundedTotalAfter).dividedBy(original.total).floor().toFixed(0));
+    const giveBack = Math.min(redeemed - alreadyReturned, targetReturned - alreadyReturned);
+    if (giveBack <= 0) return;
+    await tx.customer.update({ where: { id: original.customer_id }, data: { loyalty_points: { increment: giveBack } } });
+    await tx.loyaltyPointEntry.create({ data: { customer_id: original.customer_id, entry_type: "adjustment", points: giveBack, transaction_id: refundId, notes: `Refund poin (${refundAmount.toFixed(0)})` } });
+  }
+
   private async unpaidReceivable(db: Prisma.TransactionClient, transactionId: string): Promise<Prisma.Decimal> {
     const receivable = await db.customerReceivable.findFirst({
       where: { transaction_id: transactionId, status: { in: ["outstanding", "partially_paid"] } },
@@ -1117,7 +1204,8 @@ export class SalesService {
 
     const alreadyReversed = -((
       await tx.loyaltyPointEntry.aggregate({
-        where: { entry_type: "adjustment", transaction: { reference_transaction_id: original.id } },
+        // Hanya pengurangan poin earn; entri positif = pengembalian poin yang ditukar.
+        where: { entry_type: "adjustment", points: { lt: 0 }, transaction: { reference_transaction_id: original.id } },
         _sum: { points: true },
       })
     )._sum.points ?? 0);
@@ -1217,6 +1305,7 @@ export class SalesService {
       lines: DiscountEligibleLine[];
       voucherCode?: string;
       customerId: string | null;
+      loyaltyPointsToRedeem?: number;
       deliveryFee?: Prisma.Decimal | number | string | null;
       rounding: rounding_mode;
       timeZone: string;
@@ -1242,7 +1331,10 @@ export class SalesService {
           input.lockVoucher,
         )
       : null;
-    const discountTotal = autoDiscountTotal.plus(voucher?.amount ?? 0);
+    const discountBeforeLoyalty = autoDiscountTotal.plus(voucher?.amount ?? 0);
+    const afterPromotions = input.subtotal.minus(discountBeforeLoyalty);
+    const loyalty = await this.resolveLoyaltyRedemption(tx, businessId, input.customerId, input.loyaltyPointsToRedeem, afterPromotions);
+    const discountTotal = discountBeforeLoyalty.plus(loyalty.discount);
     const effectiveSubtotal = input.subtotal.minus(discountTotal);
 
     const { taxTotal, serviceChargeTotal, taxRows } = await this.computeTaxes(tx, businessId, effectiveSubtotal);
@@ -1250,7 +1342,43 @@ export class SalesService {
     const rawTotal = effectiveSubtotal.plus(taxTotal).plus(serviceChargeTotal).plus(deliveryFee);
     const { total, rounding_adjustment } = applyRounding(rawTotal, input.rounding);
 
-    return { discountRows, voucher, discountTotal, taxRows, taxTotal, serviceChargeTotal, deliveryFee, total, rounding_adjustment };
+    return {
+      discountRows,
+      voucher,
+      loyaltyPointsRedeemed: loyalty.points,
+      loyaltyDiscount: loyalty.discount,
+      discountTotal,
+      taxRows,
+      taxTotal,
+      serviceChargeTotal,
+      deliveryFee,
+      total,
+      rounding_adjustment,
+    };
+  }
+
+  private async resolveLoyaltyRedemption(
+    tx: Prisma.TransactionClient,
+    businessId: string,
+    customerId: string | null,
+    requestedPoints: number | undefined,
+    remainingSubtotal: Prisma.Decimal,
+  ): Promise<{ points: number; discount: Prisma.Decimal }> {
+    if (requestedPoints === undefined) return { points: 0, discount: new Prisma.Decimal(0) };
+    if (!Number.isInteger(requestedPoints) || requestedPoints <= 0) throw new BadRequestException("Jumlah poin harus bilangan bulat lebih dari nol");
+    if (!customerId) throw new BadRequestException("Penukaran poin memerlukan pelanggan");
+    const [customer, settings, program] = await Promise.all([
+      tx.customer.findFirst({ where: { id: customerId, business_id: businessId, deleted_at: null }, select: { loyalty_points: true } }),
+      tx.businessSetting.findFirst({ where: { business_id: businessId }, select: { enable_loyalty: true } }),
+      tx.loyaltyProgram.findFirst({ where: { business_id: businessId, is_active: true } }),
+    ]);
+    if (!customer) throw new NotFoundException("Pelanggan tidak ditemukan");
+    if (!settings?.enable_loyalty || !program) throw new BadRequestException("Program loyalti belum aktif");
+    if (requestedPoints < program.min_redeem_points) throw new BadRequestException(`Minimal tukar ${program.min_redeem_points} poin`);
+    if (requestedPoints > customer.loyalty_points) throw new BadRequestException("Saldo poin pelanggan tidak cukup");
+    const discount = roundMoney(new Prisma.Decimal(requestedPoints).times(program.point_value));
+    if (discount.greaterThan(remainingSubtotal)) throw new BadRequestException("Nilai poin melebihi sisa belanja setelah promo");
+    return { points: requestedPoints, discount };
   }
 
   private toQuote(subtotal: Prisma.Decimal, pricing: CheckoutPricing): CheckoutQuote {
@@ -1259,6 +1387,8 @@ export class SalesService {
       discount_total: pricing.discountTotal,
       discounts: pricing.discountRows.map((d) => ({ name: d.discount_name_snapshot, amount: d.amount_applied })),
       voucher: pricing.voucher ? { code: pricing.voucher.code, amount: pricing.voucher.amount } : null,
+      loyalty_points_redeemed: pricing.loyaltyPointsRedeemed,
+      loyalty_discount: pricing.loyaltyDiscount,
       tax_total: pricing.taxTotal,
       service_charge_total: pricing.serviceChargeTotal,
       delivery_fee: pricing.deliveryFee,
@@ -1304,6 +1434,14 @@ export class SalesService {
         : null;
       if (line.variant_id && !variant) {
         throw new NotFoundException(`Varian ${line.variant_id} tidak ditemukan`);
+      }
+
+      if (line.served_by) {
+        const staff = await tx.user.findFirst({
+          where: { id: line.served_by, business_id: businessId, is_active: true, deleted_at: null },
+          select: { id: true },
+        });
+        if (!staff) throw new NotFoundException("Karyawan penerima komisi tidak ditemukan");
       }
 
       const quantity = new Prisma.Decimal(line.quantity);
@@ -1377,6 +1515,8 @@ export class SalesService {
         item_type: item.item_type,
         track_stock: item.track_stock,
         use_recipe: item.use_recipe,
+        commission_type: item.commission_type,
+        commission_value: new Prisma.Decimal(item.commission_value ?? 0),
         item_name_snapshot: item.name,
         variant_name_snapshot: variant?.name ?? null,
         quantity,
@@ -1649,6 +1789,87 @@ export class SalesService {
       data: { voucher_id: voucherId, transaction_id: transactionId, customer_id: customerId, amount_applied: amount },
     });
     await tx.voucher.update({ where: { id: voucherId }, data: { usage_count: { increment: 1 } } });
+  }
+
+  private async reverseCommissionsForVoid(tx: Prisma.TransactionClient, businessId: string, transactionId: string, actor: AuditActor) {
+    const lines = await tx.transactionItem.findMany({ where: { transaction_id: transactionId }, select: { id: true } });
+    // Kunci entri komisi: pembayaran komisi paralel (markPaid, FOR UPDATE) antre atau terlihat di sini.
+    await tx.$queryRaw`
+      SELECT c.id FROM commission_entries c
+      JOIN transaction_items i ON i.id = c.transaction_item_id
+      WHERE i.transaction_id = ${transactionId} AND c.business_id = ${businessId}
+      ORDER BY c.user_id, c.id FOR UPDATE OF c
+    `;
+    let reversed = 0;
+    for (const line of lines) {
+      const entries = await tx.commissionEntry.findMany({ where: { transaction_item_id: line.id }, orderBy: { created_at: "asc" } });
+      const balance = entries.reduce((sum, entry) => sum.plus(entry.amount), new Prisma.Decimal(0));
+      if (balance.lessThanOrEqualTo(0)) continue;
+      if (entries.some((entry) => entry.is_paid && entry.amount.greaterThan(0))) {
+        throw new ConflictException("Komisi transaksi ini sudah dibayar — tidak bisa dibatalkan, gunakan refund");
+      }
+      const original = entries.find((entry) => entry.amount.greaterThan(0));
+      if (!original) continue;
+      await tx.commissionEntry.create({ data: { business_id: businessId, user_id: original.user_id, transaction_item_id: line.id, amount: balance.negated() } });
+      reversed += 1;
+    }
+    if (reversed === 0) return;
+    await writeAuditLog(tx, { businessId, userId: actor.userId, action: AUDIT_ACTIONS.ADJUST_COMMISSION, entityType: "transaction", entityId: transactionId, newValue: { reason: "void", status: "reversed" }, ip: actor.ip });
+  }
+
+  private async reverseCommissionsForRefund(
+    tx: Prisma.TransactionClient,
+    businessId: string,
+    originalTransactionId: string,
+    refundId: string,
+    refundLines: RefundComputation["lines"],
+    originalItems: Array<{ id: string; quantity: Prisma.Decimal }>,
+    actor: AuditActor,
+  ) {
+    let reversed = 0;
+    for (const refunded of refundLines) {
+      const originalItem = originalItems.find((item) => item.id === refunded.lineId);
+      if (!originalItem) continue;
+      const entries = await tx.commissionEntry.findMany({ where: { transaction_item_id: originalItem.id }, orderBy: { created_at: "asc" } });
+      if (entries.length === 0) continue;
+      const original = entries.find((entry) => entry.amount.greaterThan(0));
+      if (!original || originalItem.quantity.isZero()) continue;
+      const priorReversal = entries.filter((entry) => entry.amount.isNegative()).reduce((sum, entry) => sum.plus(entry.amount.negated()), new Prisma.Decimal(0));
+      const reversedNow = Prisma.Decimal.min(
+        new Prisma.Decimal(original.amount).times(refunded.quantity).dividedBy(originalItem.quantity).minus(priorReversal),
+        new Prisma.Decimal(original.amount).minus(priorReversal),
+      );
+      const rounded = roundMoney(Prisma.Decimal.max(reversedNow, 0));
+      if (rounded.isZero()) continue;
+      await tx.commissionEntry.create({ data: { business_id: businessId, user_id: original.user_id, transaction_item_id: originalItem.id, amount: rounded.negated() } });
+      reversed += 1;
+    }
+    if (reversed === 0) return;
+    await writeAuditLog(tx, { businessId, userId: actor.userId, action: AUDIT_ACTIONS.ADJUST_COMMISSION, entityType: "transaction", entityId: originalTransactionId, newValue: { reason: "refund", refund_id: refundId, lines: refundLines.map((line) => ({ transaction_item_id: line.lineId, quantity: line.quantity.toString() })) }, ip: actor.ip });
+  }
+
+  private async createCommissions(tx: Prisma.TransactionClient, businessId: string, transactionId: string) {
+    const items = await tx.transactionItem.findMany({
+      where: { transaction_id: transactionId, served_by: { not: null } },
+      include: { item: { select: { commission_type: true, commission_value: true } } },
+    });
+    for (const line of items) {
+      const staffId = line.served_by;
+      const item = line.item;
+      if (!staffId || !item || !item.commission_type || !item.commission_value.greaterThan(0)) continue;
+      const existing = await tx.commissionEntry.count({ where: { transaction_item_id: line.id, is_paid: false } });
+      if (existing > 0) continue;
+      // Status aktif sudah diperiksa saat item dimasukkan. Karyawan yang dinonaktifkan sesudahnya
+      // tetap berhak atas pekerjaannya dan tidak boleh memblokir pembayaran.
+      const staff = await tx.user.findFirst({ where: { id: staffId, business_id: businessId }, select: { id: true } });
+      if (!staff) continue;
+      const amount = item.commission_type === "percentage"
+        ? roundMoney(new Prisma.Decimal(line.subtotal).times(item.commission_value).dividedBy(100))
+        : roundMoney(new Prisma.Decimal(line.quantity).times(item.commission_value));
+      if (amount.greaterThan(0)) {
+        await tx.commissionEntry.create({ data: { business_id: businessId, user_id: staff.id, transaction_item_id: line.id, amount } });
+      }
+    }
   }
 
   private async insertTransactionItems(tx: Prisma.TransactionClient, transactionId: string, items: ResolvedItem[]) {
