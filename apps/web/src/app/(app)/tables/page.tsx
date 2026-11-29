@@ -10,23 +10,19 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Page } from "@/components/ui/page";
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
-import { ChevronRight, LayoutGrid, Plus, ReceiptText, Users } from "lucide-react";
+import { ChevronRight, Clock, LayoutGrid, Plus, ReceiptText } from "lucide-react";
 import { apiClient, ApiError } from "@/lib/api-client";
 import { getUser } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { formatCurrency } from "@/lib/format";
+import { elapsedLabel } from "@/lib/elapsed";
+import { formatQuantity } from "@/lib/stock";
+import { addMoney } from "@/lib/money";
 import { useActiveOutlet, useOutletStore } from "@/lib/stores/outlet-store";
 import { useBusinessSettings } from "@/lib/stores/settings-store";
 import type { DiningTable, OpenBillTransaction } from "@/lib/types";
 
 const MANAGEMENT_ROLES = ["owner", "admin", "manager"];
-
-const STATUS_ACCENT: Record<string, string> = {
-  available: "before:bg-success",
-  occupied: "before:bg-warning",
-  reserved: "before:bg-info",
-  inactive: "before:bg-muted-foreground/40",
-};
 
 const STATUS_VARIANT: Record<string, BadgeProps["variant"]> = {
   available: "success",
@@ -91,6 +87,15 @@ export default function TablesPage() {
   }, [outlet?.id, outletsLoaded]);
 
   const walkInBills = openBills.filter((b) => !b.dining_table_id);
+
+  // Jam dinding untuk "sudah berapa lama" — diperbarui tiap menit tanpa memuat ulang data.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const itemCount = (bill: OpenBillTransaction) => formatQuantity(addMoney(...bill.items.map((i) => i.quantity)));
 
   function billForTable(tableId: string) {
     return openBills.find((b) => b.dining_table_id === tableId);
@@ -201,12 +206,18 @@ export default function TablesPage() {
                         className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/40"
                       >
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium">{bill.transaction_number}</p>
+                          <p className="flex items-center gap-2 text-sm font-medium">
+                            <span className="truncate">{bill.transaction_number}</span>
+                            <span className="inline-flex shrink-0 items-center gap-1 text-xs font-normal text-muted-foreground">
+                              <Clock aria-hidden className="h-3 w-3" />
+                              {elapsedLabel(bill.created_at, now)}
+                            </span>
+                          </p>
                           <p className="truncate text-xs text-muted-foreground">
-                            {bill.items.map((i) => `${i.item_name_snapshot} x${i.quantity}`).join(", ")}
+                            {bill.items.map((i) => `${i.item_name_snapshot} ×${formatQuantity(i.quantity)}`).join(", ")}
                           </p>
                         </div>
-                        <span className="text-sm font-bold tabular-nums text-primary">{formatCurrency(bill.total)}</span>
+                        <span className="text-sm font-semibold tabular-nums">{formatCurrency(bill.total)}</span>
                         <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
                       </button>
                     ))}
@@ -231,10 +242,11 @@ export default function TablesPage() {
                 }
               />
             ) : (
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+              <div className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-3">
                 {tables.map((table) => {
                   const bill = billForTable(table.id);
                   const disabled = table.status === "inactive";
+                  const details = [table.area, table.capacity ? `${table.capacity} kursi` : null].filter(Boolean).join(" · ");
                   return (
                     <button
                       key={table.id}
@@ -242,30 +254,41 @@ export default function TablesPage() {
                       disabled={disabled}
                       onClick={() => !disabled && router.push(`/tables/${table.id}`)}
                       className={cn(
-                        "group relative flex flex-col gap-2 overflow-hidden rounded-lg border border-border bg-card p-4 text-left transition-colors",
-                        "before:absolute before:inset-y-0 before:left-0 before:w-1",
-                        STATUS_ACCENT[table.status] ?? "before:bg-border",
+                        "flex min-h-[8.5rem] touch-manipulation flex-col rounded-lg border bg-card text-left transition-colors duration-150",
+                        bill ? "border-warning/50" : "border-border",
                         disabled
-                          ? "cursor-not-allowed opacity-60"
-                          : "hover:border-primary/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-muted",
+                          ? "cursor-not-allowed bg-muted/40 text-muted-foreground"
+                          : "hover:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-muted",
                       )}
                     >
-                      <div className="flex items-start justify-between gap-2">
-                        <span className="text-base font-semibold">{table.name}</span>
-                        <Badge variant={STATUS_VARIANT[table.status] ?? "muted"}>
+                      <span className="flex items-start justify-between gap-2 px-4 pt-3.5">
+                        <span className="min-w-0">
+                          <span className="block truncate text-base font-semibold">{table.name}</span>
+                          {details && <span className="block truncate text-xs text-muted-foreground">{details}</span>}
+                        </span>
+                        <Badge variant={STATUS_VARIANT[table.status] ?? "muted"} className="shrink-0">
+                          <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-current" />
                           {STATUS_LABEL[table.status] ?? table.status}
                         </Badge>
-                      </div>
-                      <div className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
-                        {table.area && <span>{table.area}</span>}
-                        {table.capacity && (
-                          <span className="inline-flex items-center gap-1">
-                            <Users className="h-3 w-3" /> {table.capacity}
+                      </span>
+                      {bill ? (
+                        <span className="mt-auto flex items-end justify-between gap-2 border-t border-border px-4 py-3">
+                          <span className="flex flex-col text-xs text-muted-foreground">
+                            <span>
+                              {itemCount(bill)} item
+                              {bill.guest_count ? ` · ${bill.guest_count} tamu` : ""}
+                            </span>
+                            <span className="inline-flex items-center gap-1">
+                              <Clock aria-hidden className="h-3 w-3" />
+                              {elapsedLabel(bill.created_at, now)}
+                            </span>
                           </span>
-                        )}
-                      </div>
-                      {bill && (
-                        <span className="mt-1 text-sm font-bold tabular-nums text-primary">{formatCurrency(bill.total)}</span>
+                          <span className="text-base font-semibold tabular-nums">{formatCurrency(bill.total)}</span>
+                        </span>
+                      ) : (
+                        <span className="mt-auto px-4 pb-3.5 text-xs text-muted-foreground">
+                          {disabled ? "Tidak dipakai" : "Ketuk untuk buka pesanan"}
+                        </span>
                       )}
                     </button>
                   );

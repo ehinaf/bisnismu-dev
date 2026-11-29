@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Pencil, Plus, Wallet } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Modal } from "@/components/ui/modal";
@@ -126,9 +126,9 @@ export function PaymentChannelsCard() {
       <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
         <div>
           <CardTitle>Metode Pembayaran</CardTitle>
-          <p className="mt-1.5 text-sm text-muted-foreground">
+          <CardDescription className="mt-1.5">
             Pilihan bayar di kasir. Biaya (MDR) dicatat per pembayaran dan mengurangi laba di laporan.
-          </p>
+          </CardDescription>
         </div>
         <Button size="sm" onClick={openCreate} className="shrink-0">
           <Plus className="h-4 w-4" /> Tambah

@@ -14,6 +14,7 @@ import { apiClient, ApiError } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
 import { getUser } from "@/lib/auth";
 import { daysAgoIso, todayIso } from "@/lib/dates";
+import { decimal, roundRupiah } from "@/lib/money";
 import { formatCurrency } from "@/lib/format";
 import { useActiveOutlet } from "@/lib/stores/outlet-store";
 import type { DailySalesRow, PaymentMethodRow, ProfitLossSummary, TopItemRow } from "@/lib/types";
@@ -150,14 +151,27 @@ export default function ReportsPage() {
       {!loading && profitLoss && (
         <>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <StatCard label="Penjualan Kotor" value={formatCurrency(profitLoss.gross_sales)} />
-            <StatCard label="Pengeluaran" value={formatCurrency(profitLoss.total_expenses)} />
+            <StatCard
+              label="Penjualan Kotor"
+              value={formatCurrency(profitLoss.gross_sales)}
+              hint={Number(profitLoss.total_discounts) > 0 ? `Setelah diskon ${formatCurrency(profitLoss.total_discounts)}` : "Termasuk pajak"}
+            />
+            <StatCard label="Pengeluaran" value={formatCurrency(profitLoss.total_expenses)} hint="Dicatat di menu Pengeluaran" />
             <StatCard
               label="Laba Bersih"
               value={formatCurrency(profitLoss.net_profit)}
-              accent={Number(profitLoss.net_profit) >= 0 ? "positive" : "negative"}
+              hint={`Laba kotor ${formatCurrency(profitLoss.gross_profit)}`}
+              accent={Number(profitLoss.net_profit) > 0 ? "positive" : Number(profitLoss.net_profit) < 0 ? "negative" : undefined}
             />
-            <StatCard label="Jumlah Transaksi" value={String(profitLoss.transaction_count)} />
+            <StatCard
+              label="Jumlah Transaksi"
+              value={profitLoss.transaction_count.toLocaleString("id-ID")}
+              hint={
+                profitLoss.transaction_count > 0
+                  ? `Rata-rata ${formatCurrency(roundRupiah(decimal(profitLoss.gross_sales).dividedBy(profitLoss.transaction_count)))}`
+                  : "Belum ada transaksi"
+              }
+            />
           </div>
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

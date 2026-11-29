@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -86,23 +86,24 @@ export function BusinessCard() {
     <Card id="usaha" className="scroll-mt-20">
       <CardHeader>
         <CardTitle>Usaha & Struk</CardTitle>
-        <p className="text-sm text-muted-foreground">Nama usaha dan teks tambahan tampil di setiap struk.</p>
+        <CardDescription>Nama usaha dan teks tambahan tampil di setiap struk.</CardDescription>
       </CardHeader>
-      <CardContent>
+      <CardContent className="p-0">
         {!form ? (
           error ? (
-            <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>
+            <p className="mx-4 mb-4 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>
           ) : (
-            <p className="text-sm text-muted-foreground">Memuat...</p>
+            <p className="px-4 pb-4 text-sm text-muted-foreground">Memuat...</p>
           )
         ) : (
           <form
-            className="flex flex-col gap-4"
+            className="flex flex-col"
             onSubmit={(e) => {
               e.preventDefault();
               handleSave();
             }}
           >
+            <div className="flex flex-col gap-4 px-4 pb-4">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="business-name">Nama usaha</Label>
               <Input
@@ -150,11 +151,12 @@ export function BusinessCard() {
               <p className="text-xs text-muted-foreground">Berlaku untuk transaksi berikutnya; selisihnya tampil di struk.</p>
             </div>
             {error && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
-            <div className="flex justify-end">
+            </div>
+            <CardFooter>
               <Button type="submit" disabled={saving}>
                 {saving ? "Menyimpan..." : "Simpan"}
               </Button>
-            </div>
+            </CardFooter>
           </form>
         )}
       </CardContent>

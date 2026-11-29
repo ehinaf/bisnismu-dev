@@ -139,28 +139,37 @@ export default function StockPage() {
         <Card>
           <CardContent className="divide-y divide-border p-0">
             {visible.map((r) => {
-              const status = STOCK_STATUS[stockStatus(r)];
+              const state = stockStatus(r);
+              const status = STOCK_STATUS[state];
               const unit = r.unit_symbol ? ` ${r.unit_symbol}` : "";
+              const label = `${r.item_name}${r.variant_name ? ` ${r.variant_name}` : ""}`;
               return (
-                <div key={r.id} className="flex items-center gap-3 px-4 py-3">
+                <div key={r.id} className="flex items-center gap-3 py-2.5 pl-4 pr-2">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">
-                      {r.item_name}
-                      {r.variant_name && <span className="text-muted-foreground"> · {r.variant_name}</span>}
+                    <p className="flex items-center gap-2 text-sm font-medium">
+                      <span className="truncate">
+                        {r.item_name}
+                        {r.variant_name && <span className="text-muted-foreground"> · {r.variant_name}</span>}
+                      </span>
+                      {/* Hanya yang perlu perhatian diberi badge; stok aman tidak perlu ditandai. */}
+                      {state !== "ok" && <Badge variant={status.variant} className="shrink-0">{status.label}</Badge>}
                     </p>
                     <p className="truncate text-xs text-muted-foreground">
-                      {r.sku ? `${r.sku} · ` : ""}Batas minimum {formatQuantity(r.reorder_level)}
+                      {r.sku ? `${r.sku} · ` : ""}Minimum {formatQuantity(r.reorder_level)}
                       {unit}
                     </p>
                   </div>
-                  <div className="flex flex-col items-end gap-1">
-                    <span className="text-sm font-semibold tabular-nums">
-                      {formatQuantity(r.quantity_on_hand)}
-                      {unit}
-                    </span>
-                    <Badge variant={status.variant}>{status.label}</Badge>
-                  </div>
-                  <Button size="sm" variant="outline" onClick={() => setSelected(r)} aria-label={`Sesuaikan stok ${r.item_name}${r.variant_name ? ` ${r.variant_name}` : ""}`}>
+                  <span
+                    className={cn(
+                      "w-24 shrink-0 text-right text-sm font-semibold tabular-nums",
+                      state === "out" && "text-destructive",
+                      state === "low" && "text-warning",
+                    )}
+                  >
+                    {formatQuantity(r.quantity_on_hand)}
+                    <span className="font-normal text-muted-foreground">{unit}</span>
+                  </span>
+                  <Button size="sm" variant="ghost" onClick={() => setSelected(r)} aria-label={`Sesuaikan stok ${label}`} className="shrink-0 text-primary">
                     Sesuaikan
                   </Button>
                 </div>

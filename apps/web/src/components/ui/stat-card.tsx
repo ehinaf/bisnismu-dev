@@ -1,28 +1,32 @@
 import { cn } from "@/lib/utils";
 
-// Kartu angka ringkas (pola Stripe): label kecil, angka besar, tanpa ikon hiasan.
-// Warna hanya untuk makna (laba positif/negatif).
+// Kartu angka ringkas (pola Stripe): label kecil, angka besar, satu baris
+// konteks di bawahnya. Tanpa ikon hiasan; warna hanya untuk makna.
 export function StatCard({
   label,
   value,
+  hint,
   accent,
 }: {
   label: string;
   value: string;
+  /** Konteks singkat, mis. "Rata-rata Rp 25.000 per transaksi". */
+  hint?: string;
   accent?: "positive" | "negative";
 }) {
   return (
-    <div className="rounded-lg border border-border bg-card p-4">
-      <span className="text-xs font-medium text-muted-foreground">{label}</span>
+    <div className="flex flex-col rounded-lg border border-border bg-card px-4 py-3.5">
+      <span className="text-[13px] font-medium text-muted-foreground">{label}</span>
       <p
         className={cn(
-          "mt-1 text-2xl font-semibold tracking-tight",
+          "mt-1.5 truncate text-2xl font-semibold tracking-tight",
           accent === "positive" && "text-success",
           accent === "negative" && "text-destructive",
         )}
       >
         {value}
       </p>
+      {hint && <p className="mt-1 truncate text-xs text-muted-foreground">{hint}</p>}
     </div>
   );
 }

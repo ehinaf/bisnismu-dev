@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { apiClient, ApiError } from "@/lib/api-client";
@@ -45,7 +45,7 @@ export function LoyaltyProgramCard() {
     <Card id="loyalti" className="scroll-mt-20">
       <CardHeader>
         <CardTitle>Program Loyalti</CardTitle>
-        <p className="text-sm text-muted-foreground">Atur perolehan poin dan nilai rupiah saat poin ditukar sebagai diskon.</p>
+        <CardDescription>Atur perolehan poin dan nilai rupiah saat poin ditukar sebagai diskon.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {!settings?.enable_loyalty && <p className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">Aktifkan “Loyalti poin” pada kartu Fitur agar poin diberikan dan dapat ditukar di kasir.</p>}
@@ -57,9 +57,13 @@ export function LoyaltyProgramCard() {
           </div>
           <p className="text-xs text-muted-foreground">Contoh: Rp{Number(pointsPerAmount || 0).toLocaleString("id-ID")} menghasilkan 1 poin; 1 poin bernilai Rp{Number(pointValue || 0).toLocaleString("id-ID")} sebagai diskon.</p>
           {error && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
-          <div className="flex justify-end"><Button disabled={saving || !pointsPerAmount || !pointValue || !minimum} onClick={() => void save()}>{saving ? "Menyimpan..." : "Simpan program"}</Button></div>
         </>}
       </CardContent>
+      {!loading && (
+        <CardFooter>
+          <Button disabled={saving || !pointsPerAmount || !pointValue || !minimum} onClick={() => void save()}>{saving ? "Menyimpan..." : "Simpan program"}</Button>
+        </CardFooter>
+      )}
     </Card>
   );
 }

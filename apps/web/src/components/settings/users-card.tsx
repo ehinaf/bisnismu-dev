@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { KeyRound, Pencil, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -201,9 +201,9 @@ export function UsersCard({ currentUserId, currentRole }: { currentUserId: strin
       <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
         <div>
           <CardTitle>Pengguna & Izin</CardTitle>
-          <p className="mt-1.5 text-sm text-muted-foreground">
+          <CardDescription className="mt-1.5">
             Pemilik, admin, dan manajer selalu boleh void & refund. Berikan izin khusus untuk kasir atau staf tertentu.
-          </p>
+          </CardDescription>
         </div>
         <Button size="sm" onClick={openCreate} className="shrink-0">
           <Plus className="h-4 w-4" /> Tambah

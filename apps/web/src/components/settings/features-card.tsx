@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { apiClient, ApiError } from "@/lib/api-client";
 import { useSettingsStore } from "@/lib/stores/settings-store";
 import { toast } from "@/lib/stores/toast-store";
@@ -67,7 +67,7 @@ export function FeaturesCard() {
     <Card id="fitur" className="scroll-mt-20">
       <CardHeader>
         <CardTitle>Fitur</CardTitle>
-        <p className="text-sm text-muted-foreground">Nyalakan hanya yang dipakai usaha Anda supaya kasir tetap ringkas.</p>
+        <CardDescription>Nyalakan hanya yang dipakai usaha Anda supaya kasir tetap ringkas.</CardDescription>
       </CardHeader>
       <CardContent className="p-0">
         {!settings ? (

@@ -26,8 +26,9 @@ import { useOutletStore } from "@/lib/stores/outlet-store";
 import { cartSubtotal, useCartStore } from "@/lib/stores/cart-store";
 import { isCommissionable, toTransactionLine } from "@/lib/cart-lines";
 import { toast } from "@/lib/stores/toast-store";
-import type { BusinessSettings, CatalogItem, Category, PaymentChannel, Tax } from "@/lib/types";
-import { addMoney } from "@/lib/money";
+import type { BusinessSettings, CatalogItem, Category, InventoryRow, PaymentChannel, Tax } from "@/lib/types";
+import { addMoney, decimal } from "@/lib/money";
+import { stockTotals, tileStock } from "@/lib/pos-stock";
 
 const PAGE_SIZE = 24;
 
@@ -61,6 +62,8 @@ export default function TransactionsPage() {
   const [settings, setSettings] = useState<BusinessSettings | null>(null);
   const [taxes, setTaxes] = useState<Tax[]>([]);
   const [loading, setLoading] = useState(true);
+  // Stok outlet aktif untuk tile produk; null = belum/gagal dimuat (tile tanpa angka stok).
+  const [stock, setStock] = useState<ReturnType<typeof stockTotals> | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
 
   const [query, setQuery] = useState("");
@@ -115,6 +118,25 @@ export default function TransactionsPage() {
     });
   }, [catalogItems, query, activeCategoryId]);
 
+  const loadStock = useCallback(async () => {
+    if (!activeOutletId) return;
+    try {
+      setStock(stockTotals(await apiClient.get<InventoryRow[]>(`/inventory?outlet_id=${activeOutletId}`)));
+    } catch {
+      setStock(null);
+    }
+  }, [activeOutletId]);
+
+  useEffect(() => {
+    void loadStock();
+  }, [loadStock]);
+
+  const cartQuantities = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const line of items) totals.set(line.item_id, decimal(totals.get(line.item_id) ?? 0).plus(line.quantity).toNumber());
+    return totals;
+  }, [items]);
+
   const visibleItems = filtered.slice(0, visibleCount);
   const subtotal = cartSubtotal(items);
 
@@ -141,6 +163,10 @@ export default function TransactionsPage() {
 
   // Item bervarian / bermodifier / harga bebas → pemilih opsi dulu; lainnya langsung masuk.
   function handleAdd(item: CatalogItem) {
+    if (tileStock(item, stock, cartQuantities.get(item.id) ?? 0)?.status === "out") {
+      toast.error(`Stok ${item.name} habis di outlet ini.`);
+      return;
+    }
     if (needsOptions(item)) setOptionsItem(item);
     else addLine({ item_id: item.id, name: item.name, unit_price: Number(item.base_price), commissionable: isCommissionable(item) });
   }
@@ -201,7 +227,7 @@ export default function TransactionsPage() {
       });
       const label = table ? `Order ${table.name}` : "Order";
       clearAll();
-      await refreshOpenOrders();
+      await Promise.all([refreshOpenOrders(), loadStock()]);
       toast.success(`${label} ditahan — lanjutkan dari menu ${settings?.enable_tables ? "Meja / Order" : "Hold Order"}.`);
     } catch (err) {
       // Toast, bukan error di panel bayar: di ponsel panel itu tertutup saat F8/Hold ditekan.
@@ -351,7 +377,7 @@ export default function TransactionsPage() {
 
       <div className="flex min-h-0 flex-1">
         <div className="min-w-0 flex-1 px-4 pb-4 pt-3 lg:overflow-y-auto">
-          <ProductGrid items={visibleItems} onAdd={handleAdd} loading={loading} />
+          <ProductGrid items={visibleItems} onAdd={handleAdd} loading={loading} stock={stock} cartQuantities={cartQuantities} />
           {!loading && visibleCount < filtered.length && (
             <button
               type="button"

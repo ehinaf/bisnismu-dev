@@ -15,6 +15,8 @@ export interface CatalogItem {
   image_url: string | null;
   pricing_type: PricingType;
   item_type: ItemType;
+  track_stock: boolean;
+  use_recipe: boolean;
   // >0 → kasir harus memilih opsi lewat pemilih item sebelum masuk keranjang.
   variant_count: number;
   modifier_group_count: number;
@@ -172,6 +174,7 @@ export interface OpenBillTransaction {
   guest_count: number | null;
   subtotal: string;
   total: string;
+  created_at: string;
   items: TransactionItemDetail[];
 }
 
