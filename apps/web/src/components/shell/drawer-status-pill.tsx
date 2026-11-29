@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 import { useCashdrawer } from "@/lib/hooks/use-cashdrawer";
 
 // Pill status laci di topbar, dari GET /cashdrawer/current.
-export function DrawerStatusPill() {
+export function DrawerStatusPill({ className }: { className?: string }) {
   const { session } = useCashdrawer();
   const isOpen = session?.status === "open";
 
@@ -15,6 +15,7 @@ export function DrawerStatusPill() {
         isOpen
           ? "bg-success/10 text-success"
           : "bg-muted text-muted-foreground",
+        className,
       )}
     >
       <span className={cn("h-1.5 w-1.5 rounded-full", isOpen ? "bg-success" : "bg-muted-foreground/50")} />

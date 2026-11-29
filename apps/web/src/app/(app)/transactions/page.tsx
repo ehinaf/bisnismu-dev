@@ -6,13 +6,14 @@ import { CalendarClock, PauseCircle, ShoppingCart, Wallet } from "lucide-react";
 import { ProductGrid } from "@/components/product-grid";
 import { Modal } from "@/components/ui/modal";
 import { Kbd } from "@/components/ui/kbd";
-import { PosToolbar } from "@/components/pos/pos-toolbar";
+import { PosOrderButtons, PosSearch } from "@/components/pos/pos-toolbar";
 import { CategoryChips } from "@/components/pos/category-chips";
 import { OpenShiftDialog } from "@/components/shell/shift-dialogs";
 import { PosCart } from "@/components/pos/pos-cart";
 import { PaymentPanel } from "@/components/pos/payment-panel";
 import { PosActionBar } from "@/components/pos/pos-action-bar";
-import { CustomerPickerModal } from "@/components/pos/customer-picker-modal";
+import { CustomerPickerModal, type CustomerPickerMode } from "@/components/pos/customer-picker-modal";
+import { CustomerCard } from "@/components/pos/customer-card";
 import { TablePickerModal } from "@/components/pos/table-picker-modal";
 import { VoucherModal } from "@/components/pos/voucher-modal";
 import { ItemOptionsModal, needsOptions } from "@/components/pos/item-options-modal";
@@ -71,6 +72,7 @@ export default function TransactionsPage() {
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
 
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
+  const [customerModalMode, setCustomerModalMode] = useState<CustomerPickerMode>("pick");
   const [tableModalOpen, setTableModalOpen] = useState(false);
   const [shiftDialogOpen, setShiftDialogOpen] = useState(false);
   // Alur dua langkah ala Square: keranjang → panel Bayar (metode, kembalian, Simpan).
@@ -138,6 +140,13 @@ export default function TransactionsPage() {
   }, [items]);
 
   const visibleItems = filtered.slice(0, visibleCount);
+  const activeCategory = activeCategoryId ? categories.find((c) => c.id === activeCategoryId) : undefined;
+  const categoryNames = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
+  // Thumbnail baris keranjang (warna kategori / foto), sama dengan kartu produk.
+  const cartThumbs = useMemo(
+    () => new Map(catalogItems.map((i) => [i.id, { categoryId: i.category_id, imageUrl: i.image_url }])),
+    [catalogItems],
+  );
   const subtotal = cartSubtotal(items);
 
   // Total final (diskon otomatis, voucher, pajak, pembulatan) dihitung server
@@ -160,6 +169,11 @@ export default function TransactionsPage() {
     loading: quoteLoading,
     error: quoteError,
   } = useCheckoutQuote(quoteBody ? "/transactions/quote" : null, quoteBody);
+
+  function openCustomerModal(mode: CustomerPickerMode) {
+    setCustomerModalMode(mode);
+    setCustomerModalOpen(true);
+  }
 
   // Item bervarian / bermodifier / harga bebas → pemilih opsi dulu; lainnya langsung masuk.
   function handleAdd(item: CatalogItem) {
@@ -331,11 +345,11 @@ export default function TransactionsPage() {
 
   return (
     // pb-20 menyisakan ruang untuk bar "Bayar" yang menempel di bawah layar ponsel.
-    // Desktop: tinggi layar dikunci (di bawah topbar 3.5rem) supaya grid produk dan
+    // Desktop: tinggi layar dikunci (di bawah topbar 3.25rem) supaya grid produk dan
     // keranjang menggulung sendiri-sendiri — grid tidak hilang saat keranjang panjang.
-    <div className="flex flex-1 flex-col pb-20 lg:h-[calc(100dvh-3.5rem)] lg:flex-none lg:overflow-hidden lg:pb-0">
+    <div className="flex flex-1 flex-col pb-20 lg:h-[calc(100dvh-3.25rem)] lg:flex-none lg:overflow-hidden lg:pb-0">
       {!drawerSession && (
-        <div className="no-print flex items-center gap-3 border-b border-warning/20 bg-warning/10 px-4 py-2 text-sm text-warning">
+        <div className="no-print mx-3 mt-3 flex items-center gap-3 rounded-xl border border-warning/25 bg-card bg-[linear-gradient(hsl(var(--warning)/0.1),hsl(var(--warning)/0.1))] px-4 py-2 text-sm text-warning">
           <Wallet className="h-4 w-4 shrink-0" />
           <span className="flex-1">Laci belum dibuka — uang tunai belum tercatat ke laci.</span>
           <button
@@ -349,7 +363,7 @@ export default function TransactionsPage() {
       )}
 
       {booking && (
-        <div className="no-print flex items-center gap-3 border-b border-primary/20 bg-primary/10 px-4 py-2 text-sm">
+        <div className="no-print mx-3 mt-3 flex items-center gap-3 rounded-xl border border-primary/20 bg-card bg-[linear-gradient(hsl(var(--primary)/0.1),hsl(var(--primary)/0.1))] px-4 py-2 text-sm">
           <CalendarClock className="h-4 w-4 shrink-0 text-primary" />
           <span className="flex-1">
             Pembayaran booking <span className="font-semibold">{booking.number}</span>
@@ -365,39 +379,75 @@ export default function TransactionsPage() {
         </div>
       )}
 
-      <PosToolbar
-        query={query}
-        onQueryChange={setQuery}
-        onSubmitQuery={handleSearchSubmit}
-        onOpenCustomer={() => setCustomerModalOpen(true)}
-        onOpenTable={settings?.enable_tables ? () => setTableModalOpen(true) : undefined}
-      />
+      {/* Tiga kelompok terpisah: kartu Katalog (cari + kategori), grid produk di
+          latar abu-abu, dan kolom kanan (kartu Pelanggan + kartu Keranjang). */}
+      <div className="flex min-h-0 flex-1 gap-3 p-3">
+        <div className="flex min-w-0 flex-1 flex-col gap-3">
+          <section aria-label="Katalog produk" className="shrink-0 rounded-xl border border-border bg-card p-3 sm:p-4">
+            <div className="mb-3 hidden items-baseline justify-between gap-3 sm:flex">
+              <h1 className="text-base font-semibold">Katalog Produk</h1>
+              {!loading && (
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {filtered.length} produk{activeCategory ? ` · ${activeCategory.name}` : ""}
+                </span>
+              )}
+            </div>
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+              <div className="flex gap-2 lg:w-56 lg:shrink-0 xl:w-72">
+                <PosSearch query={query} onQueryChange={setQuery} onSubmitQuery={handleSearchSubmit} className="flex-1" />
+                <PosOrderButtons
+                  className="lg:hidden"
+                  onOpenCustomer={() => openCustomerModal("pick")}
+                  onOpenTable={settings?.enable_tables ? () => setTableModalOpen(true) : undefined}
+                />
+              </div>
+              <CategoryChips
+                className="min-w-0 lg:flex-1"
+                categories={categories}
+                activeCategoryId={activeCategoryId}
+                onSelect={setActiveCategoryId}
+              />
+            </div>
+          </section>
 
-      <CategoryChips categories={categories} activeCategoryId={activeCategoryId} onSelect={setActiveCategoryId} />
-
-      <div className="flex min-h-0 flex-1">
-        <div className="min-w-0 flex-1 px-4 pb-4 pt-3 lg:overflow-y-auto lg:overscroll-contain">
-          <ProductGrid items={visibleItems} onAdd={handleAdd} loading={loading} stock={stock} cartQuantities={cartQuantities} />
-          {!loading && visibleCount < filtered.length && (
-            <button
-              type="button"
-              onClick={() => setVisibleCount((v) => v + PAGE_SIZE)}
-              className="mx-auto mt-4 block rounded-lg border border-border px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-accent"
-            >
-              Tampilkan lebih banyak
-            </button>
-          )}
+          <div className="min-h-0 flex-1 lg:-mr-3 lg:overflow-y-auto lg:overscroll-contain lg:pr-3">
+            <ProductGrid
+              items={visibleItems}
+              onAdd={handleAdd}
+              loading={loading}
+              stock={stock}
+              cartQuantities={cartQuantities}
+              categoryNames={categoryNames}
+            />
+            {!loading && visibleCount < filtered.length && (
+              <button
+                type="button"
+                onClick={() => setVisibleCount((v) => v + PAGE_SIZE)}
+                className="mx-auto mt-4 block rounded-lg border border-border bg-card px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-accent"
+              >
+                Tampilkan lebih banyak
+              </button>
+            )}
+          </div>
         </div>
 
-        {/* Kolom kanan — desktop: keranjang + ringkasan, tombol Bayar selalu di dasar */}
-        <div className="hidden w-[340px] shrink-0 flex-col border-l border-border bg-card lg:flex xl:w-[380px]">
-          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
-            <PosCart quotedLines={quote?.lines} />
+        {/* Kolom kanan — desktop: kartu Pelanggan, lalu kartu Keranjang dengan tombol Bayar selalu di dasar */}
+        <div className="hidden w-[320px] shrink-0 flex-col gap-3 lg:flex xl:w-[380px]">
+          <CustomerCard
+            onPick={() => openCustomerModal("pick")}
+            onCreate={() => openCustomerModal("create")}
+            onOpenTable={settings?.enable_tables ? () => setTableModalOpen(true) : undefined}
+          />
+          <section aria-label="Keranjang" className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border border-border bg-card">
+            {/* Hanya daftar barang yang menggulung; voucher & rincian + Bayar menempel di dasar. */}
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
+              <PosCart quotedLines={quote?.lines} thumbs={cartThumbs} />
+            </div>
             <PaymentPanel section="summary" {...paymentProps} />
-          </div>
-          <div className="shrink-0 border-t border-border p-4">
-            <PayButton total={totalForButton} disabled={!canTransact} onClick={() => setPayOpen(true)} />
-          </div>
+            <div className="shrink-0 border-t border-border p-4">
+              <PayButton total={totalForButton} disabled={!canTransact} onClick={() => setPayOpen(true)} />
+            </div>
+          </section>
         </div>
       </div>
 
@@ -434,7 +484,7 @@ export default function TransactionsPage() {
         className="max-h-[92dvh]"
         bodyClassName="p-0"
       >
-        <PosCart quotedLines={quote?.lines} />
+        <PosCart quotedLines={quote?.lines} thumbs={cartThumbs} />
         <PaymentPanel section="summary" {...paymentProps} />
         <div className="px-4 pb-2">
           <PayButton
@@ -464,12 +514,27 @@ export default function TransactionsPage() {
           </div>
         )}
       </Modal>
-      <Modal open={payOpen} onClose={() => setPayOpen(false)} title="Pembayaran" className="sm:max-w-lg" bodyClassName="p-0">
+      <Modal
+        open={payOpen}
+        onClose={() => setPayOpen(false)}
+        title="Pembayaran"
+        description={[
+          `${itemCount} barang`,
+          customer ? customer.name : "Pelanggan umum",
+          ...(table ? [table.name] : []),
+        ].join(" · ")}
+        className="sm:max-w-lg md:h-[min(48rem,calc(100dvh-2rem))] md:max-h-[calc(100dvh-2rem)] md:max-w-4xl"
+        bodyClassName="p-0 md:overflow-hidden"
+      >
         <PaymentPanel section="payment" {...paymentProps} />
       </Modal>
       <OpenShiftDialog open={shiftDialogOpen} onClose={() => setShiftDialogOpen(false)} />
 
-      <CustomerPickerModal open={customerModalOpen} onClose={() => setCustomerModalOpen(false)} />
+      <CustomerPickerModal
+        open={customerModalOpen}
+        initialMode={customerModalMode}
+        onClose={() => setCustomerModalOpen(false)}
+      />
       <TablePickerModal open={tableModalOpen} onClose={() => setTableModalOpen(false)} />
       <VoucherModal open={voucherModalOpen} onClose={() => setVoucherModalOpen(false)} />
       <ItemOptionsModal

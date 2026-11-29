@@ -66,7 +66,11 @@ export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] 
             setOpen(true);
           }
         }}
-        className="flex h-9 w-9 items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        className={cn(
+          "flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          open && "bg-muted text-foreground",
+        )}
       >
         <MoreHorizontal className="h-4 w-4" />
       </button>
@@ -77,7 +81,7 @@ export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] 
           role="menu"
           aria-label={label}
           onKeyDown={onMenuKey}
-          className="absolute right-0 top-full z-50 mt-1 min-w-[10rem] rounded-lg border border-border bg-card py-1 shadow-lg"
+          className="dropdown-pop absolute right-0 top-full z-50 mt-1 min-w-[11rem] rounded-xl border border-border bg-card p-1 shadow-lg"
         >
           {items.map((item) => (
             <button
@@ -89,8 +93,10 @@ export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] 
                 item.onSelect();
               }}
               className={cn(
-                "flex w-full items-center px-3 py-2 text-left text-sm outline-none transition-colors hover:bg-muted focus-visible:bg-muted",
-                item.destructive && "text-destructive",
+                "flex min-h-9 w-full items-center rounded-lg px-2.5 py-2 text-left text-sm outline-none transition-colors",
+                item.destructive
+                  ? "text-destructive hover:bg-destructive/10 focus-visible:bg-destructive/10"
+                  : "hover:bg-muted focus-visible:bg-muted",
               )}
             >
               {item.label}

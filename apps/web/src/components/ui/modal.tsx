@@ -15,6 +15,7 @@ export function Modal({
   open,
   onClose,
   title,
+  description,
   children,
   className,
   bodyClassName,
@@ -22,6 +23,8 @@ export function Modal({
   open: boolean;
   onClose: () => void;
   title: string;
+  /** Teks kecil di bawah judul (konteks singkat). */
+  description?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
   bodyClassName?: string;
@@ -92,8 +95,8 @@ export function Modal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center">
-      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
+    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4">
+      <div className="modal-backdrop absolute inset-0 bg-slate-950/45 backdrop-blur-[2px]" onClick={onClose} />
       <div
         ref={panelRef}
         role="dialog"
@@ -102,24 +105,27 @@ export function Modal({
         tabIndex={-1}
         onKeyDown={handleKeyDown}
         className={cn(
-          "relative flex max-h-[90dvh] w-full flex-col rounded-t-2xl border border-border bg-card shadow-2xl outline-none sm:max-w-md sm:rounded-xl",
+          "modal-panel relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-border bg-card shadow-2xl outline-none sm:max-h-[90dvh] sm:max-w-md sm:rounded-2xl",
           className,
         )}
       >
-        <header className="flex items-center justify-between border-b border-border px-4 py-3">
-          <h2 id={titleId} className="text-sm font-semibold">
-            {title}
-          </h2>
+        <header className="flex shrink-0 items-start justify-between gap-3 border-b border-border px-5 py-4">
+          <div className="min-w-0 leading-tight">
+            <h2 id={titleId} className="text-base font-semibold text-foreground">
+              {title}
+            </h2>
+            {description && <p className="mt-1 truncate text-sm text-muted-foreground">{description}</p>}
+          </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="Tutup"
-            className="rounded-lg p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            className="-mr-1.5 -mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
             <X className="h-5 w-5" />
           </button>
         </header>
-        <div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain p-4", bodyClassName)}>{children}</div>
+        <div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain p-5", bodyClassName)}>{children}</div>
       </div>
     </div>
   );

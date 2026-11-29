@@ -53,7 +53,7 @@ export function PosActionBar({
   holding: boolean;
 }) {
   return (
-    <div className="no-print hidden flex-wrap items-center gap-2 border-t border-border bg-card px-4 py-2.5 lg:flex">
+    <div className="no-print mx-3 mb-3 hidden flex-wrap items-center gap-2 rounded-xl border border-border bg-card px-3 py-2 lg:flex">
       <ActionButton icon={Ticket} label="Voucher" shortcut="F5" onClick={onOpenVoucher} />
 
       <div className="relative">

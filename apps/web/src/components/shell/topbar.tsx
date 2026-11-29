@@ -1,14 +1,20 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
-import { ChevronDown, LogOut, Menu } from "lucide-react";
+import { CalendarDays, Check, ChevronDown, LogOut, Menu, Settings, Store } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getUser } from "@/lib/auth";
 import { logout } from "@/lib/session";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { DrawerStatusPill } from "@/components/shell/drawer-status-pill";
 import { useBusinessSettings } from "@/lib/stores/settings-store";
+import { useActiveOutlet, useOutletStore } from "@/lib/stores/outlet-store";
+import { initials, ROLE_LABELS } from "@/components/shell/sidebar";
+import { toast } from "@/lib/stores/toast-store";
+
+// Desktop: topbar tanpa latar — elemen berupa "pil" putih melayang di atas latar app.
+const PILL = "flex h-10 items-center gap-2 rounded-full border border-border bg-card px-4 text-sm shadow-sm";
 
 const PAGE_TITLES: Array<{ prefix: string; title: string; subtitle?: string }> = [
   { prefix: "/dashboard", title: "Transaksi Penjualan", subtitle: "Kasir" },
@@ -28,14 +34,6 @@ const PAGE_TITLES: Array<{ prefix: string; title: string; subtitle?: string }> =
   { prefix: "/receipt", title: "Struk" },
 ];
 
-const ROLE_LABELS: Record<string, string> = {
-  owner: "Pemilik",
-  admin: "Admin",
-  manager: "Manajer",
-  cashier: "Kasir",
-  staff: "Staf",
-};
-
 export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
   const pathname = usePathname();
   const settings = useBusinessSettings();
@@ -44,7 +42,8 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
   const page = found?.prefix === "/tables" && settings && !settings.enable_tables ? { ...found, title: "Hold Order" } : found;
 
   return (
-    <header className="no-print sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-card px-4">
+    // Ponsel: bar menempel atas. Desktop: tidak menempel, tinggi 3.25rem (pil 40px + 12px atas).
+    <header className="no-print sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-border bg-card px-4 lg:static lg:h-[3.25rem] lg:items-end lg:border-0 lg:bg-transparent lg:px-3">
       <button
         type="button"
         onClick={onOpenMenu}
@@ -60,15 +59,14 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
         {page?.subtitle && <p className="text-xs text-muted-foreground">{page.subtitle}</p>}
       </div>
 
-      <div className="hidden items-center gap-3 border-l border-border pl-3 sm:flex lg:border-l-0 lg:pl-0">
-        <DrawerStatusPill />
-        <LiveClock />
-      </div>
+      <DrawerStatusPill className="hidden sm:inline-flex lg:h-10 lg:gap-2 lg:border lg:border-border lg:bg-card lg:px-4 lg:text-sm lg:shadow-sm" />
 
       <div className="flex-1" />
 
-      <div className="flex items-center gap-1">
-        <ThemeToggle />
+      <div className="flex items-center gap-1 lg:gap-2">
+        <OutletPill />
+        <LiveClock />
+        <ThemeToggle className="lg:h-10 lg:w-10 lg:rounded-full lg:border lg:border-border lg:bg-card lg:shadow-sm" />
         <UserMenu />
       </div>
     </header>
@@ -90,9 +88,175 @@ function LiveClock() {
   const date = now.toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" });
   const time = now.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" });
   return (
-    <p className="whitespace-nowrap text-sm text-muted-foreground">
-      {date} <span className="mx-1">•</span> {time}
+    <p className={cn(PILL, "hidden whitespace-nowrap font-medium lg:flex")}>
+      <CalendarDays className="h-4 w-4 text-primary" />
+      {date} <span className="text-muted-foreground">•</span> {time}
     </p>
+  );
+}
+
+// Pemilih outlet aktif: pil berisi ikon toko + label "Outlet" + nama, membuka
+// panel daftar outlet (nama, alamat, centang pada yang aktif). Satu outlet pun
+// tetap bisa dibuka — menampilkan info outlet & tautan kelola untuk manajemen.
+// Keyboard: Enter/Spasi/↓ membuka, ↑↓ pindah, Escape/Tab menutup.
+function OutletPill() {
+  const router = useRouter();
+  const outlets = useOutletStore((s) => s.outlets);
+  const setActiveOutlet = useOutletStore((s) => s.setActiveOutlet);
+  const active = useActiveOutlet();
+  const user = getUser();
+  const canManage = !!user && ["owner", "admin", "manager"].includes(user.role);
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const panelId = useId();
+
+  const list = outlets.filter((o) => o.is_active || o.id === active?.id);
+
+  useEffect(() => {
+    if (!open) return;
+    (panelRef.current?.querySelector<HTMLElement>("[aria-checked=true]") ??
+      panelRef.current?.querySelector<HTMLElement>("[role=menuitemradio],[role=menuitem]"))?.focus();
+    function onDown(e: MouseEvent) {
+      if (!wrapRef.current?.contains(e.target as Node)) setOpen(false);
+    }
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [open]);
+
+  if (!active) return null;
+
+  function close(refocus = true) {
+    setOpen(false);
+    if (refocus) buttonRef.current?.focus();
+  }
+
+  function pick(id: string, name: string) {
+    close();
+    if (id === active?.id) return;
+    setActiveOutlet(id);
+    toast.success(`Outlet aktif: ${name}`);
+  }
+
+  function onPanelKey(e: React.KeyboardEvent) {
+    const entries = [...(panelRef.current?.querySelectorAll<HTMLElement>("[role=menuitemradio],[role=menuitem]") ?? [])];
+    const index = entries.indexOf(document.activeElement as HTMLElement);
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      entries[(index + (e.key === "ArrowDown" ? 1 : -1) + entries.length) % entries.length]?.focus();
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      close();
+    } else if (e.key === "Tab") {
+      close(false);
+    }
+  }
+
+  return (
+    <div ref={wrapRef} className="relative hidden md:block">
+      <button
+        ref={buttonRef}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
+        aria-label={`Outlet aktif: ${active.name}. Ganti outlet`}
+        onClick={() => setOpen((v) => !v)}
+        onKeyDown={(e) => {
+          if (!open && e.key === "ArrowDown") {
+            e.preventDefault();
+            setOpen(true);
+          }
+        }}
+        className={cn(
+          PILL,
+          "max-w-[15rem] gap-2.5 pl-1.5 pr-3 transition-colors hover:border-primary/40",
+          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          open && "border-primary/50 ring-2 ring-primary/15",
+        )}
+      >
+        <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+          <Store className="h-4 w-4" />
+        </span>
+        <span className="min-w-0 text-left leading-none">
+          <span className="block text-[10px] font-medium uppercase tracking-wider text-muted-foreground">Outlet</span>
+          <span className="mt-0.5 block truncate text-sm font-semibold">{active.name}</span>
+        </span>
+        <ChevronDown
+          className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform duration-200", open && "rotate-180")}
+        />
+      </button>
+
+      {open && (
+        <div
+          ref={panelRef}
+          id={panelId}
+          role="menu"
+          aria-label="Pilih outlet"
+          onKeyDown={onPanelKey}
+          className="dropdown-pop absolute right-0 top-full z-50 mt-2 w-72 rounded-xl border border-border bg-card p-1 shadow-lg"
+        >
+          <p className="px-2.5 pb-1.5 pt-2 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            {list.length > 1 ? "Pilih outlet" : "Outlet aktif"}
+          </p>
+          <div className="scrollbar-slim max-h-72 overflow-y-auto">
+            {list.map((o) => {
+              const isActive = o.id === active.id;
+              return (
+                <button
+                  key={o.id}
+                  type="button"
+                  role="menuitemradio"
+                  aria-checked={isActive}
+                  onClick={() => pick(o.id, o.name)}
+                  className={cn(
+                    "flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left outline-none transition-colors",
+                    isActive ? "bg-primary/5" : "hover:bg-muted focus-visible:bg-muted",
+                    "focus-visible:ring-2 focus-visible:ring-ring",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg",
+                      isActive ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground",
+                    )}
+                  >
+                    <Store className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0 flex-1 leading-tight">
+                    <span className={cn("block truncate text-sm font-medium", isActive && "text-primary")}>{o.name}</span>
+                    <span className="mt-0.5 block truncate text-xs text-muted-foreground">
+                      {o.address || o.phone || "Alamat belum diisi"}
+                    </span>
+                  </span>
+                  {isActive && <Check className="h-4 w-4 shrink-0 text-primary" />}
+                </button>
+              );
+            })}
+          </div>
+          {list.length <= 1 && (
+            <p className="px-2.5 pb-1 pt-1.5 text-xs text-muted-foreground">Hanya ada satu outlet aktif.</p>
+          )}
+          {canManage && (
+            <div className="mt-1 border-t border-border pt-1">
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  close(false);
+                  router.push("/settings");
+                }}
+                className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-left text-sm text-muted-foreground outline-none transition-colors hover:bg-muted hover:text-foreground focus-visible:bg-muted"
+              >
+                <Settings className="h-4 w-4" />
+                Kelola outlet
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -113,24 +277,18 @@ function UserMenu() {
 
   if (!user) return null;
 
-  const initials = user.name
-    .split(" ")
-    .slice(0, 2)
-    .map((w) => w[0])
-    .join("")
-    .toUpperCase();
-
   return (
     <div className="relative" ref={menuRef}>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-accent"
+        aria-label="Menu akun"
+        className="flex items-center gap-2 rounded-full py-1 pl-1 pr-2 hover:bg-accent lg:h-10 lg:border lg:border-border lg:bg-card lg:shadow-sm"
       >
         <span className="flex h-8 w-8 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground">
-          {initials}
+          {initials(user.name)}
         </span>
-        <span className="hidden text-left leading-tight md:block">
+        <span className="hidden text-left leading-tight md:block lg:hidden 2xl:block">
           <span className="block max-w-[8rem] truncate text-sm font-medium">{user.name}</span>
           <span className="block text-xs text-muted-foreground">{ROLE_LABELS[user.role] ?? user.role}</span>
         </span>
@@ -138,8 +296,8 @@ function UserMenu() {
       </button>
 
       {open && (
-        <div className="absolute right-0 top-full z-50 mt-1 w-48 rounded-lg border border-border bg-card py-1 shadow-lg">
-          <div className="border-b border-border px-3 py-2 md:hidden">
+        <div className="dropdown-pop absolute right-0 top-full z-50 mt-2 w-56 rounded-xl border border-border bg-card p-1 shadow-lg">
+          <div className="mb-1 border-b border-border px-2.5 pb-2 pt-1.5 md:max-lg:hidden 2xl:hidden">
             <p className="truncate text-sm font-medium">{user.name}</p>
             <p className="text-xs text-muted-foreground">{ROLE_LABELS[user.role] ?? user.role}</p>
           </div>
@@ -150,7 +308,7 @@ function UserMenu() {
               await logout();
               router.replace("/login");
             }}
-            className="flex w-full items-center gap-2 px-3 py-2 text-sm text-destructive hover:bg-accent"
+            className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-destructive transition-colors hover:bg-destructive/10"
           >
             <LogOut className="h-4 w-4" />
             Keluar / ganti kasir

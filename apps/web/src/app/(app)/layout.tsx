@@ -8,7 +8,8 @@ import { useOutletStore } from "@/lib/stores/outlet-store";
 import { useOpenOrdersCount } from "@/lib/hooks/use-open-orders-count";
 import { useLowStockCount } from "@/lib/hooks/use-low-stock-count";
 import { useSettingsStore } from "@/lib/stores/settings-store";
-import { Sidebar } from "@/components/shell/sidebar";
+import { useSidebarStore } from "@/lib/stores/sidebar-store";
+import { Sidebar, SIDEBAR_TRANSITION } from "@/components/shell/sidebar";
 import { Topbar } from "@/components/shell/topbar";
 import { MobileSidebar } from "@/components/shell/mobile-sidebar";
 import { cn } from "@/lib/utils";
@@ -16,8 +17,11 @@ import type { Outlet } from "@/lib/types";
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  // Layar kasir memakai sidebar rail ikon — grid produk butuh lebar di tablet.
-  const compactNav = usePathname() === "/transactions";
+  // Sidebar bisa diciutkan; kasir & halaman lain mengingat pilihannya sendiri
+  // (bawaan kasir = rail ikon, karena grid produk butuh lebar di tablet).
+  const sidebarContext = usePathname() === "/transactions" ? "pos" : "other";
+  const compactNav = useSidebarStore((s) => s.collapsed[sidebarContext]);
+  const toggleSidebar = useSidebarStore((s) => s.toggle);
   const [ready, setReady] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const setOutlets = useOutletStore((s) => s.setOutlets);
@@ -44,8 +48,20 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   if (!ready) return null;
 
   return (
-    <div className={cn("min-h-screen print:pl-0", compactNav ? "lg:pl-16" : "lg:pl-[210px]")}>
-      <Sidebar openOrdersCount={openOrdersCount} lowStockCount={lowStockCount} compact={compactNav} />
+    // Sidebar melayang 12px dari tepi: lebar + 12px; jarak ke konten dari padding halaman.
+    <div
+      className={cn(
+        "min-h-screen transition-[padding] print:pl-0",
+        SIDEBAR_TRANSITION,
+        compactNav ? "lg:pl-[76px]" : "lg:pl-[240px]",
+      )}
+    >
+      <Sidebar
+        openOrdersCount={openOrdersCount}
+        lowStockCount={lowStockCount}
+        compact={compactNav}
+        onToggleCompact={() => toggleSidebar(sidebarContext)}
+      />
       <MobileSidebar
         open={menuOpen}
         onClose={() => setMenuOpen(false)}

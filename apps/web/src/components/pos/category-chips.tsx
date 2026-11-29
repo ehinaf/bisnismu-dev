@@ -3,20 +3,26 @@
 import { cn } from "@/lib/utils";
 import type { Category } from "@/lib/types";
 
-// Tab kategori horizontal di atas grid produk (ala Square) — di semua ukuran
-// layar, supaya lebar layar sepenuhnya untuk produk.
+// Tab kategori horizontal di kartu katalog (di atas grid produk) — di semua
+// ukuran layar, supaya lebar layar sepenuhnya untuk produk.
 export function CategoryChips({
   categories,
   activeCategoryId,
   onSelect,
+  className,
 }: {
   categories: Category[];
   activeCategoryId: string | null;
   onSelect: (categoryId: string | null) => void;
+  className?: string;
 }) {
   if (categories.length === 0) return null;
   return (
-    <div className="scrollbar-slim flex shrink-0 gap-2 overflow-x-auto overscroll-x-contain px-4 pb-1.5 pt-3" role="group" aria-label="Kategori">
+    <div
+      className={cn("scrollbar-slim flex shrink-0 gap-2 overflow-x-auto overscroll-x-contain pb-1", className)}
+      role="group"
+      aria-label="Kategori"
+    >
       <ChipButton label="Semua" active={activeCategoryId === null} onClick={() => onSelect(null)} />
       {categories.map((c) => (
         <ChipButton key={c.id} label={c.name} active={activeCategoryId === c.id} onClick={() => onSelect(c.id)} />

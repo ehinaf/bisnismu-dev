@@ -10,6 +10,8 @@ export interface PosCustomer {
   id: string;
   name: string;
   loyalty_points: number;
+  /** Untuk ditampilkan di kartu Pelanggan kasir. */
+  phone?: string | null;
 }
 
 export interface PosTable {

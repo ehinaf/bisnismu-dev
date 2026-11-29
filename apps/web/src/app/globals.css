@@ -63,6 +63,13 @@
 
   body {
     @apply bg-background text-foreground;
+    /* Latar lembut ala dasbor modern: cahaya tipis warna brand di sudut kanan atas
+       & kiri bawah, menempel di layar (tidak ikut menggulung). Kartu tetap putih. */
+    background-image:
+      radial-gradient(64rem 46rem at 100% 0%, hsl(217 91% 60% / 0.3), transparent 70%),
+      radial-gradient(56rem 40rem at 0% 100%, hsl(199 89% 60% / 0.24), transparent 70%),
+      linear-gradient(160deg, hsl(217 91% 60% / 0.1), hsl(199 89% 60% / 0.07) 45%, hsl(217 91% 60% / 0.12));
+    background-attachment: fixed;
     /* Aplikasi kasir penuh angka: semua digit selebar sama supaya rupiah, jam, dan
        kolom tabel tidak "bergoyang" (Plus Jakarta Sans mendukung tnum). */
     font-variant-numeric: tabular-nums;
@@ -123,6 +130,50 @@
 
   .scrollbar-slim::-webkit-scrollbar-thumb {
     border-width: 1px;
+  }
+}
+
+/* Modal: latar memudar, panel naik sedikit (ponsel: dari bawah). */
+@keyframes modal-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes dropdown-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-0.25rem) scale(0.98);
+  }
+}
+
+@keyframes modal-pop {
+  from {
+    opacity: 0;
+    transform: translateY(0.75rem) scale(0.98);
+  }
+}
+
+@layer components {
+  .modal-backdrop {
+    animation: modal-fade 180ms ease-out;
+  }
+
+  .modal-panel {
+    animation: modal-pop 220ms cubic-bezier(0.32, 0.72, 0, 1);
+  }
+
+  /* Daftar dropdown (Select): muncul singkat tanpa bergeser jauh. */
+  .dropdown-pop {
+    animation: dropdown-pop 140ms ease-out;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .modal-backdrop,
+    .modal-panel,
+    .dropdown-pop {
+      animation: none;
+    }
   }
 }
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { Skeleton, SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
-import { use, useEffect, useRef, useState } from "react";
+import { use, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ProductGrid } from "@/components/product-grid";
 import { CartItemRow } from "@/components/cart-item-row";
@@ -44,6 +44,11 @@ export default function TableBillPage({ params }: { params: Promise<{ tableId: s
   const [table, setTable] = useState<DiningTable | null>(null);
   const [bill, setBill] = useState<OpenBillTransaction | null>(null);
   const [catalogItems, setCatalogItems] = useState<CatalogItem[]>([]);
+  // Thumbnail baris pesanan (warna kategori / foto), sama dengan kartu produk.
+  const thumbs = useMemo(
+    () => new Map(catalogItems.map((i) => [i.id, { categoryId: i.category_id, imageUrl: i.image_url }])),
+    [catalogItems],
+  );
   const [channels, setChannels] = useState<PaymentChannel[]>([]);
 
   const [loading, setLoading] = useState(true);
@@ -234,11 +239,12 @@ export default function TableBillPage({ params }: { params: Promise<{ tableId: s
             {pending.length === 0 ? (
               <p className="text-sm text-muted-foreground">Pilih menu untuk buka meja ini.</p>
             ) : (
-              <div className="flex-1 divide-y divide-border overflow-y-auto overscroll-contain">
+              <div className="flex flex-1 flex-col gap-2 overflow-y-auto overscroll-contain">
                 {pending.map((item) => (
                   <CartItemRow
                     key={item.line_key}
                     item={item}
+                    thumb={thumbs.get(item.item_id)}
                     onIncrease={() => setPending((p) => setCartLineQuantity(p, item.line_key, item.quantity + 1))}
                     onDecrease={() => setPending((p) => setCartLineQuantity(p, item.line_key, item.quantity - 1))}
                     onRemove={() => setPending((p) => setCartLineQuantity(p, item.line_key, 0))}
@@ -290,11 +296,12 @@ export default function TableBillPage({ params }: { params: Promise<{ tableId: s
               <CardContent className="flex flex-col gap-3">
                 <ProductGrid items={catalogItems} onAdd={handleAddPending} />
                 {pending.length > 0 && (
-                  <div className="flex flex-col divide-y divide-border border-t border-border">
+                  <div className="flex flex-col gap-2 border-t border-border pt-3">
                     {pending.map((item) => (
                       <CartItemRow
                         key={item.line_key}
                         item={item}
+                        thumb={thumbs.get(item.item_id)}
                         onIncrease={() => setPending((p) => setCartLineQuantity(p, item.line_key, item.quantity + 1))}
                         onDecrease={() => setPending((p) => setCartLineQuantity(p, item.line_key, item.quantity - 1))}
                         onRemove={() => setPending((p) => setCartLineQuantity(p, item.line_key, 0))}
