@@ -45,6 +45,9 @@ export interface PosItemOptions {
   name: string;
   base_price: string;
   pricing_type: PricingType;
+  description: string | null;
+  /** Satuan jual; null = tanpa satuan (dihitung per buah). */
+  unit: { symbol: string; allow_decimal: boolean } | null;
   variants: Array<{ id: string; name: string; price_adjustment: string }>;
   modifier_groups: Array<{
     id: string;

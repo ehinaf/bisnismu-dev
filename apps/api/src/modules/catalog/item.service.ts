@@ -46,6 +46,9 @@ export class ItemService {
         name: true,
         base_price: true,
         pricing_type: true,
+        description: true,
+        // Satuan untuk input jumlah di kasir: kg boleh desimal (3,5 kg), pcs tidak.
+        unit: { select: { symbol: true, allow_decimal: true } },
         variants: {
           where: { is_active: true, deleted_at: null },
           select: { id: true, name: true, price_adjustment: true },
