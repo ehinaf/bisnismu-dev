@@ -31,6 +31,10 @@ export class OpenBillDto {
   dining_table_id?: string;
 
   @IsOptional()
+  @IsUUID()
+  booking_id?: string;
+
+  @IsOptional()
   @IsEnum(order_type)
   order_type?: order_type;
 

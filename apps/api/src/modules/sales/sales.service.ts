@@ -181,15 +181,9 @@ export class SalesService {
             if (!table) throw new NotFoundException("Meja tidak ditemukan");
           }
 
-          const bookingRows = dto.booking_id
-            ? await tx.$queryRaw<Array<{ id: string; status: string; customer_id: string | null; transaction_id: string | null }>>`
-                SELECT id, status, customer_id, transaction_id FROM bookings
-                WHERE id = ${dto.booking_id} AND business_id = ${businessId} AND outlet_id = ${dto.outlet_id}
-                FOR UPDATE
-              `
-            : [];
-          const booking = bookingRows[0] ?? null;
-          if (dto.booking_id && !booking) throw new NotFoundException("Booking tidak ditemukan");
+          const booking = dto.booking_id
+            ? await this.lockPayableBooking(tx, businessId, dto.outlet_id, dto.booking_id, dto.items)
+            : null;
           // Tanpa pilihan kasir, pelanggan booking dipakai penuh (statistik, poin, kasbon, voucher)
           // — bukan hanya disalin ke transaksi, supaya void/refund membalik angka yang memang ditambah.
           const customer =
@@ -201,28 +195,6 @@ export class SalesService {
               : null);
           if (dto.loyalty_points_to_redeem !== undefined && customer) {
             await tx.$queryRaw`SELECT id FROM customers WHERE id = ${customer.id} AND business_id = ${businessId} FOR NO KEY UPDATE`;
-          }
-          if (booking?.transaction_id) throw new ConflictException("Booking ini sudah dibayar");
-          if (booking && !PAYABLE_BOOKING_STATUSES.includes(booking.status)) {
-            throw new BadRequestException("Booking harus berstatus terkonfirmasi, dikerjakan, atau selesai sebelum dibayar");
-          }
-          if (booking) {
-            const bookingItems = await tx.bookingItem.findMany({ where: { booking_id: booking.id } });
-            const keyOf = (itemId: string, variantId?: string | null) => `${itemId}:${variantId ?? ""}`;
-            // Dijumlahkan per item+varian: satu layanan bisa terbagi ke beberapa baris (beda karyawan).
-            const required = new Map<string, Prisma.Decimal>();
-            for (const line of bookingItems) {
-              const key = keyOf(line.item_id, line.variant_id);
-              required.set(key, (required.get(key) ?? new Prisma.Decimal(0)).plus(line.quantity));
-            }
-            for (const [key, quantity] of required) {
-              const checkedOut = dto.items
-                .filter((line) => keyOf(line.item_id, line.variant_id) === key)
-                .reduce((sum, line) => sum.plus(String(line.quantity)), new Prisma.Decimal(0));
-              if (checkedOut.lessThan(quantity)) {
-                throw new BadRequestException("Keranjang transaksi belum mencakup seluruh item booking");
-              }
-            }
           }
 
           const settings = await tx.businessSetting.findFirst({ where: { business_id: businessId } });
@@ -411,10 +383,20 @@ export class SalesService {
           });
           if (!outlet) throw new NotFoundException("Outlet tidak ditemukan");
 
-          const customer = dto.customer_id
+          const requestedCustomer = dto.customer_id
             ? await tx.customer.findFirst({ where: { id: dto.customer_id, business_id: businessId, deleted_at: null } })
             : null;
-          if (dto.customer_id && !customer) throw new NotFoundException("Pelanggan tidak ditemukan");
+          if (dto.customer_id && !requestedCustomer) throw new NotFoundException("Pelanggan tidak ditemukan");
+
+          // Booking baru ditandai dibayar saat bill ditutup; selama terbuka bill ini yang memegangnya.
+          const booking = dto.booking_id
+            ? await this.lockPayableBooking(tx, businessId, dto.outlet_id, dto.booking_id, dto.items ?? [])
+            : null;
+          const customer =
+            requestedCustomer ??
+            (booking?.customer_id
+              ? await tx.customer.findFirst({ where: { id: booking.customer_id, business_id: businessId, deleted_at: null } })
+              : null);
 
           let tableId: string | null = null;
           if (dto.dining_table_id) {
@@ -457,6 +439,7 @@ export class SalesService {
               outlet_id: dto.outlet_id,
               cashier_id: cashierId,
               customer_id: customer?.id,
+              booking_id: booking?.id,
               dining_table_id: tableId,
               cash_drawer_session_id: openCashDrawerSession?.id,
               transaction_number: transactionNumber,
@@ -567,9 +550,10 @@ export class SalesService {
             delivery_fee: Prisma.Decimal | string;
             customer_id: string | null;
             dining_table_id: string | null;
+            booking_id: string | null;
           }>
         >`
-          SELECT id, status, outlet_id, subtotal, delivery_fee, customer_id, dining_table_id FROM transactions
+          SELECT id, status, outlet_id, subtotal, delivery_fee, customer_id, dining_table_id, booking_id FROM transactions
           WHERE id = ${transactionId} AND business_id = ${businessId}
           FOR UPDATE
         `;
@@ -579,6 +563,10 @@ export class SalesService {
 
         const customer = locked.customer_id
           ? await tx.customer.findFirst({ where: { id: locked.customer_id, business_id: businessId } })
+          : null;
+        // Booking bisa saja dibatalkan atau dibayar sejak bill dibuka — periksa ulang sebelum menerima uang.
+        const booking = locked.booking_id
+          ? await this.lockPayableBooking(tx, businessId, locked.outlet_id, locked.booking_id, null, transactionId)
           : null;
         if (dto.loyalty_points_to_redeem !== undefined && locked.customer_id) {
           await tx.$queryRaw`SELECT id FROM customers WHERE id = ${locked.customer_id} AND business_id = ${businessId} FOR NO KEY UPDATE`;
@@ -643,6 +631,9 @@ export class SalesService {
 
         if (locked.dining_table_id) {
           await tx.diningTable.update({ where: { id: locked.dining_table_id }, data: { status: "available" } });
+        }
+        if (booking) {
+          await tx.booking.update({ where: { id: booking.id }, data: { status: "completed", transaction_id: transactionId } });
         }
 
         return tx.transaction.findUniqueOrThrow({
@@ -1116,6 +1107,57 @@ export class SalesService {
     return { original, transaction, lines };
   }
 
+  /**
+   * Kunci booking yang akan dibayar: belum dibayar, statusnya boleh dibayar, tidak
+   * sedang dipegang bill terbuka lain, dan (bila `lines` diberikan) seluruh
+   * layanannya ada di keranjang.
+   */
+  private async lockPayableBooking(
+    tx: Prisma.TransactionClient,
+    businessId: string,
+    outletId: string,
+    bookingId: string,
+    lines: CreateTransactionItemDto[] | null,
+    ownBillId?: string,
+  ) {
+    const rows = await tx.$queryRaw<Array<{ id: string; status: string; customer_id: string | null; transaction_id: string | null }>>`
+      SELECT id, status, customer_id, transaction_id FROM bookings
+      WHERE id = ${bookingId} AND business_id = ${businessId} AND outlet_id = ${outletId}
+      FOR UPDATE
+    `;
+    const booking = rows[0];
+    if (!booking) throw new NotFoundException("Booking tidak ditemukan");
+    if (booking.transaction_id) throw new ConflictException("Booking ini sudah dibayar");
+    if (!PAYABLE_BOOKING_STATUSES.includes(booking.status)) {
+      throw new BadRequestException("Booking harus berstatus terkonfirmasi, dikerjakan, atau selesai sebelum dibayar");
+    }
+    const holder = await tx.transaction.findFirst({
+      where: { business_id: businessId, booking_id: bookingId, status: "open", ...(ownBillId ? { id: { not: ownBillId } } : {}) },
+      select: { transaction_number: true },
+    });
+    if (holder) throw new ConflictException(`Booking ini sedang ditahan di order ${holder.transaction_number}`);
+    if (lines) await this.assertBookingCovered(tx, bookingId, lines);
+    return booking;
+  }
+
+  private async assertBookingCovered(tx: Prisma.TransactionClient, bookingId: string, lines: CreateTransactionItemDto[]) {
+    const keyOf = (itemId: string, variantId?: string | null) => `${itemId}:${variantId ?? ""}`;
+    // Dijumlahkan per item+varian: satu layanan bisa terbagi ke beberapa baris (beda karyawan).
+    const required = new Map<string, Prisma.Decimal>();
+    for (const line of await tx.bookingItem.findMany({ where: { booking_id: bookingId } })) {
+      const key = keyOf(line.item_id, line.variant_id);
+      required.set(key, (required.get(key) ?? new Prisma.Decimal(0)).plus(line.quantity));
+    }
+    for (const [key, quantity] of required) {
+      const checkedOut = lines
+        .filter((line) => keyOf(line.item_id, line.variant_id) === key)
+        .reduce((sum, line) => sum.plus(String(line.quantity)), new Prisma.Decimal(0));
+      if (checkedOut.lessThan(quantity)) {
+        throw new BadRequestException("Keranjang transaksi belum mencakup seluruh item booking");
+      }
+    }
+  }
+
   private async reverseRedeemedPointsForRefund(
     tx: Prisma.TransactionClient,
     original: { id: string; customer_id: string | null; total: Prisma.Decimal },
@@ -1428,6 +1470,27 @@ export class SalesService {
   }
 
   /** Resolusi harga & data snapshot tiap baris item. Tidak menyentuh stok. */
+  /**
+   * HPP snapshot: barang berstok memakai HPP rata-rata bergerak di outlet penjual
+   * (dari penerimaan PO & transfer). Belum pernah terisi, resep, paket, atau
+   * jasa → HPP katalog.
+   */
+  private async resolveUnitCost(
+    tx: Prisma.TransactionClient,
+    outletId: string,
+    item: { id: string; item_type: string; track_stock: boolean; use_recipe: boolean },
+    variantId: string | null,
+    catalogCost: Prisma.Decimal,
+  ): Promise<Prisma.Decimal> {
+    if (!item.track_stock || item.use_recipe || item.item_type === "bundle") return catalogCost;
+    const stock = await tx.inventory.findFirst({
+      where: { outlet_id: outletId, item_id: item.id, variant_id: variantId },
+      select: { avg_cost: true },
+    });
+    const average = new Prisma.Decimal(stock?.avg_cost ?? 0);
+    return average.greaterThan(0) ? average : catalogCost;
+  }
+
   private async resolveLineItems(
     tx: Prisma.TransactionClient,
     businessId: string,
@@ -1507,9 +1570,10 @@ export class SalesService {
         }
       }
 
-      const unitCost = variant
+      const catalogCost = variant
         ? new Prisma.Decimal(item.cost_price).plus(variant.cost_adjustment)
         : new Prisma.Decimal(item.cost_price);
+      const unitCost = await this.resolveUnitCost(tx, outletId, item, variant?.id ?? null, catalogCost);
 
       // ── Modifier (topping, level pedas, dst) — divalidasi terhadap grup yang
       // terpasang di item ini, lalu price_adjustment ditambahkan ke unit_price. ──

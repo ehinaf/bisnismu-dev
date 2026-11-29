@@ -14,6 +14,7 @@ import { ReportService } from "../report/report.service";
 import { CommissionService } from "../commission/commission.service";
 import { StockOpnameService } from "../inventory/stock-opname.service";
 import { StockTransferService } from "../inventory/stock-transfer.service";
+import { ProcurementService } from "../procurement/procurement.service";
 import { OutletService } from "../tenant/outlet.service";
 import { PublicReceiptService } from "../public/public-receipt.service";
 import { SalesService } from "./sales.service";
@@ -82,6 +83,7 @@ describe("SalesService (integration)", () => {
     // Dokumen stok merujuk item & outlet tanpa cascade.
     await prisma.stockTransfer.deleteMany({ where: { business_id: businessId } });
     await prisma.stockOpname.deleteMany({ where: { outlet: { business_id: businessId } } });
+    await prisma.purchaseOrder.deleteMany({ where: { business_id: businessId } });
     await prisma.business.delete({ where: { id: businessId } });
     await prisma.$disconnect();
   });
@@ -1490,5 +1492,68 @@ describe("SalesService (integration)", () => {
 
     // Selisih saat dihitung −1 → 8 − 1 = 7
     expect(await stockOf(item.id, outlet.id)).toBe(7);
+  });
+
+  it("HPP penjualan memakai HPP rata-rata outlet setelah penerimaan PO; stok lama dinilai HPP katalog", async () => {
+    const procurement = new ProcurementService(prisma);
+    const outlet = await prisma.outlet.create({ data: { business_id: businessId, name: "Outlet HPP" } });
+    const item = await createItemWithStock("Item HPP", 10, 30000, outlet.id); // HPP katalog 6.000
+    const sell = () =>
+      service.createTransaction(businessId, cashierId, { ...buildDto(item.id, 1, 30000), outlet_id: outlet.id });
+    expect((await sell()).total_cost.toNumber()).toBe(6000);
+
+    const order = await procurement.createPurchaseOrder(businessId, actor(), {
+      outlet_id: outlet.id,
+      items: [{ item_id: item.id, quantity_ordered: 9, unit_cost: 18000 }],
+    });
+    await procurement.orderPurchaseOrder(businessId, actor(), order.id);
+    await procurement.receivePurchaseOrder(businessId, actor(), order.id, {
+      items: [{ id: order.items[0].id, quantity: 9 }],
+    });
+
+    // (9 × 6.000 + 9 × 18.000) / 18 = 12.000
+    const sale = await sell();
+    expect([sale.total_cost.toNumber(), sale.items[0].unit_cost_snapshot.toNumber()]).toEqual([12000, 12000]);
+  });
+
+  it("booking pada order ditahan: tidak bisa dibayar dua jalur, selesai saat ditutup, lepas saat dibatalkan", async () => {
+    const item = await createItemWithStock("Jasa Booking Ditahan", 10, 50000);
+    const customer = await prisma.customer.create({ data: { business_id: businessId, name: "Pelanggan Ditahan" } });
+    const booking = await prisma.booking.create({
+      data: {
+        business_id: businessId,
+        outlet_id: outletId,
+        customer_id: customer.id,
+        booking_number: `BKG-${randomUUID().slice(0, 8)}`,
+        scheduled_at: new Date(),
+        status: "confirmed",
+        items: { create: [{ item_id: item.id, quantity: 1 }] },
+      },
+    });
+    const state = async () => {
+      const row = await prisma.booking.findUniqueOrThrow({ where: { id: booking.id } });
+      return [row.status, row.transaction_id];
+    };
+    const order = { outlet_id: outletId, booking_id: booking.id, items: [{ item_id: item.id, quantity: 1 }] };
+    const pay = { payments: [{ payment_channel_id: qrisChannelId, amount: 50000 }] };
+
+    const bill = await service.openBill(businessId, cashierId, order);
+    expect(bill.customer_id).toBe(customer.id);
+    expect(await state()).toEqual(["confirmed", null]);
+    await expect(service.openBill(businessId, cashierId, order)).rejects.toThrow(/ditahan/);
+    await expect(service.createTransaction(businessId, cashierId, { ...order, ...pay })).rejects.toThrow(/ditahan/);
+
+    // Order dibatalkan → booking bisa dipakai lagi.
+    await service.voidTransaction(businessId, bill.id, "Batal order", actor());
+    const second = await service.openBill(businessId, cashierId, order);
+
+    // Booking dibatalkan saat order masih terbuka → penutupan ditolak.
+    await prisma.booking.update({ where: { id: booking.id }, data: { status: "cancelled" } });
+    await expect(service.closeBill(businessId, cashierId, second.id, pay)).rejects.toThrow(/Booking harus/);
+    await prisma.booking.update({ where: { id: booking.id }, data: { status: "in_progress" } });
+
+    await service.closeBill(businessId, cashierId, second.id, pay);
+    expect(await state()).toEqual(["completed", second.id]);
+    expect((await customerOf(customer.id)).visit_count).toBe(1);
   });
 });

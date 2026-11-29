@@ -8,6 +8,8 @@ import { CommissionQueryDto } from "./dto/commission-query.dto";
 import { PayCommissionDto } from "./dto/pay-commission.dto";
 import { CommissionService } from "./commission.service";
 
+const MANAGEMENT_ROLES: JwtPayload["role"][] = ["owner", "admin", "manager"];
+
 @UseGuards(JwtAuthGuard)
 @Controller("commissions")
 export class CommissionController {
@@ -15,16 +17,21 @@ export class CommissionController {
 
   @Get()
   list(@CurrentUser() user: JwtPayload, @Query() query: CommissionQueryDto) {
-    return this.commissionService.list(user.business_id, query.from, query.to, query.staff_id, query.status === "unpaid");
+    return this.commissionService.list(user.business_id, query.from, query.to, this.visibleStaff(user, query.staff_id), query.status === "unpaid");
   }
 
   @Get("summary")
   summary(@CurrentUser() user: JwtPayload, @Query("staff_id") staffId?: string) {
-    return this.commissionService.summary(user.business_id, staffId);
+    return this.commissionService.summary(user.business_id, this.visibleStaff(user, staffId));
+  }
+
+  /** Selain manajemen, tiap karyawan hanya boleh melihat komisinya sendiri. */
+  private visibleStaff(user: JwtPayload, requested?: string) {
+    return MANAGEMENT_ROLES.includes(user.role) ? requested : user.sub;
   }
 
   @UseGuards(RolesGuard)
-  @Roles("owner", "admin", "manager")
+  @Roles(...MANAGEMENT_ROLES)
   @Post("pay")
   markPaid(@CurrentUser() user: JwtPayload, @Body() dto: PayCommissionDto, @Ip() ip: string) {
     return this.commissionService.markPaid(user.business_id, { userId: user.sub, ip }, dto.user_id, dto.amount);

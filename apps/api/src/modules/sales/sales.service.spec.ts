@@ -84,7 +84,7 @@ function buildMockTx(overrides: Record<string, unknown> = {}) {
     voucherRedemption: { count: jest.fn().mockResolvedValue(0), create: jest.fn().mockResolvedValue({}) },
     bundleComponent: { findMany: jest.fn().mockResolvedValue([]) },
     recipe: { findMany: jest.fn().mockResolvedValue([]) },
-    inventory: { update: jest.fn().mockResolvedValue({}) },
+    inventory: { findFirst: jest.fn().mockResolvedValue(null), update: jest.fn().mockResolvedValue({}) },
     stockMovement: { create: jest.fn().mockResolvedValue({}) },
     payment: { create: jest.fn().mockResolvedValue({}) },
     auditLog: { create: jest.fn().mockResolvedValue({}) },
