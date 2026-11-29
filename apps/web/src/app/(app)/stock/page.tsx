@@ -53,6 +53,9 @@ export default function StockPage() {
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("name");
   const [selected, setSelected] = useState<InventoryRow | null>(null);
+  // Urutan daftar saat dialog dibuka — dibekukan supaya "Simpan & lanjut" tidak
+  // melompat ketika baris yang baru disimpan pindah posisi atau keluar dari filter.
+  const [queue, setQueue] = useState<string[]>([]);
 
   const load = useCallback(
     async (silent = false) => {
@@ -103,6 +106,23 @@ export default function StockPage() {
   function resetFilters() {
     setQuery("");
     setFilter("all");
+  }
+
+  function openAdjust(row: InventoryRow) {
+    setQueue(visible.map((r) => r.id));
+    setSelected(row);
+  }
+
+  const nextRow = selected
+    ? (queue
+        .slice(queue.indexOf(selected.id) + 1)
+        .map((id) => rows.find((r) => r.id === id))
+        .find(Boolean) ?? null)
+    : null;
+
+  function reloadStock() {
+    void load(true);
+    void refreshLowStock();
   }
 
   const identity = (r: InventoryRow) => (
@@ -181,7 +201,7 @@ export default function StockPage() {
           aria-label={`Sesuaikan stok ${rowName(r)}`}
           onClick={(e) => {
             e.stopPropagation();
-            setSelected(r);
+            openAdjust(r);
           }}
         >
           Sesuaikan
@@ -270,10 +290,7 @@ export default function StockPage() {
                   className="shrink-0 rounded-xl"
                   aria-label="Muat ulang stok"
                   disabled={refreshing}
-                  onClick={() => {
-                    void load(true);
-                    void refreshLowStock();
-                  }}
+                  onClick={reloadStock}
                 >
                   <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />
                 </Button>
@@ -315,7 +332,7 @@ export default function StockPage() {
               rows={visible}
               rowKey={(r) => r.id}
               rowLabel={rowName}
-              onRowClick={setSelected}
+              onRowClick={openAdjust}
               mobile={(r) => (
                 <span className="flex items-center justify-between gap-3">
                   {identity(r)}
@@ -341,13 +358,14 @@ export default function StockPage() {
       {outlet && (
         <StockAdjustDialog
           row={selected}
+          nextRow={nextRow}
           outletId={outlet.id}
           onClose={() => setSelected(null)}
-          onSaved={() => {
-            setSelected(null);
-            void load(true);
-            void refreshLowStock();
+          onSaved={(goNext) => {
+            setSelected(goNext ? nextRow : null);
+            reloadStock();
           }}
+          onReorderSaved={reloadStock}
         />
       )}
     </Page>
