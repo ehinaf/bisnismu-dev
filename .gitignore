@@ -45,3 +45,7 @@ temp/
 
 # Backup database lokal (deploy)
 backups/
+
+# Salinan lokal untuk Command Code (sumber: CLAUDE.md & .claude/)
+.commandcode/
+AGENTS.md
