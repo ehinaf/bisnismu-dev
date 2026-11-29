@@ -721,6 +721,8 @@ export interface ModifierGroupDetail {
   min_select: number;
   max_select: number;
   modifiers: ModifierDetail[];
+  /** Produk aktif yang memakai grup ini. */
+  item_modifier_groups: Array<{ item_id: string }>;
   _count: { item_modifier_groups: number };
 }
 

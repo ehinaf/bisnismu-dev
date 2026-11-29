@@ -246,7 +246,7 @@ export default function CatalogPage() {
         action={
           <>
             <Link href="/catalog/modifiers" className={buttonVariants({ variant: "outline" })}>
-              <ListChecks className="h-4 w-4" /> Modifier
+              <ListChecks className="h-4 w-4" /> Pilihan Tambahan
             </Link>
             <Button onClick={() => openEditor(null)}>
               <Plus className="h-4 w-4" /> Produk Baru

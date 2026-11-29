@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Ip, Param, Patch, Post, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Ip, Param, Patch, Post, Put, UseGuards } from "@nestjs/common";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { RolesGuard } from "../../common/guards/roles.guard";
 import { Roles } from "../../common/decorators/roles.decorator";
@@ -6,6 +6,8 @@ import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import type { JwtPayload } from "../../common/interfaces/jwt-payload.interface";
 import { ModifierGroupService } from "./modifier-group.service";
 import { ModifierService } from "./modifier.service";
+import { ItemModifierGroupService } from "./item-modifier-group.service";
+import { SetGroupItemsDto } from "./dto/set-group-items.dto";
 import { CreateModifierGroupDto } from "./dto/create-modifier-group.dto";
 import { UpdateModifierGroupDto } from "./dto/update-modifier-group.dto";
 import { CreateModifierDto } from "./dto/create-modifier.dto";
@@ -17,7 +19,15 @@ export class ModifierGroupController {
   constructor(
     private readonly modifierGroupService: ModifierGroupService,
     private readonly modifierService: ModifierService,
+    private readonly itemModifierGroupService: ItemModifierGroupService,
   ) {}
+
+  @UseGuards(RolesGuard)
+  @Roles("owner", "admin", "manager")
+  @Put(":id/items")
+  setItems(@CurrentUser() user: JwtPayload, @Param("id") id: string, @Body() dto: SetGroupItemsDto) {
+    return this.itemModifierGroupService.setItemsForGroup(user.business_id, id, dto.item_ids);
+  }
 
   @Get()
   list(@CurrentUser() user: JwtPayload) {

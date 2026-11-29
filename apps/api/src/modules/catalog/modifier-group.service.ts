@@ -35,8 +35,10 @@ const snapshot = (g: ModifierGroup) => ({
 });
 
 // Jumlah produk (belum dihapus) yang memakai grup — ditampilkan sebelum mengubah/menghapus.
+// item_modifier_groups: produk aktif pemakai grup, untuk ditampilkan & dipilih di halaman Modifier.
 const GROUP_INCLUDE = {
   modifiers: { orderBy: { name: "asc" } },
+  item_modifier_groups: { where: { item: { deleted_at: null, is_active: true } }, select: { item_id: true } },
   _count: { select: { item_modifier_groups: { where: { item: { deleted_at: null, is_active: true } } } } },
 } as const;
 

@@ -516,7 +516,7 @@ export function ItemOptionsModal({
 
 // Judul bagian: nama + lencana Wajib/Opsional (hijau ✓ bila sudah lengkap,
 // merah bila ditandai kurang) + aturan pilih.
-function SectionHeader({
+export function SectionHeader({
   title,
   rule,
   required = false,
@@ -577,7 +577,7 @@ function SectionHeader({
 
 // Baris opsi: indikator radio (pilih satu) / kotak centang (boleh beberapa),
 // nama, dan selisih harga di kanan.
-function OptionRow({
+export function OptionRow({
   kind,
   selected,
   dimmed = false,

@@ -1,9 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ListChecks, Plus, SearchX } from "lucide-react";
-import { ModifierDialog, type IngredientOption } from "@/components/catalog/modifier-dialog";
-import { ModifierGroupDialog } from "@/components/catalog/modifier-group-dialog";
+import { Plus, SearchX, TriangleAlert } from "lucide-react";
+import { ModifierGroupEditor, type EditorIngredient, type EditorProduct } from "@/components/catalog/modifier-group-editor";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -14,53 +13,40 @@ import { Page } from "@/components/ui/page";
 import { PageHeader } from "@/components/ui/page-header";
 import { RowMenu } from "@/components/ui/row-menu";
 import { SearchInput } from "@/components/ui/search-input";
-import { Skeleton, SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
+import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { apiClient, ApiError } from "@/lib/api-client";
-import { formatCurrency } from "@/lib/format";
 import { useManagementGuard } from "@/lib/hooks/use-management-guard";
+import { adjustmentText, GROUP_TEMPLATES, isBroken, minRequired, ruleText } from "@/lib/modifiers";
 import { toast } from "@/lib/stores/toast-store";
+import type { CatalogItem, Category, ItemDetail, ModifierGroupDetail } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import type { CatalogItem, ItemDetail, ModifierDetail, ModifierGroupDetail } from "@/lib/types";
 
-type Filter = "all" | "required" | "optional" | "broken";
+type Filter = "all" | "required" | "optional" | "unused" | "broken";
 
 const GRID = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] items-start gap-3";
+const MAX_CHIPS = 6;
+const MAX_PRODUCT_NAMES = 3;
 
-function ruleLabel(group: ModifierGroupDetail) {
-  if (group.selection_type === "single") return "Pilih satu";
-  if (!group.is_required) return `Maksimal ${group.max_select}`;
-  return group.min_select < group.max_select
-    ? `Pilih ${group.min_select}–${group.max_select}`
-    : `Pilih ${group.max_select}`;
-}
-
-function priceLabel(value: string) {
-  const amount = Number(value);
-  if (amount === 0) return "Gratis";
-  return `${amount > 0 ? "+" : "−"} ${formatCurrency(Math.abs(amount))}`;
-}
-
-/** Pilihan aktif kurang dari minimal → produk pemakai grup ini tidak bisa dijual. */
-const isBroken = (g: ModifierGroupDetail) => g.modifiers.filter((m) => m.is_active).length < g.min_select;
+const usedIn = (g: ModifierGroupDetail) => g.item_modifier_groups.length;
 
 function matches(group: ModifierGroupDetail, filter: Filter) {
-  if (filter === "required") return group.is_required;
-  if (filter === "optional") return !group.is_required;
+  if (filter === "required") return minRequired(group) > 0;
+  if (filter === "optional") return minRequired(group) === 0;
+  if (filter === "unused") return usedIn(group) === 0;
   if (filter === "broken") return isBroken(group);
   return true;
 }
+
+type EditorState = { group: ModifierGroupDetail | null; focusProducts?: boolean; key: number };
 
 export default function ModifiersPage() {
   const ready = useManagementGuard();
   const [groups, setGroups] = useState<ModifierGroupDetail[]>([]);
   const [items, setItems] = useState<Array<CatalogItem & ItemDetail>>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [groupForm, setGroupForm] = useState<{ group: ModifierGroupDetail | null } | null>(null);
-  const [modifierForm, setModifierForm] = useState<{
-    group: ModifierGroupDetail;
-    modifier: ModifierDetail | null;
-  } | null>(null);
+  const [editor, setEditor] = useState<EditorState | null>(null);
   const [pendingDelete, setPendingDelete] = useState<ModifierGroupDetail | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [query, setQuery] = useState("");
@@ -69,14 +55,16 @@ export default function ModifiersPage() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [rows, catalog] = await Promise.all([
+      const [rows, catalog, cats] = await Promise.all([
         apiClient.get<ModifierGroupDetail[]>("/catalog/modifier-groups"),
         apiClient.get<Array<CatalogItem & ItemDetail>>("/catalog/items"),
+        apiClient.get<Category[]>("/catalog/categories"),
       ]);
       setGroups(rows);
       setItems(catalog);
+      setCategories(cats);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Gagal memuat modifier.");
+      setError(err instanceof ApiError ? err.message : "Gagal memuat pilihan tambahan.");
     } finally {
       setLoading(false);
     }
@@ -86,19 +74,30 @@ export default function ModifiersPage() {
     if (ready) void load();
   }, [ready, load]);
 
-  const ingredients: IngredientOption[] = items.filter((i) => i.track_stock && i.variant_count === 0);
+  const categoryName = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
+  const itemName = useMemo(() => new Map(items.map((i) => [i.id, i.name])), [items]);
+  // Bahan baku tidak dijual dengan pilihan → tidak ditawarkan sebagai produk pemakai.
+  const products: EditorProduct[] = useMemo(
+    () =>
+      items
+        .filter((i) => i.item_type !== "ingredient")
+        .map((i) => ({ id: i.id, name: i.name, category: i.category_id ? (categoryName.get(i.category_id) ?? null) : null })),
+    [items, categoryName],
+  );
+  const ingredients: EditorIngredient[] = useMemo(
+    () => items.filter((i) => i.track_stock && i.variant_count === 0).map((i) => ({ id: i.id, name: i.name })),
+    [items],
+  );
 
-  async function toggleModifier(group: ModifierGroupDetail, modifier: ModifierDetail) {
-    try {
-      await apiClient.patch(`/catalog/modifier-groups/${group.id}/modifiers/${modifier.id}`, {
-        is_active: !modifier.is_active,
-      });
-      toast.success(modifier.is_active ? `${modifier.name} dinonaktifkan.` : `${modifier.name} diaktifkan.`);
-      void load();
-    } catch (err) {
-      toast.error(err instanceof ApiError ? err.message : "Gagal mengubah pilihan.");
-    }
-  }
+  const visible = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return groups.filter(
+      (g) => matches(g, filter) && (!q || [g.name, ...g.modifiers.map((m) => m.name)].some((v) => v.toLowerCase().includes(q))),
+    );
+  }, [groups, query, filter]);
+
+  const openEditor = (group: ModifierGroupDetail | null, focusProducts = false) =>
+    setEditor({ group, focusProducts, key: Date.now() });
 
   async function handleDelete() {
     if (!pendingDelete) return;
@@ -115,66 +114,58 @@ export default function ModifiersPage() {
     }
   }
 
-  const visible = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    return groups.filter(
-      (g) =>
-        matches(g, filter) &&
-        (!q || [g.name, ...g.modifiers.map((m) => m.name)].some((v) => v.toLowerCase().includes(q))),
-    );
-  }, [groups, query, filter]);
-
   if (!ready) return null;
 
-  const newGroup = (size?: "sm") => (
-    <Button size={size} onClick={() => setGroupForm({ group: null })}>
-      <Plus className="h-4 w-4" /> Grup Baru
-    </Button>
-  );
+  const unusedCount = groups.filter((g) => usedIn(g) === 0).length;
 
   return (
     <Page width="full">
       <PageHeader
-        title="Modifier"
-        description="Topping, level pedas, dan pilihan lain. Pasang grup ke produk lewat menu Produk → Ubah."
+        title="Pilihan Tambahan"
+        description="Topping, level pedas, suhu, dan pilihan lain yang ditanyakan kasir saat menjual produk."
         backHref="/catalog"
         backLabel="Produk"
-        action={newGroup()}
+        action={
+          <Button onClick={() => openEditor(null)}>
+            <Plus className="h-4 w-4" /> Grup Baru
+          </Button>
+        }
       />
 
       {error && <ErrorBanner message={error} onRetry={() => void load()} />}
 
       {loading ? (
-        <SkeletonRegion label="Memuat modifier" className={GRID}>
+        <SkeletonRegion label="Memuat pilihan tambahan" className={GRID}>
           {Array.from({ length: 3 }).map((_, i) => (
-            <div key={i} className="rounded-2xl border border-border bg-card">
-              <div className="flex flex-col gap-2 p-4">
-                <Skeleton className="h-4 w-32" />
-                <Skeleton className="h-3 w-44" />
+            <div key={i} className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-4">
+              <Skeleton className="h-4 w-32" />
+              <Skeleton className="h-3 w-44" />
+              <div className="flex gap-2">
+                <Skeleton className="h-7 w-20 rounded-full" />
+                <Skeleton className="h-7 w-24 rounded-full" />
+                <Skeleton className="h-7 w-16 rounded-full" />
               </div>
-              <SkeletonRows rows={3} className="border-t border-border" />
             </div>
           ))}
         </SkeletonRegion>
       ) : groups.length === 0 ? (
-        !error && (
-          <EmptyState
-            icon={ListChecks}
-            title="Belum ada grup modifier"
-            description="Contoh: grup Level Pedas (pilih satu) atau Topping (boleh lebih dari satu)."
-            action={newGroup("sm")}
-          />
-        )
+        !error && <Onboarding onCreate={() => openEditor(null)} />
       ) : (
         <>
-          <div className="flex flex-wrap items-center gap-3">
-            <SearchInput
-              value={query}
-              onChange={setQuery}
-              label="Cari modifier"
-              placeholder="Cari grup atau pilihan…"
-              className="w-full xl:w-[26rem]"
-            />
+          {unusedCount > 0 && filter !== "unused" && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-warning/40 bg-card px-4 py-3 text-sm">
+              <span className="flex items-center gap-2">
+                <TriangleAlert aria-hidden className="h-4 w-4 shrink-0 text-warning" />
+                {unusedCount} grup belum dipasang ke produk, jadi belum muncul di kasir.
+              </span>
+              <Button size="sm" variant="outline" onClick={() => setFilter("unused")}>
+                Lihat
+              </Button>
+            </div>
+          )}
+
+          <div className="flex flex-col gap-3">
+            <SearchInput value={query} onChange={setQuery} label="Cari pilihan" placeholder="Cari grup atau pilihan…" className="w-full xl:w-[26rem]" />
             <FilterChips
               label="Filter grup"
               value={filter}
@@ -183,12 +174,13 @@ export default function ModifiersPage() {
                 [
                   ["all", "Semua"],
                   ["required", "Wajib"],
-                  ["optional", "Opsional"],
+                  ["optional", "Boleh dilewati"],
+                  ["unused", "Belum dipasang"],
                   ["broken", "Perlu diperbaiki"],
                 ] as const
               )
                 .map(([value, label]) => ({ value, label, count: groups.filter((g) => matches(g, value)).length }))
-                .filter((o) => o.value !== "broken" || o.count > 0 || filter === "broken")}
+                .filter((o) => o.value === "all" || o.value === "required" || o.value === "optional" || o.count > 0 || filter === o.value)}
             />
           </div>
 
@@ -213,133 +205,38 @@ export default function ModifiersPage() {
           ) : (
             <ul className={GRID}>
               {visible.map((group) => (
-                <li
+                <GroupCard
                   key={group.id}
-                  className={cn("rounded-2xl border bg-card", isBroken(group) ? "border-warning/60" : "border-border")}
-                >
-                  <div className="flex items-start gap-2 py-3 pl-4 pr-2">
-                    <div className="min-w-0 flex-1">
-                      <h2 className="truncate text-base font-semibold">{group.name}</h2>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                        <Badge variant={group.is_required ? "default" : "muted"}>
-                          {group.is_required ? "Wajib" : "Opsional"}
-                        </Badge>
-                        <span className="text-xs text-muted-foreground">
-                          {ruleLabel(group)} · dipakai {group._count.item_modifier_groups} produk
-                        </span>
-                      </div>
-                    </div>
-                    <RowMenu
-                      label={`Aksi grup ${group.name}`}
-                      items={[
-                        { label: "Ubah grup", onSelect: () => setGroupForm({ group }) },
-                        { label: "Hapus grup", onSelect: () => setPendingDelete(group), destructive: true },
-                      ]}
-                    />
-                  </div>
-                  {isBroken(group) && (
-                    <p className="border-t border-border bg-warning/10 px-4 py-2 text-xs text-warning">
-                      Pilihan aktif kurang dari minimal {group.min_select} — produk yang memakai grup ini tidak bisa
-                      dijual.
-                    </p>
-                  )}
-                  {group.modifiers.length === 0 ? (
-                    <p className="border-t border-border px-4 py-3 text-sm text-muted-foreground">
-                      Belum ada pilihan di grup ini.
-                    </p>
-                  ) : (
-                    <ul className="divide-y divide-border border-t border-border">
-                      {group.modifiers.map((modifier) => {
-                        const ingredient = items.find((i) => i.id === modifier.ingredient_item_id);
-                        return (
-                          <li key={modifier.id} className="flex items-center gap-3 py-1.5 pl-4 pr-2">
-                            <button
-                              type="button"
-                              onClick={() => setModifierForm({ group, modifier })}
-                              className="min-w-0 flex-1 rounded-lg py-0.5 text-left hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                            >
-                              <span className="flex items-center gap-2">
-                                <span
-                                  className={cn(
-                                    "truncate text-sm font-medium",
-                                    !modifier.is_active && "text-muted-foreground",
-                                  )}
-                                >
-                                  {modifier.name}
-                                </span>
-                                {!modifier.is_active && <Badge variant="muted">Nonaktif</Badge>}
-                              </span>
-                              {modifier.ingredient_item_id && (
-                                <span className="block truncate text-xs text-muted-foreground">
-                                  Potong stok {ingredient?.name ?? "(bahan tidak tersedia)"} ×{" "}
-                                  {Number(modifier.ingredient_qty).toLocaleString("id-ID", {
-                                    maximumFractionDigits: 4,
-                                  })}
-                                </span>
-                              )}
-                            </button>
-                            <span className="shrink-0 text-sm tabular-nums text-muted-foreground">
-                              {priceLabel(modifier.price_adjustment)}
-                            </span>
-                            <RowMenu
-                              label={`Aksi ${modifier.name}`}
-                              items={[
-                                { label: "Ubah", onSelect: () => setModifierForm({ group, modifier }) },
-                                {
-                                  label: modifier.is_active ? "Nonaktifkan" : "Aktifkan",
-                                  onSelect: () => void toggleModifier(group, modifier),
-                                },
-                              ]}
-                            />
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                  <div className="border-t border-border p-2">
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      className="w-full rounded-lg text-primary"
-                      onClick={() => setModifierForm({ group, modifier: null })}
-                      aria-label={`Tambah pilihan ke ${group.name}`}
-                    >
-                      <Plus className="h-4 w-4" /> Tambah pilihan
-                    </Button>
-                  </div>
-                </li>
+                  group={group}
+                  itemName={(id) => itemName.get(id)}
+                  onOpen={() => openEditor(group)}
+                  onAttach={() => openEditor(group, true)}
+                  onDelete={() => setPendingDelete(group)}
+                />
               ))}
             </ul>
           )}
         </>
       )}
 
-      {groupForm && (
-        <ModifierGroupDialog
-          group={groupForm.group}
-          onClose={() => setGroupForm(null)}
-          onSaved={() => {
-            setGroupForm(null);
-            void load();
-          }}
-        />
-      )}
-      {modifierForm && (
-        <ModifierDialog
-          group={modifierForm.group}
-          modifier={modifierForm.modifier}
+      {editor && (
+        <ModifierGroupEditor
+          key={editor.key}
+          group={editor.group}
+          focusProducts={editor.focusProducts}
+          products={products}
           ingredients={ingredients}
-          onClose={() => setModifierForm(null)}
+          onClose={() => setEditor(null)}
           onSaved={() => {
-            setModifierForm(null);
+            setEditor(null);
             void load();
           }}
         />
       )}
       <ConfirmDialog
         open={!!pendingDelete}
-        title="Hapus grup modifier?"
-        description={`"${pendingDelete?.name ?? ""}" tidak akan muncul lagi di ${pendingDelete?._count.item_modifier_groups ?? 0} produk yang memakainya. Riwayat penjualan tetap tersimpan.`}
+        title="Hapus grup pilihan?"
+        description={`"${pendingDelete?.name ?? ""}" tidak akan muncul lagi di ${pendingDelete ? usedIn(pendingDelete) : 0} produk yang memakainya. Riwayat penjualan tetap tersimpan.`}
         confirmLabel="Hapus"
         destructive
         busy={deleting}
@@ -347,5 +244,118 @@ export default function ModifiersPage() {
         onClose={() => setPendingDelete(null)}
       />
     </Page>
+  );
+}
+
+function GroupCard({
+  group,
+  itemName,
+  onOpen,
+  onAttach,
+  onDelete,
+}: {
+  group: ModifierGroupDetail;
+  itemName: (id: string) => string | undefined;
+  onOpen: () => void;
+  onAttach: () => void;
+  onDelete: () => void;
+}) {
+  const broken = isBroken(group);
+  const required = minRequired(group) > 0;
+  const active = group.modifiers.filter((m) => m.is_active);
+  const inactive = group.modifiers.length - active.length;
+  const names = group.item_modifier_groups.map((l) => itemName(l.item_id)).filter((n): n is string => !!n);
+  const used = group.item_modifier_groups.length;
+
+  return (
+    <li className={cn("flex flex-col rounded-2xl border bg-card transition-colors hover:border-primary/50", broken ? "border-warning/60" : "border-border")}>
+      <div className="flex items-start gap-2 pb-3 pl-4 pr-2 pt-3">
+        <button type="button" onClick={onOpen} className="min-w-0 flex-1 rounded-lg text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          <h2 className="truncate text-base font-semibold">{group.name}</h2>
+          <span className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            <Badge variant={required ? "default" : "muted"}>{required ? "Wajib" : "Boleh dilewati"}</Badge>
+            <span className="text-xs text-muted-foreground">{ruleText(group)}</span>
+          </span>
+        </button>
+        <RowMenu
+          label={`Aksi grup ${group.name}`}
+          items={[
+            { label: "Ubah grup", onSelect: onOpen },
+            { label: "Pasang ke produk", onSelect: onAttach },
+            { label: "Hapus grup", onSelect: onDelete, destructive: true },
+          ]}
+        />
+      </div>
+
+      <button type="button" onClick={onOpen} className="flex flex-wrap gap-1.5 px-4 pb-3 text-left focus-visible:outline-none" tabIndex={-1}>
+        {active.length === 0 ? (
+          <span className="text-sm text-muted-foreground">Belum ada pilihan aktif.</span>
+        ) : (
+          <>
+            {active.slice(0, MAX_CHIPS).map((m) => (
+              <span key={m.id} className="inline-flex items-center gap-1 rounded-full border border-border bg-muted/40 px-2.5 py-1 text-xs">
+                <span className="font-medium">{m.name}</span>
+                {adjustmentText(m.price_adjustment) && <span className="tabular-nums text-muted-foreground">{adjustmentText(m.price_adjustment)}</span>}
+              </span>
+            ))}
+            {active.length > MAX_CHIPS && <span className="px-1 py-1 text-xs text-muted-foreground">+{active.length - MAX_CHIPS} lagi</span>}
+          </>
+        )}
+        {inactive > 0 && <span className="px-1 py-1 text-xs text-muted-foreground">· {inactive} nonaktif</span>}
+      </button>
+
+      {broken && (
+        <p className="border-t border-border bg-warning/10 px-4 py-2 text-xs text-warning">
+          Pilihan aktif kurang dari minimal {minRequired(group)} — produk pemakai grup ini tidak bisa dijual.
+        </p>
+      )}
+
+      <div className="mt-auto flex items-center justify-between gap-3 border-t border-border px-4 py-2.5">
+        {used === 0 ? (
+          <>
+            <span className="text-xs font-medium text-warning">Belum dipasang ke produk</span>
+            <Button size="sm" variant="outline" className="h-8 shrink-0" onClick={onAttach}>
+              Pasang ke produk
+            </Button>
+          </>
+        ) : (
+          <button type="button" onClick={onAttach} className="min-w-0 truncate text-left text-xs text-muted-foreground hover:text-primary">
+            Dipakai di <span className="font-medium text-foreground">{used} produk</span>
+            {names.length > 0 && `: ${names.slice(0, MAX_PRODUCT_NAMES).join(", ")}${used > MAX_PRODUCT_NAMES ? `, +${used - MAX_PRODUCT_NAMES}` : ""}`}
+          </button>
+        )}
+      </div>
+    </li>
+  );
+}
+
+/** Halaman kosong: jelaskan konsepnya lewat contoh, bukan definisi. */
+function Onboarding({ onCreate }: { onCreate: () => void }) {
+  return (
+    <div className="flex flex-col gap-5 rounded-2xl border border-dashed border-border bg-card px-6 py-8">
+      <div className="max-w-xl">
+        <h2 className="text-base font-semibold">Apa itu pilihan tambahan?</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
+          Pertanyaan yang muncul di kasir saat produk diketuk, mis. “Level pedasnya?” atau “Mau tambah topping?”. Buat satu grup,
+          lalu pasang ke produk mana saja.
+        </p>
+      </div>
+      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {GROUP_TEMPLATES.map((t) => (
+          <li key={t.name} className="rounded-xl border border-border p-3">
+            <p className="text-sm font-semibold">{t.name}</p>
+            <p className="text-xs text-muted-foreground">{t.hint}</p>
+            <p className="mt-2 text-xs text-muted-foreground">
+              {t.options.map((o) => `${o.name}${o.price ? ` ${adjustmentText(o.price)}` : ""}`).join(" · ")}
+            </p>
+          </li>
+        ))}
+      </ul>
+      <div>
+        <Button onClick={onCreate}>
+          <Plus className="h-4 w-4" /> Buat grup pertama
+        </Button>
+      </div>
+    </div>
   );
 }

@@ -199,7 +199,7 @@ export function PriceTiersSection({ itemId, onCountChange }: { itemId: string; o
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="tier-price">Harga satuan (Rp)</Label>
               <MoneyInput id="tier-price" placeholder="0" value={form.price} onValueChange={(price) => setForm({ ...form, price })} />
-              <p className="text-xs text-muted-foreground">Menggantikan harga normal; potongan atau tambahan modifier tetap dihitung.</p>
+              <p className="text-xs text-muted-foreground">Menggantikan harga normal; potongan atau tambahan dari pilihan tambahan tetap dihitung.</p>
             </div>
             {formError && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{formError}</p>}
             <div className="flex justify-end gap-2">
