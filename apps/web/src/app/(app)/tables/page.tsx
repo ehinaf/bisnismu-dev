@@ -1,9 +1,10 @@
 "use client";
 
-import { Skeleton, SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
+import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Button } from "@/components/ui/button";
+import Link from "next/link";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,7 +12,8 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Page } from "@/components/ui/page";
 import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
-import { ChevronRight, Clock, LayoutGrid, Plus, ReceiptText } from "lucide-react";
+import { Clock, LayoutGrid, Plus, ShoppingCart } from "lucide-react";
+import { HeldOrdersBoard } from "@/components/orders/held-orders-board";
 import { apiClient, ApiError } from "@/lib/api-client";
 import { getUser } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -19,6 +21,7 @@ import { formatCurrency } from "@/lib/format";
 import { elapsedLabel } from "@/lib/elapsed";
 import { formatQuantity } from "@/lib/stock";
 import { addMoney } from "@/lib/money";
+import { useOpenOrdersCount } from "@/lib/hooks/use-open-orders-count";
 import { useActiveOutlet, useOutletStore } from "@/lib/stores/outlet-store";
 import { useBusinessSettings } from "@/lib/stores/settings-store";
 import type { DiningTable, OpenBillTransaction } from "@/lib/types";
@@ -52,7 +55,10 @@ export default function TablesPage() {
   const [tables, setTables] = useState<DiningTable[]>([]);
   const [openBills, setOpenBills] = useState<OpenBillTransaction[]>([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const { setCount: setOpenOrdersCount } = useOpenOrdersCount();
 
   const [formOpen, setFormOpen] = useState(false);
   const [newTable, setNewTable] = useState({ name: "", area: "", capacity: "" });
@@ -63,21 +69,27 @@ export default function TablesPage() {
     setCanManage(!!user && MANAGEMENT_ROLES.includes(user.role));
   }, []);
 
-  async function loadAll() {
+  // silent = muat ulang di latar (otomatis / tombol muat ulang) tanpa skeleton.
+  async function loadAll(silent = false) {
     if (!outlet) return;
-    setLoading(true);
+    if (silent) setRefreshing(true);
+    else setLoading(true);
     setError(null);
     try {
       const [tableList, bills] = await Promise.all([
-        apiClient.get<DiningTable[]>(`/tenant/outlets/${outlet.id}/tables`),
+        tablesEnabled ? apiClient.get<DiningTable[]>(`/tenant/outlets/${outlet.id}/tables`) : Promise.resolve([]),
         apiClient.get<OpenBillTransaction[]>(`/transactions/open?outlet_id=${outlet.id}`),
       ]);
       setTables(tableList);
       setOpenBills(bills);
+      setOpenOrdersCount(bills.length);
+      setUpdatedAt(Date.now());
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Gagal memuat meja.");
+      // Gagal muat ulang di latar: data lama tetap tampil, cukup beri tahu.
+      setError(err instanceof ApiError ? err.message : tablesEnabled ? "Gagal memuat meja." : "Gagal memuat order.");
     } finally {
       setLoading(false);
+      setRefreshing(false);
     }
   }
 
@@ -85,7 +97,23 @@ export default function TablesPage() {
     if (outlet) loadAll();
     else if (outletsLoaded) setLoading(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [outlet?.id, outletsLoaded]);
+  }, [outlet?.id, outletsLoaded, tablesEnabled]);
+
+  // Order bisa ditahan/dibayar dari perangkat kasir lain — segarkan tiap 30 detik
+  // selama tab terlihat, dan langsung saat tab kembali aktif.
+  useEffect(() => {
+    if (!outlet) return;
+    const refresh = () => {
+      if (document.visibilityState === "visible") void loadAll(true);
+    };
+    const timer = setInterval(refresh, 30_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [outlet?.id, tablesEnabled]);
 
   const walkInBills = openBills.filter((b) => !b.dining_table_id);
 
@@ -123,16 +151,25 @@ export default function TablesPage() {
   }
 
   return (
-    <Page width="wide">
+    <Page width="full">
       <PageHeader
         title={tablesEnabled ? "Meja & Order" : "Hold Order"}
-        description={tablesEnabled ? "Denah meja, open bill dine-in, dan order yang ditahan" : "Order yang ditahan di kasir (F8) — lanjutkan, tambah item, atau bayar"}
+        description={
+          tablesEnabled
+            ? "Denah meja, open bill dine-in, dan order yang ditahan"
+            : "Pesanan yang disimpan sementara dari kasir (F8) — tambah item, bayar, atau batalkan"
+        }
         action={
-          canManage &&
-          tablesEnabled && (
-            <Button onClick={() => setFormOpen((v) => !v)}>
-              <Plus className="h-4 w-4" /> Meja Baru
-            </Button>
+          tablesEnabled ? (
+            canManage && (
+              <Button onClick={() => setFormOpen((v) => !v)}>
+                <Plus className="h-4 w-4" /> Meja Baru
+              </Button>
+            )
+          ) : (
+            <Link href="/transactions" className={buttonVariants({ variant: "outline" })}>
+              <ShoppingCart className="h-4 w-4" /> Ke Kasir
+            </Link>
           )
         }
       />
@@ -183,14 +220,17 @@ export default function TablesPage() {
         </Card>
       )}
 
-      {loading && !tablesEnabled ? (
-        <Card>
-          <CardContent className="p-0">
-            <SkeletonRegion label="Memuat order">
-              <SkeletonRows rows={4} />
-            </SkeletonRegion>
-          </CardContent>
-        </Card>
+      {!tablesEnabled ? (
+        <HeldOrdersBoard
+          mode="page"
+          // Tanpa fitur meja semua open bill tampil (termasuk sisa bill meja bila fitur baru dimatikan).
+          bills={openBills}
+          loading={loading}
+          refreshing={refreshing}
+          updatedAt={updatedAt}
+          now={now}
+          onRefresh={() => void loadAll(true)}
+        />
       ) : loading ? (
         <SkeletonRegion label="Memuat meja" className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-3">
           {Array.from({ length: 8 }).map((_, i) => (
@@ -211,49 +251,17 @@ export default function TablesPage() {
         </SkeletonRegion>
       ) : (
         <>
-          {(walkInBills.length > 0 || !tablesEnabled) && (
-            <section className="flex flex-col gap-2">
-              {tablesEnabled && <h2 className="text-sm font-semibold">Order tanpa meja</h2>}
-              {walkInBills.length === 0 ? (
-                <EmptyState
-                  icon={ReceiptText}
-                  title="Belum ada order yang ditahan"
-                  description="Tekan Hold Order (F8) di kasir untuk menahan pesanan dan membayarnya nanti."
-                />
-              ) : (
-                <Card>
-                  <CardContent className="divide-y divide-border p-0">
-                    {walkInBills.map((bill) => (
-                      <button
-                        key={bill.id}
-                        type="button"
-                        onClick={() => router.push(`/tables/order-${bill.id}`)}
-                        className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-muted/40"
-                      >
-                        <div className="min-w-0 flex-1">
-                          <p className="flex items-center gap-2 text-sm font-medium">
-                            <span className="truncate">{bill.transaction_number}</span>
-                            <span className="inline-flex shrink-0 items-center gap-1 text-xs font-normal text-muted-foreground">
-                              <Clock aria-hidden className="h-3 w-3" />
-                              {elapsedLabel(bill.created_at, now)}
-                            </span>
-                          </p>
-                          <p className="truncate text-xs text-muted-foreground">
-                            {bill.items.map((i) => `${i.item_name_snapshot} ×${formatQuantity(i.quantity)}`).join(", ")}
-                          </p>
-                        </div>
-                        <span className="text-sm font-semibold tabular-nums">{formatCurrency(bill.total)}</span>
-                        <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
-                      </button>
-                    ))}
-                  </CardContent>
-                </Card>
-              )}
-            </section>
-          )}
+          <HeldOrdersBoard
+            mode="section"
+            bills={walkInBills}
+            loading={false}
+            refreshing={refreshing}
+            updatedAt={updatedAt}
+            now={now}
+            onRefresh={() => void loadAll(true)}
+          />
 
-          {tablesEnabled &&
-            (tables.length === 0 ? (
+          {tables.length === 0 ? (
               <EmptyState
                 icon={LayoutGrid}
                 title="Belum ada meja"
@@ -319,7 +327,7 @@ export default function TablesPage() {
                   );
                 })}
               </div>
-            ))}
+            )}
         </>
       )}
     </Page>

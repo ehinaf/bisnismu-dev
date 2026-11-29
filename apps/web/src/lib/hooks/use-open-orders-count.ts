@@ -37,5 +37,6 @@ export function useOpenOrdersCount() {
     void refresh();
   }, [refresh]);
 
-  return { count, refresh };
+  // setCount: halaman yang sudah memuat daftar open bill cukup menyetel angkanya.
+  return { count, refresh, setCount };
 }

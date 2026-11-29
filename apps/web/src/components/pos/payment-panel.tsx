@@ -638,7 +638,7 @@ export function PaymentPanel({
 
 // Kotak metode bayar (ala contoh: Tunai / QRIS / Kartu) — ikon + nama, terpilih
 // = bingkai & latar biru + tanda centang.
-function MethodTile({
+export function MethodTile({
   icon: Icon,
   label,
   selected,
@@ -663,7 +663,7 @@ function MethodTile({
         disabled={disabled}
         onClick={onClick}
         className={cn(
-          "relative flex h-[3.75rem] flex-col items-center justify-center gap-1 rounded-xl border px-2 text-sm font-medium transition-colors",
+          "relative flex h-[3.75rem] w-full flex-col items-center justify-center gap-1 rounded-xl border px-2 text-sm font-medium transition-colors",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           selected
             ? tone === "warning"
@@ -705,7 +705,7 @@ function MethodTile({
 }
 
 // Pecahan uang cepat: "Uang Pas" + nominal yang lazim diberikan pembeli.
-function QuickCash({
+export function QuickCash({
   amounts,
   current,
   onPick,
