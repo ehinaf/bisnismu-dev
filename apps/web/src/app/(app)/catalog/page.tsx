@@ -20,6 +20,7 @@ import { formatCurrency } from "@/lib/format";
 import { useActiveOutlet } from "@/lib/stores/outlet-store";
 import { toast } from "@/lib/stores/toast-store";
 import { VariantsSection } from "@/components/catalog/variants-section";
+import { RecipeCompositionSection } from "@/components/catalog/recipe-composition-section";
 import type { Category, ItemDetail, ItemType, PricingType, Unit } from "@/lib/types";
 
 const MANAGEMENT_ROLES = ["owner", "admin", "manager"];
@@ -51,6 +52,7 @@ interface FormState {
   item_type: ItemType;
   pricing_type: PricingType;
   track_stock: boolean;
+  use_recipe: boolean;
   initial_stock: string;
 }
 
@@ -66,6 +68,7 @@ const EMPTY_FORM: FormState = {
   item_type: "product",
   pricing_type: "fixed",
   track_stock: true,
+  use_recipe: false,
   initial_stock: "0",
 };
 
@@ -143,6 +146,7 @@ export default function CatalogPage() {
       item_type: item.item_type,
       pricing_type: item.pricing_type,
       track_stock: item.track_stock,
+      use_recipe: item.use_recipe,
       initial_stock: "0",
     });
     setFormOpen(true);
@@ -188,6 +192,7 @@ export default function CatalogPage() {
         item_type: form.item_type,
         pricing_type: form.pricing_type,
         track_stock: form.track_stock,
+        use_recipe: form.item_type !== "bundle" && form.use_recipe,
       };
 
       let item: ItemDetail;
@@ -360,7 +365,7 @@ export default function CatalogPage() {
                 <Select
                   id="item_type"
                   value={form.item_type}
-                  onChange={(e) => setForm((f) => ({ ...f, item_type: e.target.value as ItemType }))}
+                  onChange={(e) => setForm((f) => ({ ...f, item_type: e.target.value as ItemType, use_recipe: e.target.value === "bundle" ? false : f.use_recipe }))}
                 >
                   {Object.entries(ITEM_TYPE_LABEL).map(([value, label]) => (
                     <option key={value} value={value}>
@@ -413,6 +418,17 @@ export default function CatalogPage() {
                 Lacak stok produk ini
               </label>
 
+              {form.item_type !== "bundle" && (
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={form.use_recipe}
+                    onChange={(e) => setForm((f) => ({ ...f, use_recipe: e.target.checked }))}
+                  />
+                  Kurangi stok bahan baku dari resep saat dijual
+                </label>
+              )}
+
               {!form.id && form.track_stock && (
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="initial_stock">Stok Awal</Label>
@@ -429,6 +445,10 @@ export default function CatalogPage() {
 
             {form.id && (
               <VariantsSection itemId={form.id} basePrice={Number(form.base_price) || 0} trackStock={form.track_stock} />
+            )}
+
+            {form.id && (form.item_type === "bundle" || form.use_recipe) && (
+              <RecipeCompositionSection itemId={form.id} itemType={form.item_type} />
             )}
 
             <div className="flex gap-2">

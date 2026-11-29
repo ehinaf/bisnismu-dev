@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Ip, Param, Patch, Post, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Ip, Param, Patch, Post, Put, UseGuards } from "@nestjs/common";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { RolesGuard } from "../../common/guards/roles.guard";
 import { Roles } from "../../common/decorators/roles.decorator";
@@ -14,6 +14,9 @@ import { CreateVariantDto } from "./dto/create-variant.dto";
 import { UpdateVariantDto } from "./dto/update-variant.dto";
 import { CreatePriceTierDto } from "./dto/create-price-tier.dto";
 import { UpdatePriceTierDto } from "./dto/update-price-tier.dto";
+import { RecipeService } from "./recipe.service";
+import { SetRecipeDto } from "./dto/set-recipe.dto";
+import { SetBundleComponentsDto } from "./dto/set-bundle-components.dto";
 
 @UseGuards(JwtAuthGuard)
 @Controller("catalog/items")
@@ -23,6 +26,7 @@ export class ItemController {
     private readonly variantService: VariantService,
     private readonly priceTierService: PriceTierService,
     private readonly itemModifierGroupService: ItemModifierGroupService,
+    private readonly recipeService: RecipeService,
   ) {}
 
   @Get()
@@ -115,6 +119,30 @@ export class ItemController {
     @Body() dto: UpdatePriceTierDto,
   ) {
     return this.priceTierService.update(user.business_id, id, tierId, dto);
+  }
+
+  @Get(":id/recipe")
+  listRecipe(@CurrentUser() user: JwtPayload, @Param("id") id: string) {
+    return this.recipeService.listRecipe(user.business_id, id);
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles("owner", "admin", "manager")
+  @Put(":id/recipe")
+  setRecipe(@CurrentUser() user: JwtPayload, @Param("id") id: string, @Body() dto: SetRecipeDto) {
+    return this.recipeService.setRecipe(user.business_id, id, dto, user.sub);
+  }
+
+  @Get(":id/bundle-components")
+  listBundleComponents(@CurrentUser() user: JwtPayload, @Param("id") id: string) {
+    return this.recipeService.listBundleComponents(user.business_id, id);
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles("owner", "admin", "manager")
+  @Put(":id/bundle-components")
+  setBundleComponents(@CurrentUser() user: JwtPayload, @Param("id") id: string, @Body() dto: SetBundleComponentsDto) {
+    return this.recipeService.setBundleComponents(user.business_id, id, dto, user.sub);
   }
 
   @Get(":id/modifier-groups")
