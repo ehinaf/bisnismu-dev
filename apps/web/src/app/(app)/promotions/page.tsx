@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { PromoListSkeleton } from "@/components/promotions/promo-list";
 import { DiscountsPanel } from "@/components/promotions/discounts-panel";
 import { VouchersPanel } from "@/components/promotions/vouchers-panel";
 import { Page } from "@/components/ui/page";
@@ -35,13 +36,17 @@ export default function PromotionsPage() {
       .catch(() => setTimeZone("Asia/Jakarta"));
   }, [router]);
 
-  if (!timeZone) return null;
-
   return (
-    <Page width="wide">
-      <PageHeader title="Promo / Diskon" description="Berlaku untuk semua outlet" />
+    <Page width="full">
+      <PageHeader title="Promo / Diskon" description="Promo otomatis dan kode voucher — berlaku untuk semua outlet" />
       <Tabs items={TABS} value={tab} onChange={setTab} />
-      {tab === "discounts" ? <DiscountsPanel timeZone={timeZone} /> : <VouchersPanel timeZone={timeZone} />}
+      {!timeZone ? (
+        <PromoListSkeleton label="Memuat promo" />
+      ) : tab === "discounts" ? (
+        <DiscountsPanel timeZone={timeZone} />
+      ) : (
+        <VouchersPanel timeZone={timeZone} />
+      )}
     </Page>
   );
 }

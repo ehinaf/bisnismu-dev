@@ -1,70 +1,66 @@
 "use client";
 
-import { SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
-import { useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
-import { PackagePlus, Plus } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { PackagePlus, Plus, SearchX, Truck } from "lucide-react";
+import { PurchaseOrderDetailModal } from "@/components/purchases/po-detail-modal";
+import { PurchaseOrderFormModal } from "@/components/purchases/po-form-modal";
+import { ReceiveModal } from "@/components/purchases/receive-modal";
+import { SupplierFormModal } from "@/components/purchases/supplier-form-modal";
+import { AvatarBlock } from "@/components/ui/avatar-block";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
+import { DataTable, DataTableSkeleton, ResultCount, type Column } from "@/components/ui/data-table";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Modal } from "@/components/ui/modal";
+import { ErrorBanner } from "@/components/ui/error-banner";
+import { FilterChips } from "@/components/ui/filter-chips";
 import { Page } from "@/components/ui/page";
 import { PageHeader } from "@/components/ui/page-header";
-import { Select } from "@/components/ui/select";
+import { SearchInput } from "@/components/ui/search-input";
+import { SkeletonStatCards } from "@/components/ui/skeleton";
+import { StatCard } from "@/components/ui/stat-card";
 import { Tabs } from "@/components/ui/tabs";
 import { apiClient, ApiError } from "@/lib/api-client";
-import { getUser } from "@/lib/auth";
 import { formatCurrency } from "@/lib/format";
+import { useManagementGuard } from "@/lib/hooks/use-management-guard";
+import { addMoney } from "@/lib/money";
+import { canCancelOrder, canReceiveOrder, completeLines, lineName, PO_STATUS, shortDateTime } from "@/lib/purchases";
 import { useActiveOutlet } from "@/lib/stores/outlet-store";
 import { toast } from "@/lib/stores/toast-store";
-import type { ItemDetail, ItemVariant, Outlet, PurchaseOrder, PurchaseOrderStatus, Supplier } from "@/lib/types";
-import { multiplyMoney, subtractMoney } from "@/lib/money";
+import type { ItemDetail, Outlet, PurchaseOrder, Supplier } from "@/lib/types";
 
-const MANAGEMENT_ROLES = ["owner", "admin", "manager"];
-const STATUS_LABEL: Record<PurchaseOrderStatus, string> = { draft: "Draf", ordered: "Dipesan", partially_received: "Diterima sebagian", received: "Diterima", cancelled: "Dibatalkan" };
+type Filter = "all" | "draft" | "incoming" | "received" | "cancelled";
+
+function matches(order: PurchaseOrder, filter: Filter) {
+  if (filter === "all") return true;
+  if (filter === "incoming") return canReceiveOrder(order);
+  return order.status === filter;
+}
 
 export default function PurchasesPage() {
-  const router = useRouter();
+  const ready = useManagementGuard();
   const activeOutlet = useActiveOutlet();
-  const [ready, setReady] = useState(false);
   const [tab, setTab] = useState("orders");
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [orders, setOrders] = useState<PurchaseOrder[]>([]);
   const [outlets, setOutlets] = useState<Outlet[]>([]);
   const [items, setItems] = useState<ItemDetail[]>([]);
-  const [variants, setVariants] = useState<ItemVariant[]>([]);
   const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [supplierModal, setSupplierModal] = useState(false);
-  const [poModal, setPoModal] = useState(false);
-  const [supplierName, setSupplierName] = useState("");
-  const [supplierPhone, setSupplierPhone] = useState("");
-  const [supplierEmail, setSupplierEmail] = useState("");
-  const [outletId, setOutletId] = useState(activeOutlet?.id ?? "");
-  const [supplierId, setSupplierId] = useState("");
-  const [poItemId, setPoItemId] = useState("");
-  const [poVariantId, setPoVariantId] = useState("");
-  const [poQuantity, setPoQuantity] = useState("1");
-  const [unitCost, setUnitCost] = useState("");
-  const [poLines, setPoLines] = useState<Array<{ item_id: string; variant_id?: string; quantity_ordered: number; unit_cost: number; label: string }>>([]);
-  const [receiveModal, setReceiveModal] = useState<PurchaseOrder | null>(null);
-  const [receiveQuantities, setReceiveQuantities] = useState<Record<string, string>>({});
 
-  useEffect(() => {
-    const user = getUser();
-    if (!user || !MANAGEMENT_ROLES.includes(user.role)) {
-      router.replace("/transactions");
-      return;
-    }
-    setReady(true);
-  }, [router]);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<Filter>("all");
+  const [supplierQuery, setSupplierQuery] = useState("");
+
+  const [creating, setCreating] = useState(false);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [receiving, setReceiving] = useState<PurchaseOrder | null>(null);
+  const [pendingCancel, setPendingCancel] = useState<PurchaseOrder | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [supplierForm, setSupplierForm] = useState<{ supplier: Supplier | null } | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<Supplier | null>(null);
 
   const load = useCallback(async () => {
-    setLoading(true);
     setError(null);
     try {
       const [supplierList, orderList, outletList, itemList] = await Promise.all([
@@ -75,8 +71,8 @@ export default function PurchasesPage() {
       ]);
       setSuppliers(supplierList);
       setOrders(orderList);
-      setOutlets(outletList.filter((outlet) => outlet.is_active));
-      setItems(itemList.filter((item) => item.track_stock));
+      setOutlets(outletList.filter((o) => o.is_active));
+      setItems(itemList.filter((i) => i.track_stock));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal memuat data pembelian.");
     } finally {
@@ -88,109 +84,423 @@ export default function PurchasesPage() {
     if (ready) void load();
   }, [ready, load]);
 
-  useEffect(() => setOutletId(activeOutlet?.id ?? ""), [activeOutlet?.id]);
-
-  useEffect(() => {
-    if (!poItemId) {
-      setVariants([]);
-      setPoVariantId("");
-      return;
-    }
-    let active = true;
-    apiClient.get<ItemVariant[]>(`/catalog/items/${poItemId}/variants`).then((result) => {
-      if (active) setVariants(result.filter((variant) => variant.is_active));
-    }).catch(() => { if (active) setVariants([]); });
-    return () => { active = false; };
-  }, [poItemId]);
-
-  async function saveSupplier() {
-    if (!supplierName.trim()) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await apiClient.post("/procurement/suppliers", { name: supplierName.trim(), phone: supplierPhone || undefined, email: supplierEmail || undefined });
-      setSupplierModal(false);
-      setSupplierName(""); setSupplierPhone(""); setSupplierEmail("");
-      toast.success("Supplier ditambahkan.");
-      await load();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Gagal menyimpan supplier.");
-    } finally { setSaving(false); }
-  }
-
-  function addPoLine() {
-    const item = items.find((candidate) => candidate.id === poItemId);
-    const variant = variants.find((candidate) => candidate.id === poVariantId);
-    if (!item || Number(poQuantity) <= 0 || Number(unitCost) <= 0) return setError("Pilih item, lalu isi jumlah dan HPP lebih dari nol.");
-    const key = `${item.id}:${variant?.id ?? ""}`;
-    if (poLines.some((line) => `${line.item_id}:${line.variant_id ?? ""}` === key)) return setError("Item/varian sudah ada di PO ini.");
-    setPoLines((current) => [...current, { item_id: item.id, variant_id: variant?.id, quantity_ordered: Number(poQuantity), unit_cost: Number(unitCost), label: `${item.name}${variant ? ` · ${variant.name}` : ""}` }]);
-    setPoItemId(""); setPoVariantId(""); setPoQuantity("1"); setUnitCost("");
-  }
-
-  async function createOrder() {
-    if (!outletId || poLines.length === 0) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await apiClient.post("/procurement/purchase-orders", { outlet_id: outletId, supplier_id: supplierId || undefined, items: poLines.map(({ item_id, variant_id, quantity_ordered, unit_cost }) => ({ item_id, variant_id, quantity_ordered, unit_cost })) });
-      setPoModal(false); setPoLines([]); setSupplierId("");
-      toast.success("Draf purchase order dibuat.");
-      await load();
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Gagal membuat purchase order.");
-    } finally { setSaving(false); }
-  }
-
   async function mutateOrder(order: PurchaseOrder, action: "order" | "cancel") {
-    setError(null);
+    setBusy(true);
     try {
       await apiClient.post(`/procurement/purchase-orders/${order.id}/${action}`);
       toast.success(action === "order" ? "PO ditandai sudah dipesan." : "PO dibatalkan.");
       await load();
-    } catch (err) { setError(err instanceof ApiError ? err.message : "Gagal memperbarui PO."); }
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Gagal memperbarui PO.");
+    } finally {
+      setBusy(false);
+      setPendingCancel(null);
+    }
   }
 
-  function openReceive(order: PurchaseOrder) {
-    setReceiveQuantities(Object.fromEntries(order.items.map((line) => [line.id, String(Math.max(0, subtractMoney(line.quantity_ordered, line.quantity_received)))])));
-    setError(null);
-    setReceiveModal(order);
-  }
-
-  async function receiveOrder() {
-    if (!receiveModal) return;
-    const receivedLines = receiveModal.items.map((line) => ({ id: line.id, quantity: Number(receiveQuantities[line.id] ?? 0) })).filter((line) => line.quantity > 0);
-    if (receivedLines.length === 0) return setError("Masukkan jumlah barang yang diterima.");
-    setSaving(true);
-    setError(null);
+  async function deleteSupplier() {
+    if (!pendingDelete) return;
+    setBusy(true);
     try {
-      await apiClient.post(`/procurement/purchase-orders/${receiveModal.id}/receive`, { items: receivedLines });
-      setReceiveModal(null);
-      toast.success("Penerimaan barang dicatat; stok dan HPP diperbarui.");
+      await apiClient.delete(`/procurement/suppliers/${pendingDelete.id}`);
+      toast.success("Supplier dihapus.");
       await load();
-    } catch (err) { setError(err instanceof ApiError ? err.message : "Gagal mencatat penerimaan barang."); }
-    finally { setSaving(false); }
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Gagal menghapus supplier.");
+    } finally {
+      setBusy(false);
+      setPendingDelete(null);
+    }
   }
+
+  const stats = useMemo(() => {
+    const incoming = orders.filter(canReceiveOrder);
+    const drafts = orders.filter((o) => o.status === "draft");
+    const received = orders.filter((o) => o.status === "received");
+    return {
+      incoming: incoming.length,
+      incomingValue: addMoney(...incoming.map((o) => o.total_amount)),
+      drafts: drafts.length,
+      draftValue: addMoney(...drafts.map((o) => o.total_amount)),
+      received: received.length,
+      receivedValue: addMoney(...received.map((o) => o.total_amount)),
+    };
+  }, [orders]);
+
+  const visibleOrders = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return orders.filter(
+      (o) =>
+        matches(o, filter) &&
+        (!q ||
+          [o.po_number, o.supplier?.name, o.outlet.name, ...o.items.map(lineName)].some((v) =>
+            v?.toLowerCase().includes(q),
+          )),
+    );
+  }, [orders, query, filter]);
+
+  const visibleSuppliers = useMemo(() => {
+    const q = supplierQuery.trim().toLowerCase();
+    return suppliers.filter(
+      (s) => !q || [s.name, s.contact_person, s.phone, s.email].some((v) => v?.toLowerCase().includes(q)),
+    );
+  }, [suppliers, supplierQuery]);
+
+  const filtered = query.trim() !== "" || filter !== "all";
+  function resetFilters() {
+    setQuery("");
+    setFilter("all");
+  }
+
+  const detail = orders.find((o) => o.id === detailId) ?? null;
+
+  const statusBadge = (o: PurchaseOrder) => (
+    <Badge variant={PO_STATUS[o.status].variant}>
+      <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-current" />
+      {PO_STATUS[o.status].label}
+    </Badge>
+  );
+
+  const itemSummary = (o: PurchaseOrder) => {
+    const names = o.items.slice(0, 2).map(lineName).join(", ");
+    return o.items.length > 2 ? `${names} +${o.items.length - 2} lainnya` : names;
+  };
+
+  const orderColumns: Array<Column<PurchaseOrder>> = [
+    {
+      key: "po",
+      header: "Purchase order",
+      cell: (o) => (
+        <span className="block min-w-0">
+          <span className="block whitespace-nowrap font-medium">{o.po_number}</span>
+          <span className="block text-xs text-muted-foreground">{shortDateTime(o.created_at)}</span>
+        </span>
+      ),
+    },
+    {
+      key: "supplier",
+      header: "Supplier",
+      cell: (o) => (
+        <span className="block">
+          <span className={o.supplier ? "block" : "block text-muted-foreground"}>
+            {o.supplier?.name ?? "Tanpa supplier"}
+          </span>
+          <span className="block text-xs text-muted-foreground">{o.outlet.name}</span>
+        </span>
+      ),
+    },
+    {
+      key: "items",
+      header: "Barang",
+      from: "2xl",
+      cell: (o) => <span className="line-clamp-2 text-muted-foreground">{itemSummary(o)}</span>,
+    },
+    {
+      key: "progress",
+      header: "Penerimaan",
+      from: "xl",
+      cell: (o) => {
+        const done = completeLines(o);
+        return (
+          <span className="flex w-36 flex-col gap-1.5">
+            <span className="text-xs text-muted-foreground">
+              {done}/{o.items.length} item lengkap
+            </span>
+            <span aria-hidden className="h-1.5 overflow-hidden rounded-full bg-muted">
+              <span
+                className="block h-full rounded-full bg-primary"
+                style={{ width: `${(done / Math.max(o.items.length, 1)) * 100}%` }}
+              />
+            </span>
+          </span>
+        );
+      },
+    },
+    { key: "status", header: "Status", cell: statusBadge },
+    {
+      key: "total",
+      header: "Total",
+      align: "right",
+      cell: (o) => <span className="font-semibold">{formatCurrency(o.total_amount)}</span>,
+    },
+  ];
+
+  const supplierColumns: Array<Column<Supplier>> = [
+    {
+      key: "name",
+      header: "Supplier",
+      cell: (s) => (
+        <span className="flex items-center gap-3">
+          <AvatarBlock name={s.name} seed={s.id} />
+          <span className="min-w-0">
+            <span className="block font-medium">{s.name}</span>
+            <span className="block text-xs text-muted-foreground">{s.contact_person || "Tanpa nama kontak"}</span>
+          </span>
+        </span>
+      ),
+    },
+    { key: "phone", header: "Telepon", cell: (s) => s.phone || <span className="text-muted-foreground">—</span> },
+    {
+      key: "email",
+      header: "Email",
+      from: "lg",
+      cell: (s) => s.email || <span className="text-muted-foreground">—</span>,
+    },
+    {
+      key: "address",
+      header: "Alamat",
+      from: "xl",
+      cell: (s) => <span className="line-clamp-2 text-muted-foreground">{s.address || "—"}</span>,
+    },
+    {
+      key: "orders",
+      header: "PO",
+      align: "right",
+      cell: (s) => orders.filter((o) => o.supplier?.id === s.id).length,
+    },
+  ];
 
   if (!ready) return null;
 
+  const newOrder = (size?: "sm") => (
+    <Button size={size} onClick={() => setCreating(true)}>
+      <Plus className="h-4 w-4" /> PO Baru
+    </Button>
+  );
+  const newSupplier = (size?: "sm") => (
+    <Button size={size} onClick={() => setSupplierForm({ supplier: null })}>
+      <Plus className="h-4 w-4" /> Supplier Baru
+    </Button>
+  );
+
   return (
-    <Page width="wide">
-      <PageHeader title="Pembelian" description="Supplier dan purchase order untuk restock stok outlet." action={tab === "orders" ? <Button onClick={() => { setError(null); setPoModal(true); }}><Plus className="h-4 w-4" /> PO Baru</Button> : <Button onClick={() => { setError(null); setSupplierModal(true); }}><Plus className="h-4 w-4" /> Supplier Baru</Button>} />
-      <Tabs items={[{ value: "orders", label: "Purchase Order" }, { value: "suppliers", label: "Supplier" }]} value={tab} onChange={setTab} />
-      {error && !supplierModal && !poModal && !receiveModal && <p className="rounded-lg bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>}
-      {loading ? <SkeletonRegion label="Memuat pembelian"><SkeletonRows rows={5} className="rounded-lg border border-border bg-card" /></SkeletonRegion> : tab === "suppliers" ? (
-        suppliers.length === 0 ? <EmptyState icon={PackagePlus} title="Belum ada supplier" description="Tambahkan supplier untuk mengaitkan pembelian." action={<Button size="sm" onClick={() => { setError(null); setSupplierModal(true); }}><Plus className="h-4 w-4" /> Supplier Baru</Button>} /> :
-          <Card><CardContent className="divide-y divide-border p-0">{suppliers.map((supplier) => <div key={supplier.id} className="flex items-center justify-between gap-3 px-4 py-3"><div><p className="text-sm font-medium">{supplier.name}</p><p className="text-xs text-muted-foreground">{[supplier.contact_person, supplier.phone, supplier.email].filter(Boolean).join(" · ") || "Belum ada kontak"}</p></div></div>)}</CardContent></Card>
-      ) : orders.length === 0 ? <EmptyState icon={PackagePlus} title="Belum ada purchase order" description="Buat PO untuk mencatat pesanan barang ke supplier." action={<Button size="sm" onClick={() => { setError(null); setPoModal(true); }}><Plus className="h-4 w-4" /> PO Baru</Button>} /> : (
-        <div className="flex flex-col gap-3">{orders.map((order) => <Card key={order.id}><CardContent className="flex flex-col gap-3 p-4"><div className="flex flex-wrap items-start justify-between gap-2"><div><p className="font-semibold">{order.po_number}</p><p className="text-sm text-muted-foreground">{order.outlet.name}{order.supplier ? ` · ${order.supplier.name}` : ""}</p></div><Badge variant={order.status === "received" ? "success" : order.status === "cancelled" ? "muted" : order.status === "partially_received" ? "info" : "warning"}>{STATUS_LABEL[order.status]}</Badge></div><ul className="divide-y divide-border rounded-md border border-border">{order.items.map((line) => <li key={line.id} className="flex flex-wrap justify-between gap-2 px-3 py-2 text-sm"><span>{line.item.name}{line.variant ? ` · ${line.variant.name}` : ""} · {line.quantity_received}/{line.quantity_ordered} {line.item.unit?.symbol ?? "unit"}</span><span className="tabular-nums">{formatCurrency(line.unit_cost)} / unit</span></li>)}</ul><div className="flex flex-wrap items-center justify-between gap-2"><span className="text-sm font-semibold">Total {formatCurrency(order.total_amount)}</span><div className="flex gap-2">{(order.status === "draft" || order.status === "ordered") && <Button size="sm" variant="outline" onClick={() => void mutateOrder(order, "cancel")}>Batalkan</Button>}{order.status === "draft" && <Button size="sm" onClick={() => void mutateOrder(order, "order")}>Tandai dipesan</Button>}{(order.status === "ordered" || order.status === "partially_received") && <Button size="sm" onClick={() => openReceive(order)}>Catat penerimaan</Button>}</div></div></CardContent></Card>)}</div>
+    <Page width="full">
+      <PageHeader
+        title="Pembelian"
+        description="Pesan barang ke supplier dan catat penerimaannya — stok & HPP ikut diperbarui"
+        action={tab === "orders" ? newOrder() : newSupplier()}
+      />
+      <Tabs
+        items={[
+          { value: "orders", label: "Purchase Order", count: loading ? undefined : orders.length },
+          { value: "suppliers", label: "Supplier", count: loading ? undefined : suppliers.length },
+        ]}
+        value={tab}
+        onChange={setTab}
+      />
+
+      {error && <ErrorBanner message={error} onRetry={() => void load()} />}
+
+      {loading ? (
+        <>
+          <SkeletonStatCards count={3} className="sm:grid-cols-3" />
+          <DataTableSkeleton label="Memuat pembelian" rows={5} />
+        </>
+      ) : tab === "suppliers" ? (
+        suppliers.length === 0 ? (
+          <EmptyState
+            icon={Truck}
+            title="Belum ada supplier"
+            description="Tambahkan supplier untuk mengaitkan pembelian."
+            action={newSupplier("sm")}
+          />
+        ) : (
+          <>
+            <SearchInput
+              value={supplierQuery}
+              onChange={setSupplierQuery}
+              label="Cari supplier"
+              placeholder="Cari nama, kontak, atau telepon…"
+              className="xl:w-[26rem]"
+            />
+            {visibleSuppliers.length === 0 ? (
+              <EmptyState icon={SearchX} title="Tidak ada supplier yang cocok" description="Ubah kata kunci." />
+            ) : (
+              <DataTable
+                label="Daftar supplier"
+                columns={supplierColumns}
+                rows={visibleSuppliers}
+                rowKey={(s) => s.id}
+                rowLabel={(s) => s.name}
+                onRowClick={(supplier) => setSupplierForm({ supplier })}
+                actions={(supplier) => [
+                  { label: "Ubah", onSelect: () => setSupplierForm({ supplier }) },
+                  { label: "Hapus", onSelect: () => setPendingDelete(supplier), destructive: true },
+                ]}
+                mobile={(s) => (
+                  <span className="flex flex-col">
+                    <span className="truncate text-sm font-medium">{s.name}</span>
+                    <span className="truncate text-xs text-muted-foreground">
+                      {[s.contact_person, s.phone, s.email].filter(Boolean).join(" · ") || "Belum ada kontak"}
+                    </span>
+                  </span>
+                )}
+                footer={<ResultCount shown={visibleSuppliers.length} total={suppliers.length} noun="supplier" />}
+              />
+            )}
+          </>
+        )
+      ) : orders.length === 0 ? (
+        !error && (
+          <EmptyState
+            icon={PackagePlus}
+            title="Belum ada purchase order"
+            description="Buat PO untuk mencatat pesanan barang ke supplier."
+            action={newOrder("sm")}
+          />
+        )
+      ) : (
+        <>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <StatCard
+              label="Menunggu barang"
+              value={String(stats.incoming)}
+              hint={stats.incoming ? `Senilai ${formatCurrency(stats.incomingValue)}` : "Tidak ada pesanan berjalan"}
+            />
+            <StatCard
+              label="Draf"
+              value={String(stats.drafts)}
+              hint={stats.drafts ? `${formatCurrency(stats.draftValue)} belum dipesan` : "Tidak ada"}
+            />
+            <StatCard
+              label="Selesai diterima"
+              value={String(stats.received)}
+              hint={stats.received ? `Senilai ${formatCurrency(stats.receivedValue)}` : "Belum ada"}
+            />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3">
+            <SearchInput
+              value={query}
+              onChange={setQuery}
+              label="Cari purchase order"
+              placeholder="Cari no. PO, supplier, atau barang…"
+              className="w-full xl:w-[26rem]"
+            />
+            <FilterChips
+              label="Filter status"
+              value={filter}
+              onChange={setFilter}
+              options={(
+                [
+                  ["all", "Semua"],
+                  ["draft", "Draf"],
+                  ["incoming", "Menunggu barang"],
+                  ["received", "Diterima"],
+                  ["cancelled", "Dibatalkan"],
+                ] as const
+              ).map(([value, label]) => ({
+                value,
+                label,
+                count: orders.filter((o) => matches(o, value)).length,
+              }))}
+            />
+          </div>
+
+          {visibleOrders.length === 0 ? (
+            <EmptyState
+              icon={SearchX}
+              title="Tidak ada PO yang cocok"
+              description="Ubah kata kunci atau filter."
+              action={
+                <Button size="sm" variant="outline" onClick={resetFilters}>
+                  Reset filter
+                </Button>
+              }
+            />
+          ) : (
+            <DataTable
+              label="Daftar purchase order"
+              columns={orderColumns}
+              rows={visibleOrders}
+              rowKey={(o) => o.id}
+              rowLabel={(o) => o.po_number}
+              onRowClick={(o) => setDetailId(o.id)}
+              actions={(o) => [
+                { label: "Lihat detail", onSelect: () => setDetailId(o.id) },
+                ...(o.status === "draft"
+                  ? [{ label: "Tandai dipesan", onSelect: () => void mutateOrder(o, "order") }]
+                  : []),
+                ...(canReceiveOrder(o) ? [{ label: "Catat penerimaan", onSelect: () => setReceiving(o) }] : []),
+                ...(canCancelOrder(o)
+                  ? [{ label: "Batalkan PO", onSelect: () => setPendingCancel(o), destructive: true }]
+                  : []),
+              ]}
+              mobile={(o) => (
+                <span className="flex items-start justify-between gap-3">
+                  <span className="min-w-0">
+                    <span className="block truncate text-sm font-medium">{o.supplier?.name ?? o.po_number}</span>
+                    <span className="block truncate text-xs text-muted-foreground">{itemSummary(o)}</span>
+                    <span className="block text-xs text-muted-foreground">{shortDateTime(o.created_at)}</span>
+                  </span>
+                  <span className="flex shrink-0 flex-col items-end gap-1 text-sm font-semibold tabular-nums">
+                    {formatCurrency(o.total_amount)}
+                    {statusBadge(o)}
+                  </span>
+                </span>
+              )}
+              footer={
+                <ResultCount
+                  shown={visibleOrders.length}
+                  total={orders.length}
+                  noun="PO"
+                  onReset={filtered ? resetFilters : undefined}
+                />
+              }
+            />
+          )}
+        </>
       )}
 
-      <Modal open={supplierModal} onClose={() => setSupplierModal(false)} title="Supplier baru"><form className="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); void saveSupplier(); }}><div className="flex flex-col gap-1.5"><Label htmlFor="supplier-name">Nama supplier</Label><Input id="supplier-name" value={supplierName} onChange={(event) => setSupplierName(event.target.value)} /></div><div className="flex flex-col gap-1.5"><Label htmlFor="supplier-phone">Telepon</Label><Input id="supplier-phone" value={supplierPhone} onChange={(event) => setSupplierPhone(event.target.value)} /></div><div className="flex flex-col gap-1.5"><Label htmlFor="supplier-email">Email</Label><Input id="supplier-email" type="email" value={supplierEmail} onChange={(event) => setSupplierEmail(event.target.value)} /></div>{error && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}<div className="flex justify-end gap-2"><Button type="button" variant="outline" onClick={() => setSupplierModal(false)}>Batal</Button><Button type="submit" disabled={saving || !supplierName.trim()}>{saving ? "Menyimpan..." : "Simpan"}</Button></div></form></Modal>
+      {creating && (
+        <PurchaseOrderFormModal
+          outlets={outlets}
+          suppliers={suppliers}
+          items={items}
+          defaultOutletId={activeOutlet?.id ?? ""}
+          onSaved={() => void load()}
+          onClose={() => setCreating(false)}
+        />
+      )}
+      {detail && !receiving && !pendingCancel && (
+        <PurchaseOrderDetailModal
+          order={detail}
+          busy={busy}
+          onMarkOrdered={() => void mutateOrder(detail, "order")}
+          onReceive={() => setReceiving(detail)}
+          onCancel={() => setPendingCancel(detail)}
+          onClose={() => setDetailId(null)}
+        />
+      )}
+      {receiving && <ReceiveModal order={receiving} onSaved={() => void load()} onClose={() => setReceiving(null)} />}
+      {supplierForm && (
+        <SupplierFormModal
+          supplier={supplierForm.supplier}
+          onSaved={() => void load()}
+          onClose={() => setSupplierForm(null)}
+        />
+      )}
 
-      <Modal open={poModal} onClose={() => setPoModal(false)} title="Purchase order baru"><div className="flex flex-col gap-4"><div className="grid gap-3 sm:grid-cols-2"><div className="flex flex-col gap-1.5"><Label htmlFor="po-outlet">Outlet</Label><Select id="po-outlet" value={outletId} onChange={(event) => setOutletId(event.target.value)}><option value="">Pilih outlet</option>{outlets.map((outlet) => <option key={outlet.id} value={outlet.id}>{outlet.name}</option>)}</Select></div><div className="flex flex-col gap-1.5"><Label htmlFor="po-supplier">Supplier (opsional)</Label><Select id="po-supplier" value={supplierId} onChange={(event) => setSupplierId(event.target.value)}><option value="">Tanpa supplier</option>{suppliers.map((supplier) => <option key={supplier.id} value={supplier.id}>{supplier.name}</option>)}</Select></div></div><div className="grid gap-3 sm:grid-cols-[1fr_1fr_7rem_8rem_auto] sm:items-end"><div className="flex flex-col gap-1.5"><Label htmlFor="po-item">Item</Label><Select id="po-item" value={poItemId} onChange={(event) => setPoItemId(event.target.value)}><option value="">Pilih item</option>{items.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></div><div className="flex flex-col gap-1.5"><Label htmlFor="po-variant">Varian</Label><Select id="po-variant" value={poVariantId} onChange={(event) => setPoVariantId(event.target.value)} disabled={!variants.length}><option value="">Tanpa varian</option>{variants.map((variant) => <option key={variant.id} value={variant.id}>{variant.name}</option>)}</Select></div><div className="flex flex-col gap-1.5"><Label htmlFor="po-qty">Jumlah</Label><Input id="po-qty" type="number" min="0.001" step="any" value={poQuantity} onChange={(event) => setPoQuantity(event.target.value)} /></div><div className="flex flex-col gap-1.5"><Label htmlFor="po-cost">HPP/unit (Rp)</Label><Input id="po-cost" inputMode="numeric" value={unitCost} onChange={(event) => setUnitCost(event.target.value)} /></div><Button type="button" variant="outline" onClick={addPoLine}>Tambah</Button></div>{poLines.length > 0 && <ul className="divide-y divide-border rounded-lg border border-border">{poLines.map((line) => <li key={`${line.item_id}:${line.variant_id ?? ""}`} className="flex justify-between gap-3 px-3 py-2 text-sm"><span>{line.label} × {line.quantity_ordered}</span><span>{formatCurrency(multiplyMoney(line.unit_cost, line.quantity_ordered))}</span></li>)}</ul>}{error && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}<div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setPoModal(false)}>Batal</Button><Button disabled={saving || !outletId || poLines.length === 0} onClick={() => void createOrder()}>{saving ? "Menyimpan..." : "Simpan draf"}</Button></div></div></Modal>
-
-      <Modal open={receiveModal !== null} onClose={() => setReceiveModal(null)} title={`Penerimaan ${receiveModal?.po_number ?? "PO"}`}><div className="flex flex-col gap-3">{receiveModal?.items.map((line) => <div key={line.id} className="grid grid-cols-[1fr_8rem] items-center gap-3"><Label htmlFor={`receive-${line.id}`}>{line.item.name}{line.variant ? ` · ${line.variant.name}` : ""}<span className="block text-xs text-muted-foreground">Sisa {subtractMoney(line.quantity_ordered, line.quantity_received)} {line.item.unit?.symbol ?? "unit"}</span></Label><Input id={`receive-${line.id}`} type="number" min="0" max={subtractMoney(line.quantity_ordered, line.quantity_received)} step="any" value={receiveQuantities[line.id] ?? "0"} onChange={(event) => setReceiveQuantities((current) => ({ ...current, [line.id]: event.target.value }))} /></div>)}{error && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}<div className="flex justify-end gap-2"><Button variant="outline" onClick={() => setReceiveModal(null)}>Batal</Button><Button disabled={saving} onClick={() => void receiveOrder()}>{saving ? "Menyimpan..." : "Catat penerimaan"}</Button></div></div></Modal>
+      <ConfirmDialog
+        open={!!pendingCancel}
+        title="Batalkan purchase order?"
+        description={`${pendingCancel?.po_number ?? ""} akan ditandai dibatalkan dan tidak bisa dipesan lagi.`}
+        confirmLabel="Batalkan PO"
+        destructive
+        busy={busy}
+        onConfirm={() => pendingCancel && void mutateOrder(pendingCancel, "cancel")}
+        onClose={() => setPendingCancel(null)}
+      />
+      <ConfirmDialog
+        open={!!pendingDelete}
+        title="Hapus supplier?"
+        description={`"${pendingDelete?.name ?? ""}" akan dihapus. Purchase order lama tetap tersimpan.`}
+        confirmLabel="Hapus"
+        destructive
+        busy={busy}
+        onConfirm={() => void deleteSupplier()}
+        onClose={() => setPendingDelete(null)}
+      />
     </Page>
   );
 }

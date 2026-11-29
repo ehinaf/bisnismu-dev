@@ -1,14 +1,14 @@
 "use client";
 
-import { SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
 import { useCallback, useEffect, useState } from "react";
 import { Percent, Plus } from "lucide-react";
 import { CheckList } from "@/components/promotions/check-list";
-import { PromoList, type PromoRow } from "@/components/promotions/promo-list";
+import { PromoList, PromoListSkeleton, type PromoRow } from "@/components/promotions/promo-list";
 import { emptyValue, PeriodFields, readValue, toValueForm, ValueFields, type DiscountValue } from "@/components/promotions/value-fields";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorBanner } from "@/components/ui/error-banner";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Modal } from "@/components/ui/modal";
@@ -200,15 +200,18 @@ export function DiscountsPanel({ timeZone }: { timeZone: string }) {
       ? WEEKDAYS.filter((w) => c.days_of_week?.includes(w.value)).map((w) => w.label).join(", ")
       : null;
     const hours = c.hour_start || c.hour_end ? `jam ${c.hour_start ?? "00:00"}–${c.hour_end ?? "23:59"}` : null;
-    return [target, days, hours, periodLabel(d.start_date, d.end_date, timeZone)].filter(Boolean).join(" · ");
+    return [target, [days && `Hari ${days}`, hours].filter(Boolean).join(" · "), periodLabel(d.start_date, d.end_date, timeZone)].filter(
+      (line): line is string => !!line,
+    );
   }
 
   const rows: PromoRow[] = discounts.map((d) => ({
     id: d.id,
     title: d.name,
     value: discountLabel(d.discount_type, d.value),
-    detail: describe(d),
+    details: describe(d),
     status: promoStatus(d),
+    onOpen: () => openEdit(d),
     actions: [
       { label: "Ubah", onSelect: () => openEdit(d) },
       { label: d.is_active ? "Nonaktifkan" : "Aktifkan", onSelect: () => void toggleActive(d) },
@@ -217,7 +220,7 @@ export function DiscountsPanel({ timeZone }: { timeZone: string }) {
   }));
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-xl text-sm text-muted-foreground">
           Dipotong otomatis di kasir. Bila beberapa promo berlaku bersamaan, semuanya digabung berurutan dari yang paling lama dibuat.
@@ -227,12 +230,12 @@ export function DiscountsPanel({ timeZone }: { timeZone: string }) {
         </Button>
       </div>
 
-      {error && <p className="rounded-lg bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>}
+      {error && <ErrorBanner message={error} onRetry={() => void load()} />}
 
       {loading ? (
-        <SkeletonRegion label="Memuat promo"><SkeletonRows rows={4} className="rounded-lg border border-border bg-card" /></SkeletonRegion>
+        <PromoListSkeleton label="Memuat promo" />
       ) : rows.length > 0 ? (
-        <PromoList rows={rows} />
+        <PromoList rows={rows} noun="promo" />
       ) : (
         !error && (
           <EmptyState
@@ -248,7 +251,12 @@ export function DiscountsPanel({ timeZone }: { timeZone: string }) {
         )
       )}
 
-      <Modal open={form !== null} onClose={() => setForm(null)} title={form?.id ? "Ubah Promo" : "Promo Baru"}>
+      <Modal
+        open={form !== null}
+        onClose={() => setForm(null)}
+        title={form?.id ? "Ubah Promo" : "Promo Baru"}
+        className="sm:max-w-lg"
+      >
         {form && (
           <form
             className="flex flex-col gap-4"

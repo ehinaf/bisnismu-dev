@@ -1,12 +1,12 @@
 "use client";
 
-import { SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Ticket } from "lucide-react";
-import { PromoList, type PromoRow } from "@/components/promotions/promo-list";
+import { PromoList, PromoListSkeleton, type PromoRow } from "@/components/promotions/promo-list";
 import { emptyValue, PeriodFields, readValue, toValueForm, ValueFields, type DiscountValue } from "@/components/promotions/value-fields";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorBanner } from "@/components/ui/error-banner";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Modal } from "@/components/ui/modal";
@@ -136,15 +136,15 @@ export function VouchersPanel({ timeZone }: { timeZone: string }) {
     id: v.id,
     title: v.code,
     value: discountLabel(v.discount_type, v.value),
-    detail: [
-      Number(v.min_purchase) > 0 && `Min. belanja ${formatCurrency(v.min_purchase)}`,
-      v.max_discount && `maks. potongan ${formatCurrency(v.max_discount)}`,
-      `terpakai ${v.usage_count}${v.usage_limit === null ? "×" : ` dari ${v.usage_limit}`}`,
+    details: [
+      Number(v.min_purchase) > 0 ? `Min. belanja ${formatCurrency(v.min_purchase)}` : "Tanpa minimal belanja",
+      v.max_discount ? `Maks. potongan ${formatCurrency(v.max_discount)}` : null,
+      v.per_customer_limit > 0 ? `${v.per_customer_limit}× per pelanggan` : null,
       periodLabel(v.start_date, v.end_date, timeZone),
-    ]
-      .filter(Boolean)
-      .join(" · "),
+    ].filter((line): line is string => !!line),
     status: promoStatus(v),
+    usage: { used: v.usage_count, limit: v.usage_limit },
+    onOpen: () => openEdit(v),
     actions: [
       { label: "Ubah", onSelect: () => openEdit(v) },
       { label: v.is_active ? "Nonaktifkan" : "Aktifkan", onSelect: () => void toggleActive(v) },
@@ -152,7 +152,7 @@ export function VouchersPanel({ timeZone }: { timeZone: string }) {
   }));
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="max-w-xl text-sm text-muted-foreground">
           Kode yang dimasukkan kasir (F5). Potongannya dihitung setelah promo otomatis. Voucher tidak bisa dihapus, hanya dinonaktifkan.
@@ -162,12 +162,12 @@ export function VouchersPanel({ timeZone }: { timeZone: string }) {
         </Button>
       </div>
 
-      {error && <p className="rounded-lg bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>}
+      {error && <ErrorBanner message={error} onRetry={() => void load()} />}
 
       {loading ? (
-        <SkeletonRegion label="Memuat voucher"><SkeletonRows rows={4} className="rounded-lg border border-border bg-card" /></SkeletonRegion>
+        <PromoListSkeleton label="Memuat voucher" />
       ) : rows.length > 0 ? (
-        <PromoList rows={rows} />
+        <PromoList rows={rows} noun="voucher" />
       ) : (
         !error && (
           <EmptyState
@@ -183,7 +183,12 @@ export function VouchersPanel({ timeZone }: { timeZone: string }) {
         )
       )}
 
-      <Modal open={form !== null} onClose={() => setForm(null)} title={form?.id ? `Ubah Voucher ${form.code}` : "Voucher Baru"}>
+      <Modal
+        open={form !== null}
+        onClose={() => setForm(null)}
+        title={form?.id ? `Ubah Voucher ${form.code}` : "Voucher Baru"}
+        className="sm:max-w-lg"
+      >
         {form && (
           <form
             className="flex flex-col gap-4"
