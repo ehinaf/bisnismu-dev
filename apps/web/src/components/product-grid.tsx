@@ -2,10 +2,17 @@ import { PackageOpen } from "lucide-react";
 import { ProductCard } from "@/components/product-card";
 import { tileStock, type stockTotals } from "@/lib/pos-stock";
 import type { CatalogItem } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
-// Jumlah kolom mengikuti lebar area produk, bukan lebar layar — area ini
-// menyempit saat sidebar dan kolom keranjang tampil di layar besar.
-const GRID_CLASS = "grid grid-cols-[repeat(auto-fill,minmax(8.25rem,1fr))] gap-2.5";
+// Jumlah kolom mengikuti lebar area produk (auto-fill), tapi lebar minimum tile
+// naik di layar lebar supaya kolom tidak terus bertambah dan tile tetap besar.
+// 1024px (lg) tetap rapat: area produk menyempit karena kolom keranjang tampil.
+const GRID_CLASS = cn(
+  "grid gap-2.5 grid-cols-[repeat(auto-fill,minmax(8.25rem,1fr))]",
+  "md:max-lg:grid-cols-[repeat(auto-fill,minmax(10rem,1fr))]",
+  "xl:gap-3 xl:grid-cols-[repeat(auto-fill,minmax(11rem,1fr))]",
+  "2xl:grid-cols-[repeat(auto-fill,minmax(12.5rem,1fr))]",
+);
 
 export function ProductGrid({
   items,
@@ -27,7 +34,7 @@ export function ProductGrid({
       <div className={GRID_CLASS} aria-busy="true">
         {Array.from({ length: 10 }).map((_, i) => (
           <div key={i} className="overflow-hidden rounded-xl border border-border bg-card">
-            <div className="h-12 animate-pulse bg-muted" />
+            <div className="h-12 animate-pulse bg-muted xl:h-16 2xl:h-24" />
             <div className="flex flex-col gap-2 p-3">
               <div className="h-3.5 w-3/4 animate-pulse rounded bg-muted" />
               <div className="h-3.5 w-1/2 animate-pulse rounded bg-muted" />

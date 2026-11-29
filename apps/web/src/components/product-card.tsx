@@ -54,7 +54,7 @@ export function ProductCard({
     >
       <span
         className={cn(
-          "relative flex h-12 w-full shrink-0 items-center justify-center",
+          "relative flex h-12 w-full shrink-0 items-center justify-center xl:h-16 2xl:h-24",
           hue
             ? "bg-[hsl(var(--cat)_55%/0.14)] text-[hsl(var(--cat)_30%)] dark:bg-[hsl(var(--cat)_55%/0.2)] dark:text-[hsl(var(--cat)_78%)]"
             : "bg-muted text-muted-foreground",
@@ -65,7 +65,7 @@ export function ProductCard({
           // eslint-disable-next-line @next/next/no-img-element
           <img src={item.image_url} alt="" className="absolute inset-0 h-full w-full object-cover" />
         ) : (
-          <span aria-hidden className="text-lg font-semibold tracking-wide">
+          <span aria-hidden className="text-lg font-semibold tracking-wide xl:text-xl 2xl:text-2xl">
             {productInitials(item.name)}
           </span>
         )}
@@ -76,16 +76,19 @@ export function ProductCard({
           </span>
         )}
       </span>
-      <span className="flex flex-1 flex-col gap-1.5 px-2.5 py-2">
-        <span className={cn("line-clamp-2 text-sm font-medium leading-[1.125rem]", soldOut && "text-muted-foreground")}>
+      <span className="flex flex-1 flex-col gap-1.5 px-2.5 py-2 xl:px-3 xl:py-2.5">
+        <span className={cn("line-clamp-2 text-sm font-medium leading-[1.125rem] xl:text-[15px] xl:leading-5", soldOut && "text-muted-foreground")}>
           {item.name}
         </span>
         {/* Harga & stok menempel di dasar tile supaya sejajar antar-tile. */}
         <span className="mt-auto flex flex-col">
-          <span className={cn("text-[15px] font-semibold leading-5", (openPrice || soldOut) && "text-sm font-medium text-muted-foreground")}>
+          <span className={cn(
+              "text-[15px] font-semibold leading-5 xl:text-lg xl:leading-6",
+              (openPrice || soldOut) && "text-sm font-medium text-muted-foreground xl:text-[15px]",
+            )}>
             {openPrice ? "Harga bebas" : formatCurrency(item.base_price)}
           </span>
-          <span className="flex min-h-4 items-center gap-1.5 text-xs leading-4">
+          <span className="flex min-h-4 items-center gap-1.5 text-xs leading-4 xl:text-[13px]">
             {stockLabel && <span className={cn("font-medium", STOCK_TEXT[stock!.status])}>{stockLabel}</span>}
             {stockLabel && hasOptions && <span aria-hidden className="text-muted-foreground/60">·</span>}
             {hasOptions && <span className="text-muted-foreground">Pilihan</span>}
