@@ -16,13 +16,15 @@ export function Tabs({
   onChange: (value: string) => void;
 }) {
   return (
-    <div className="flex items-center gap-1 border-b border-border">
+    <div role="tablist" className="flex items-center gap-1 border-b border-border">
       {items.map((item) => {
         const active = item.value === value;
         return (
           <button
             key={item.value}
             type="button"
+            role="tab"
+            aria-selected={active}
             disabled={item.disabled}
             title={item.disabled ? "Segera hadir" : undefined}
             onClick={() => !item.disabled && onChange(item.value)}

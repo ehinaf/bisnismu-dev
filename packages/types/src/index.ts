@@ -612,3 +612,47 @@ export interface Expense {
   created_at: string;
   category: { name: string } | null;
 }
+
+export type DiscountType = "percentage" | "fixed_amount";
+export type DiscountScope = "all_items" | "category" | "specific_items" | "min_purchase";
+
+/** Syarat promo; hanya kunci yang relevan dengan scope yang disimpan server. */
+export interface DiscountConditions {
+  category_ids?: string[];
+  item_ids?: string[];
+  min_amount?: number;
+  /** 0 = Minggu … 6 = Sabtu; kosong = setiap hari. */
+  days_of_week?: number[];
+  hour_start?: string;
+  hour_end?: string;
+}
+
+// GET /promotion/discounts
+export interface Discount {
+  id: string;
+  name: string;
+  discount_type: DiscountType;
+  value: string;
+  scope: DiscountScope;
+  conditions: DiscountConditions;
+  start_date: string | null;
+  end_date: string | null;
+  is_active: boolean;
+}
+
+// GET /promotion/vouchers
+export interface Voucher {
+  id: string;
+  code: string;
+  discount_type: DiscountType;
+  value: string;
+  min_purchase: string;
+  max_discount: string | null;
+  usage_limit: number | null;
+  usage_count: number;
+  /** 0 = tanpa batas; hanya berlaku bila transaksi memilih pelanggan. */
+  per_customer_limit: number;
+  start_date: string | null;
+  end_date: string | null;
+  is_active: boolean;
+}
