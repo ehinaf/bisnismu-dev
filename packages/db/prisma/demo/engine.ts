@@ -1,0 +1,1057 @@
+// Simulator data demo: menjalankan ±45 hari operasional di memori (aturan sama dengan
+// SalesService dkk.: stok, HPP rata-rata, kasbon, poin, komisi, laci kas), lalu
+// menulis semuanya dalam SATU prisma.$transaction per toko.
+import { randomUUID } from "node:crypto";
+import * as argon2 from "argon2";
+import { Prisma, PrismaClient } from "../../generated/prisma/client";
+import type { Amount, BusinessSpec, CartSpec, ItemSpec } from "./types";
+
+export const HISTORY_DAYS = 45;
+const TZ_OFFSET_HOURS = 7; // Asia/Jakarta, tanpa DST
+const OPEN_MINUTE = 8 * 60;
+const CLOSE_MINUTE = 20 * 60;
+
+const D = (value: Amount | Prisma.Decimal) => new Prisma.Decimal(value);
+const ZERO = D(0);
+const money = (value: Prisma.Decimal) => value.toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+const sum = (values: Prisma.Decimal[]) => values.reduce((total, v) => total.plus(v), ZERO);
+
+type Row = Record<string, any>;
+
+interface Stock {
+  row: Row;
+  qty: Prisma.Decimal;
+  avg: Prisma.Decimal;
+}
+
+interface Sale {
+  tx: Row;
+  lines: { row: Row; spec: ItemSpec; commissions: Row[] }[];
+  payments: Row[];
+  movements: { stock: Stock; qty: Prisma.Decimal }[];
+  customer: CustomerState | null;
+  earned: number;
+}
+
+interface CustomerState {
+  row: Row;
+  points: number;
+  spent: Prisma.Decimal;
+  visits: number;
+  debt: Prisma.Decimal;
+}
+
+export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Promise<void> {
+  const existing = await prisma.business.findFirst({ where: { name: spec.name, deleted_at: null } });
+  if (existing) {
+    console.log(`Dilewati: "${spec.name}" sudah ada (id=${existing.id}).`);
+    return;
+  }
+  const taken = await prisma.user.findFirst({ where: { email: { in: spec.users.map((u) => u.email) }, deleted_at: null } });
+  if (taken) throw new Error(`Email ${taken.email} sudah dipakai — login memakai email, jadi harus unik.`);
+
+  // ── Acak deterministik (data sama tiap dijalankan, tanggal mengikuti hari ini) ──
+  let state = spec.seed >>> 0;
+  const rand = () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const int = (min: number, max: number) => min + Math.floor(rand() * (max - min + 1));
+  const chance = (p: number) => rand() < p;
+  const pick = <T>(list: T[]): T => list[Math.floor(rand() * list.length)];
+  const weighted = <T extends { weight: number }>(list: T[]): T => {
+    let point = rand() * list.reduce((total, e) => total + e.weight, 0);
+    return list.find((e) => (point -= e.weight) < 0) ?? list[list.length - 1];
+  };
+  const need = <T>(map: Map<string, T>, key: string): T => {
+    const value = map.get(key);
+    if (value === undefined) throw new Error(`[${spec.name}] kunci tidak dikenal: ${key}`);
+    return value;
+  };
+
+  // ── Waktu ──
+  const now = new Date();
+  const todayLocal = new Date(now.getTime() + TZ_OFFSET_HOURS * 3600_000).toISOString().slice(0, 10);
+  const dayDate = (daysAgo: number) => {
+    const d = new Date(`${todayLocal}T00:00:00.000Z`);
+    d.setUTCDate(d.getUTCDate() - daysAgo);
+    return d;
+  };
+  const ymd = (daysAgo: number) => dayDate(daysAgo).toISOString().slice(0, 10);
+  const at = (daysAgo: number, minuteOfDay: number) =>
+    new Date(dayDate(daysAgo).getTime() + (minuteOfDay - TZ_OFFSET_HOURS * 60) * 60_000);
+  const plus = (date: Date, minutes: number) => new Date(date.getTime() + minutes * 60_000);
+  const notFuture = (date: Date) => (date > now ? now : date);
+  const docNumber = (prefix: string, daysAgo: number) =>
+    `${prefix}-${ymd(daysAgo).replace(/-/g, "")}-${randomUUID().slice(0, 8).toUpperCase()}`;
+  const START = HISTORY_DAYS + 1;
+
+  // ── Penampung baris (urutan insert diatur di akhir) ──
+  const t: Record<string, Row[]> = {};
+  const add = (table: string, data: Row): Row => {
+    const row = data;
+    (t[table] ??= []).push(row);
+    return row;
+  };
+  const withId = (table: string, data: Row): Row => add(table, { id: randomUUID(), ...data });
+
+  const businessId = randomUUID();
+  const audit = (userId: string, action: string, entityType: string, entityId: string, when: Date, newValue: object, oldValue?: object) =>
+    withId("auditLog", {
+      business_id: businessId, user_id: userId, action, entity_type: entityType, entity_id: entityId,
+      old_value: oldValue, new_value: newValue, created_at: when,
+    });
+
+  // ── Master: outlet, user, kanal bayar, pajak ──
+  const outlets = new Map<string, Row>();
+  for (const o of spec.outlets) {
+    const row = withId("outlet", { business_id: businessId, name: o.name, address: o.address, phone: o.phone, created_at: at(START + 5, 540) });
+    outlets.set(o.key, row);
+    for (const device of o.devices) {
+      withId("device", { outlet_id: row.id, device_type: device.type, name: device.name, config: device.config ?? {} });
+    }
+  }
+
+  const users = new Map<string, Row>();
+  const owner = () => users.get(spec.users.find((u) => u.role === "owner")!.key)!;
+  for (const u of spec.users) {
+    const row = withId("user", {
+      business_id: businessId, name: u.name, email: u.email, phone: u.phone, role: u.role,
+      password_hash: await argon2.hash(u.password, { type: argon2.argon2id }),
+      pin_code: u.pin ? await argon2.hash(u.pin, { type: argon2.argon2id }) : null,
+      created_at: at(START + 5, 560),
+    });
+    users.set(u.key, row);
+    for (const key of u.outlets) add("userOutlet", { user_id: row.id, outlet_id: need(outlets, key).id });
+    for (const permission_key of u.permissions ?? []) add("userPermission", { user_id: row.id, permission_key });
+  }
+  for (const u of spec.users) {
+    const row = need(users, u.key);
+    if (row.id === owner().id) continue;
+    audit(owner().id, "create_user", "user", row.id, at(START + 5, 565), { name: u.name, email: u.email, role: u.role });
+    if (u.pin) audit(owner().id, "set_pin", "user", row.id, at(START + 5, 570), { pin_set: true });
+  }
+  const staffOf = (outletKey: string, role: string) =>
+    spec.users.filter((u) => u.role === role && u.outlets.includes(outletKey)).map((u) => need(users, u.key));
+  const technicians = (outletKey: string) =>
+    spec.users.filter((u) => u.technician && u.outlets.includes(outletKey)).map((u) => need(users, u.key));
+  const managerOf = (outletKey: string) => staffOf(outletKey, "manager")[0] ?? owner();
+
+  const channels = spec.channels.map((c, index) => ({
+    ...c,
+    row: withId("paymentChannel", {
+      business_id: businessId, name: c.name, channel_type: c.type, fee_percentage: D(c.feePct ?? 0),
+      fee_fixed: D(c.feeFixed ?? 0), account_info: c.account ?? {}, sort_order: index + 1,
+    }),
+  }));
+  const cashChannel = channels.find((c) => c.type === "cash")!;
+
+  const taxes = spec.taxes.map((tax) => ({
+    ...tax,
+    row: withId("tax", { business_id: businessId, name: tax.name, rate: D(tax.rate), tax_kind: tax.kind ?? "tax", is_active: tax.active }),
+  }));
+
+  add("loyaltyProgram", {
+    business_id: businessId, points_per_amount: D(spec.loyalty.pointsPerAmount),
+    point_value: D(spec.loyalty.pointValue), min_redeem_points: spec.loyalty.minRedeem,
+  });
+
+  // ── Katalog ──
+  const categories = new Map<string, Row>();
+  spec.categories.forEach((c, index) => {
+    categories.set(c.key, withId("category", {
+      business_id: businessId, name: c.name, sort_order: index + 1,
+      parent_id: c.parent ? need(categories, c.parent).id : null,
+    }));
+  });
+  const units = new Map<string, Row>(spec.units.map((u) => [u.key, withId("unit", {
+    business_id: businessId, name: u.name, symbol: u.symbol, allow_decimal: u.decimal ?? false,
+  })]));
+
+  const itemSpecs = new Map<string, ItemSpec>(spec.items.map((i) => [i.key, i]));
+  const items = new Map<string, Row>();
+  const variants = new Map<string, Row>(); // "item:varian"
+  const price = new Map<string, Prisma.Decimal>(); // base_price yang berlaku saat disimulasikan
+  const tracked = (i: ItemSpec) => (i.type ?? "product") === "product" || i.type === "ingredient";
+
+  for (const i of spec.items) {
+    const row = withId("item", {
+      business_id: businessId, category_id: need(categories, i.category).id, unit_id: need(units, i.unit).id,
+      sku: i.sku, barcode: i.barcode ?? null, name: i.name, description: i.description ?? null,
+      item_type: i.type ?? "product", pricing_type: i.pricing ?? "fixed", base_price: D(i.price), cost_price: D(i.cost),
+      track_stock: tracked(i), use_recipe: !!i.recipe, duration_minutes: i.durationMinutes ?? null,
+      commission_type: i.commission?.[0] ?? null, commission_value: D(i.commission?.[1] ?? 0), created_at: at(START + 4, 600),
+    });
+    items.set(i.key, row);
+    price.set(i.key, D(spec.priceChanges.find((c) => c.item === i.key)?.oldPrice ?? i.price));
+    for (const v of i.variants ?? []) {
+      variants.set(`${i.key}:${v.key}`, withId("itemVariant", {
+        item_id: row.id, name: v.name, sku_suffix: v.suffix, price_adjustment: D(v.price ?? 0), cost_adjustment: D(v.cost ?? 0),
+      }));
+    }
+  }
+  const variantId = (item: string, variant?: string | null) => (variant ? need(variants, `${item}:${variant}`).id : null);
+
+  for (const i of spec.items) {
+    const row = need(items, i.key);
+    for (const [ingredient, quantity] of i.recipe ?? []) {
+      withId("recipe", { item_id: row.id, ingredient_item_id: need(items, ingredient).id, quantity_used: D(quantity) });
+    }
+    for (const [component, quantity, variant] of i.bundle ?? []) {
+      withId("bundleComponent", {
+        bundle_item_id: row.id, component_item_id: need(items, component).id,
+        component_variant_id: variantId(component, variant), quantity: D(quantity),
+      });
+    }
+    for (const [variant, min, max, tierPrice] of i.tiers ?? []) {
+      withId("priceTier", {
+        item_id: row.id, variant_id: variantId(i.key, variant), min_qty: D(min),
+        max_qty: max === null ? null : D(max), price: D(tierPrice),
+      });
+    }
+    for (const o of spec.outlets) {
+      add("outletItem", { outlet_id: need(outlets, o.key).id, item_id: row.id, is_available: !i.unavailableAt?.includes(o.key) });
+    }
+  }
+
+  const modifiers = new Map<string, { row: Row; ingredient?: [string, Amount] }>();
+  for (const g of spec.modifierGroups) {
+    const group = withId("modifierGroup", {
+      business_id: businessId, name: g.name, selection_type: g.selection, is_required: g.required ?? false,
+      min_select: g.min ?? (g.required ? 1 : 0), max_select: g.max,
+    });
+    for (const m of g.modifiers) {
+      modifiers.set(m.key, {
+        ingredient: m.ingredient,
+        row: withId("modifier", {
+          modifier_group_id: group.id, name: m.name, price_adjustment: D(m.price),
+          ingredient_item_id: m.ingredient ? need(items, m.ingredient[0]).id : null,
+          ingredient_qty: m.ingredient ? D(m.ingredient[1]) : null,
+        }),
+      });
+    }
+    for (const key of g.items) add("itemModifierGroup", { item_id: need(items, key).id, modifier_group_id: group.id });
+  }
+
+  const outletPrices = new Map<string, Prisma.Decimal>();
+  for (const p of spec.outletPrices) {
+    outletPrices.set(`${p.outlet}|${p.item}|${p.variant}`, D(p.price));
+    add("outletItemPrice", {
+      outlet_id: need(outlets, p.outlet).id, item_id: need(items, p.item).id,
+      variant_id: variantId(p.item, p.variant), price: D(p.price),
+    });
+  }
+
+  // ── Inventory ──
+  const stocks = new Map<string, Stock>(); // "outlet|item|varian"
+  const stockKey = (outlet: string, item: string, variant?: string | null) => `${outlet}|${item}|${variant ?? ""}`;
+  const movement = (stock: Stock, type: string, quantity: Prisma.Decimal, userId: string, when: Date, extra: Row = {}) => {
+    quantity = quantity.toDecimalPlaces(3, Prisma.Decimal.ROUND_HALF_UP); // skala kolom stok
+    stock.qty = stock.qty.plus(quantity);
+    if (stock.qty.isNegative()) {
+      const key = [...stocks].find(([, s]) => s === stock)?.[0];
+      throw new Error(`[${spec.name}] stok minus: ${key} (${type} ${quantity.toString()}) — tambah stok awal di spec`);
+    }
+    withId("stockMovement", { inventory_id: stock.row.id, movement_type: type, quantity, created_by: userId, created_at: when, ...extra });
+  };
+  for (const i of spec.items.filter(tracked)) {
+    const targets = i.variants?.map((v) => v.key) ?? [null];
+    for (const o of spec.outlets) {
+      for (const variant of targets) {
+        const [qty, reorder] = i.stock?.[variant ? `${o.key}:${variant}` : o.key] ?? [0, 0];
+        const adjustment = i.variants?.find((v) => v.key === variant)?.cost ?? 0;
+        const cost = D(i.cost).plus(adjustment);
+        const row = withId("inventory", {
+          outlet_id: need(outlets, o.key).id, item_id: need(items, i.key).id, variant_id: variantId(i.key, variant),
+          reorder_level: D(reorder), updated_at: now,
+        });
+        const stock: Stock = { row, qty: ZERO, avg: cost };
+        stocks.set(stockKey(o.key, i.key, variant), stock);
+        if (D(qty).greaterThan(0)) {
+          movement(stock, "adjustment", D(qty), owner().id, at(START + 2, 600), { unit_cost: cost, reference_type: "manual", notes: "Stok awal" });
+        }
+      }
+    }
+  }
+  /** Barang masuk: HPP rata-rata bergerak (sama dengan penerimaan PO). */
+  const receive = (stock: Stock, quantity: Prisma.Decimal, unitCost: Prisma.Decimal, type: string, userId: string, when: Date, extra: Row) => {
+    stock.avg = stock.qty.greaterThan(0)
+      ? money(stock.qty.times(stock.avg).plus(quantity.times(unitCost)).dividedBy(stock.qty.plus(quantity)))
+      : unitCost;
+    movement(stock, type, quantity, userId, when, { unit_cost: unitCost, ...extra });
+  };
+
+  // ── Pelanggan ──
+  const customers: CustomerState[] = spec.customers.map((c) => ({
+    row: withId("customer", {
+      business_id: businessId, name: c.name, phone: c.phone, address: c.address, email: c.email ?? null,
+      birthday: c.birthday ? new Date(`${c.birthday}T00:00:00.000Z`) : null,
+      credit_limit: D(c.creditLimit ?? 0), notes: c.notes ?? null, created_at: at(START + 3, 600 + int(0, 500)),
+    }),
+    points: 0, spent: ZERO, visits: 0, debt: ZERO,
+  }));
+
+  // ── Promo & voucher ──
+  const discounts = spec.discounts.map((d, index) => {
+    const conditions: Row = {};
+    if (d.categories) conditions.category_ids = d.categories.map((k) => need(categories, k).id);
+    if (d.items) conditions.item_ids = d.items.map((k) => need(items, k).id);
+    if (d.minAmount) conditions.min_amount = d.minAmount;
+    if (d.daysOfWeek) conditions.days_of_week = d.daysOfWeek;
+    const row = withId("discount", {
+      business_id: businessId, name: d.name, discount_type: d.type, value: D(d.value), scope: d.scope, conditions,
+      start_date: at(d.startDaysAgo, 0), end_date: d.endDaysAgo === undefined ? null : at(d.endDaysAgo, 1439),
+      is_active: d.active, created_at: at(START + 1, 600 + index),
+    });
+    audit(owner().id, "create_discount", "discount", row.id, row.created_at, { name: d.name, value: String(d.value) });
+    return { spec: d, row, conditions };
+  });
+  const vouchers = spec.vouchers.map((v) => {
+    const row = withId("voucher", {
+      business_id: businessId, code: v.code, discount_type: v.type, value: D(v.value), min_purchase: D(v.minPurchase),
+      max_discount: v.maxDiscount ? D(v.maxDiscount) : null, usage_limit: v.usageLimit ?? null, usage_count: 0,
+      per_customer_limit: v.perCustomer, start_date: at(v.startDaysAgo, 0), end_date: at(-v.endInDays, 1439), is_active: v.active,
+    });
+    audit(owner().id, "create_voucher", "voucher", row.id, at(START + 1, 700), { code: v.code, value: String(v.value) });
+    return { spec: v, row, usedBy: new Map<string, number>() };
+  });
+
+  // ── Nomor struk (document_counters, reset harian per outlet) ──
+  const counters = new Map<string, Row>();
+  const receiptNumber = (outletId: string, daysAgo: number, docType: "transaction" | "refund") => {
+    const key = `${outletId}|${docType}|${daysAgo}`;
+    let counter = counters.get(key);
+    if (!counter) {
+      counter = add("documentCounter", { business_id: businessId, outlet_id: outletId, doc_type: docType, period: dayDate(daysAgo), last_number: 0 });
+      counters.set(key, counter);
+    }
+    counter.last_number += 1;
+    const short = outletId.replace(/-/g, "").slice(0, 6).toUpperCase();
+    return `${docType === "refund" ? "RFD" : "INV"}-${short}-${ymd(daysAgo).replace(/-/g, "")}-${String(counter.last_number).padStart(4, "0")}`;
+  };
+
+  const sales: Sale[] = [];
+  const commissionEntries: Row[] = [];
+
+  // ── Penyusunan keranjang & checkout ──
+  function buildLines(cart: CartSpec, outletKey: string) {
+    const lines: Row[] = [];
+    const demand = new Map<Stock, Prisma.Decimal>();
+    for (const l of cart.lines) {
+      if (l.chance !== undefined && !chance(l.chance)) continue;
+      const item = need(itemSpecs, l.item);
+      if (item.unavailableAt?.includes(outletKey)) return null;
+      const variant = l.variant ?? (l.variants ? pick(l.variants) : undefined);
+      const quantity = Array.isArray(l.qty)
+        ? l.step ? D(int(Math.round(l.qty[0] / l.step), Math.round(l.qty[1] / l.step))).times(D(String(l.step))) : D(int(l.qty[0], l.qty[1]))
+        : D(l.qty);
+      const variantSpec = item.variants?.find((v) => v.key === variant);
+      const chosen = (l.modifiers ?? []).flatMap((options) => {
+        const key = pick(options);
+        return key ? [need(modifiers, key)] : [];
+      });
+
+      // Urutan harga sama dengan SalesService: open → tier → override outlet → base + varian.
+      let unitPrice: Prisma.Decimal;
+      if (item.pricing === "open") {
+        const [min, max] = l.openPrice!;
+        unitPrice = D(int(min / 5000, max / 5000) * 5000);
+      } else {
+        const tier = (item.tiers ?? [])
+          .filter(([v, min, max]) => (v ?? undefined) === variant && quantity.gte(D(min)) && (max === null || quantity.lte(D(max))))
+          .sort((a, b) => D(b[1]).comparedTo(D(a[1])))[0];
+        if (tier) unitPrice = D(tier[3]);
+        else if (variant) unitPrice = outletPrices.get(`${outletKey}|${l.item}|${variant}`) ?? price.get(l.item)!.plus(variantSpec?.price ?? 0);
+        else unitPrice = price.get(l.item)!;
+      }
+      unitPrice = unitPrice.plus(sum(chosen.map((m) => m.row.price_adjustment)));
+
+      const own = tracked(item) && !item.recipe ? need(stocks, stockKey(outletKey, l.item, variant)) : null;
+      const unitCost = own && own.avg.greaterThan(0) ? own.avg : D(item.cost).plus(variantSpec?.cost ?? 0);
+
+      const deductions: { stock: Stock; qty: Prisma.Decimal; type: string }[] = [];
+      if (item.type === "bundle") {
+        for (const [component, qty, componentVariant] of item.bundle ?? []) {
+          if (!tracked(need(itemSpecs, component))) continue;
+          deductions.push({ stock: need(stocks, stockKey(outletKey, component, componentVariant)), qty: D(qty).times(quantity), type: "sale_out" });
+        }
+      } else if (item.recipe) {
+        for (const [ingredient, qty] of item.recipe) {
+          deductions.push({ stock: need(stocks, stockKey(outletKey, ingredient)), qty: D(qty).times(quantity), type: "recipe_out" });
+        }
+      } else if (own) {
+        deductions.push({ stock: own, qty: quantity, type: "sale_out" });
+      }
+      for (const m of chosen) {
+        if (m.ingredient) {
+          deductions.push({ stock: need(stocks, stockKey(outletKey, m.ingredient[0])), qty: D(m.ingredient[1]).times(quantity), type: "recipe_out" });
+        }
+      }
+      for (const d of deductions) {
+        d.qty = d.qty.toDecimalPlaces(3, Prisma.Decimal.ROUND_HALF_UP);
+        const total = (demand.get(d.stock) ?? ZERO).plus(d.qty);
+        if (total.greaterThan(d.stock.qty)) return null; // stok tidak cukup → keranjang batal
+        demand.set(d.stock, total);
+      }
+
+      lines.push({
+        key: l.item, variant, item, quantity, unitPrice, unitCost, subtotal: money(unitPrice.times(quantity)),
+        modifiers: chosen, deductions, notes: l.notes ?? null,
+      });
+    }
+    return lines.length ? lines : null;
+  }
+
+  interface CheckoutOptions {
+    open?: boolean;
+    customer?: CustomerState | null;
+    kasbon?: boolean;
+    voucher?: boolean;
+    redeem?: boolean;
+    notes?: string;
+  }
+
+  function checkout(outletKey: string, daysAgo: number, when: Date, cart: CartSpec, drawer: Row, cashier: Row, opts: CheckoutOptions): Sale | null {
+    const lines = buildLines(cart, outletKey);
+    if (!lines) return null;
+    const outlet = need(outlets, outletKey);
+    const customer = opts.customer ?? null;
+    const subtotal = sum(lines.map((l) => l.subtotal));
+    const totalCost = money(sum(lines.map((l) => l.unitCost.times(l.quantity))));
+    const dayOfWeek = dayDate(daysAgo).getUTCDay();
+
+    // Promo otomatis (open bill baru dipotong saat ditutup).
+    const discountRows: Row[] = [];
+    let remaining = subtotal;
+    for (const d of opts.open ? [] : discounts) {
+      const c = d.conditions;
+      if (!d.spec.active || d.row.start_date > when || (d.row.end_date && d.row.end_date < when)) continue;
+      if (c.days_of_week && !c.days_of_week.includes(dayOfWeek)) continue;
+      let eligible = subtotal;
+      if (d.spec.scope === "category") {
+        eligible = sum(lines.filter((l) => c.category_ids.includes(need(items, l.key).category_id)).map((l) => l.subtotal));
+      } else if (d.spec.scope === "specific_items") {
+        eligible = sum(lines.filter((l) => c.item_ids.includes(need(items, l.key).id)).map((l) => l.subtotal));
+      } else if (d.spec.scope === "min_purchase") {
+        eligible = subtotal.gte(c.min_amount) ? subtotal : ZERO;
+      }
+      eligible = Prisma.Decimal.min(eligible, remaining);
+      if (eligible.lte(0)) continue;
+      const amount = Prisma.Decimal.min(
+        money(d.spec.type === "percentage" ? eligible.times(d.row.value).dividedBy(100) : Prisma.Decimal.min(d.row.value, eligible)),
+        remaining,
+      );
+      discountRows.push({ discount_id: d.row.id, discount_name_snapshot: d.spec.name, amount_applied: amount });
+      remaining = remaining.minus(amount);
+    }
+
+    let voucher: { v: (typeof vouchers)[number]; amount: Prisma.Decimal } | null = null;
+    if (opts.voucher && customer) {
+      const v = vouchers.find((e) =>
+        e.spec.active && e.row.start_date <= when && e.row.end_date >= when && subtotal.gte(e.spec.minPurchase) &&
+        (e.row.usage_limit === null || e.row.usage_count < e.row.usage_limit) &&
+        (e.usedBy.get(customer.row.id) ?? 0) < e.spec.perCustomer);
+      if (v) {
+        let amount = v.spec.type === "percentage" ? remaining.times(v.row.value).dividedBy(100) : D(v.row.value);
+        if (v.row.max_discount) amount = Prisma.Decimal.min(amount, v.row.max_discount);
+        amount = money(Prisma.Decimal.min(amount, remaining));
+        voucher = { v, amount };
+        remaining = remaining.minus(amount);
+      }
+    }
+
+    let redeemed = 0;
+    let redeemValue = ZERO;
+    if (opts.redeem && customer && customer.points >= spec.loyalty.minRedeem) {
+      const value = D(spec.loyalty.minRedeem).times(D(spec.loyalty.pointValue));
+      if (value.lte(remaining)) {
+        redeemed = spec.loyalty.minRedeem;
+        redeemValue = value;
+        remaining = remaining.minus(value);
+      }
+    }
+
+    const discountTotal = subtotal.minus(remaining);
+    const taxRows = taxes.filter((x) => x.active).map((x) => ({
+      kind: x.kind ?? "tax",
+      row: { tax_id: x.row.id, tax_name_snapshot: x.name, rate_snapshot: x.row.rate, amount: money(remaining.times(x.row.rate).dividedBy(100)) },
+    }));
+    const taxTotal = sum(taxRows.filter((x) => x.kind === "tax").map((x) => x.row.amount));
+    const serviceTotal = sum(taxRows.filter((x) => x.kind === "service_charge").map((x) => x.row.amount));
+    const deliveryFee = cart.orderType === "delivery" && !opts.open ? D(7000) : ZERO;
+    const raw = remaining.plus(taxTotal).plus(serviceTotal).plus(deliveryFee);
+    // business_settings.rounding = nearest_100
+    const total = raw.dividedBy(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).times(100);
+
+    // Pembayaran
+    const paymentPlan: { channel: (typeof channels)[number]; amount: Prisma.Decimal; receivable: boolean }[] = [];
+    let kasbon = ZERO;
+    if (!opts.open) {
+      const eligible = opts.kasbon && customer && D(customer.row.credit_limit).minus(customer.debt).gte(total);
+      if (eligible) {
+        const downPayment = chance(0.4) ? D(Math.floor(total.dividedBy(2).toNumber() / 5000) * 5000) : ZERO;
+        kasbon = total.minus(downPayment);
+        if (downPayment.greaterThan(0)) paymentPlan.push({ channel: cashChannel, amount: downPayment, receivable: false });
+        paymentPlan.push({ channel: cashChannel, amount: kasbon, receivable: true });
+      } else {
+        const channel = weighted(channels);
+        let amount = total;
+        if (channel.type === "cash" && chance(0.7)) {
+          const note = pick([5000, 10000, 50000, 100000]);
+          amount = total.dividedBy(note).ceil().times(note);
+        }
+        paymentPlan.push({ channel, amount, receivable: false });
+      }
+    }
+    const amountPaid = sum(paymentPlan.filter((p) => !p.receivable).map((p) => p.amount));
+    const changeDue = opts.open ? ZERO : amountPaid.plus(kasbon).minus(total);
+
+    const tx = withId("transaction", {
+      business_id: businessId, outlet_id: outlet.id, cashier_id: cashier.id, customer_id: customer?.row.id ?? null,
+      booking_id: null, cash_drawer_session_id: drawer.id,
+      transaction_number: receiptNumber(outlet.id, daysAgo, "transaction"),
+      order_type: cart.orderType, transaction_type: "sale", status: opts.open ? "open" : "completed",
+      subtotal, discount_total: discountTotal, tax_total: taxTotal, service_charge_total: serviceTotal,
+      rounding_adjustment: total.minus(raw), total, amount_paid: amountPaid, change_due: changeDue, total_cost: totalCost,
+      delivery_address: cart.orderType === "delivery" ? (customer?.row.address ?? "Diantar ke alamat pelanggan") : null,
+      delivery_fee: deliveryFee, notes: opts.notes ?? null,
+      created_at: when, completed_at: opts.open ? null : when,
+    });
+
+    const sale: Sale = { tx, lines: [], payments: [], movements: [], customer, earned: 0 };
+    const staff = technicians(outletKey);
+    for (const l of lines) {
+      const servedBy = l.item.commission && staff.length ? pick(staff) : null;
+      const row = withId("transactionItem", {
+        transaction_id: tx.id, item_id: need(items, l.key).id, variant_id: variantId(l.key, l.variant),
+        served_by: servedBy?.id ?? null, item_name_snapshot: l.item.name,
+        variant_name_snapshot: l.variant ? need(variants, `${l.key}:${l.variant}`).name : null,
+        quantity: l.quantity, unit_price: l.unitPrice, unit_cost_snapshot: l.unitCost, subtotal: l.subtotal, notes: l.notes,
+      });
+      const line = { row, spec: l.item as ItemSpec, commissions: [] as Row[] };
+      sale.lines.push(line);
+      for (const m of l.modifiers) {
+        withId("transactionItemModifier", {
+          transaction_item_id: row.id, modifier_id: m.row.id, modifier_name_snapshot: m.row.name,
+          price_adjustment_snapshot: m.row.price_adjustment,
+        });
+      }
+      for (const d of l.deductions) {
+        movement(d.stock, d.type, d.qty.negated(), cashier.id, when, { reference_type: "transaction", reference_id: tx.id });
+        sale.movements.push({ stock: d.stock, qty: d.qty });
+      }
+      if (!opts.open && servedBy && l.item.commission) {
+        const [type, value] = l.item.commission;
+        const amount = money(type === "percentage" ? l.subtotal.times(D(value)).dividedBy(100) : l.quantity.times(D(value)));
+        const entry = withId("commissionEntry", {
+          business_id: businessId, user_id: servedBy.id, transaction_item_id: row.id, amount, is_paid: false, paid_at: null, created_at: when,
+        });
+        line.commissions.push(entry);
+        commissionEntries.push(entry);
+      }
+    }
+    for (const x of taxRows) withId("transactionTax", { transaction_id: tx.id, ...x.row });
+    for (const row of discountRows) withId("transactionDiscount", { transaction_id: tx.id, ...row });
+    if (voucher) {
+      withId("voucherRedemption", {
+        voucher_id: voucher.v.row.id, transaction_id: tx.id, customer_id: customer!.row.id, amount_applied: voucher.amount, redeemed_at: when,
+      });
+      voucher.v.row.usage_count += 1;
+      voucher.v.usedBy.set(customer!.row.id, (voucher.v.usedBy.get(customer!.row.id) ?? 0) + 1);
+    }
+    for (const p of paymentPlan) {
+      sale.payments.push(withId("payment", {
+        transaction_id: tx.id, payment_channel_id: p.channel.row.id, channel_name_snapshot: p.channel.name, amount: p.amount,
+        fee_amount: p.receivable ? ZERO : money(p.amount.times(p.channel.row.fee_percentage).dividedBy(100).plus(p.channel.row.fee_fixed)),
+        reference_number: p.channel.type === "cash" ? null : `REF${int(100000000, 999999999)}`,
+        is_receivable: p.receivable, paid_at: when,
+      }));
+    }
+    if (customer && !opts.open) {
+      if (kasbon.greaterThan(0)) {
+        const receivable = withId("customerReceivable", {
+          business_id: businessId, customer_id: customer.row.id, transaction_id: tx.id, amount: kasbon, amount_paid: ZERO,
+          status: "outstanding", due_date: dayDate(daysAgo - 14), notes: null, created_at: when,
+        });
+        customer.debt = customer.debt.plus(kasbon);
+        // Sebagian kasbon lama sudah dicicil / dilunasi.
+        if (daysAgo > 6 && chance(0.7)) {
+          const full = chance(0.55);
+          const paid = full ? kasbon : D(Math.max(1000, Math.floor(kasbon.dividedBy(2).toNumber() / 1000) * 1000));
+          const paidDays = daysAgo - int(2, Math.min(daysAgo - 1, 10));
+          withId("receivablePayment", {
+            receivable_id: receivable.id, amount: paid, payment_method: pick(["cash", "bank_transfer"]),
+            received_by: cashier.id, paid_at: at(paidDays, int(600, 1100)), notes: full ? "Pelunasan" : "Cicilan pertama",
+          });
+          receivable.amount_paid = paid;
+          receivable.status = paid.gte(kasbon) ? "paid" : "partially_paid";
+          customer.debt = customer.debt.minus(paid);
+        }
+      }
+      customer.spent = customer.spent.plus(total);
+      customer.visits += 1;
+      if (redeemed > 0) {
+        customer.points -= redeemed;
+        withId("loyaltyPointEntry", {
+          customer_id: customer.row.id, entry_type: "redeem", points: -redeemed, transaction_id: tx.id,
+          notes: `Tukar poin senilai Rp${redeemValue.toFixed(0)}`, created_at: when,
+        });
+      }
+      sale.earned = total.dividedBy(D(spec.loyalty.pointsPerAmount)).floor().toNumber();
+      if (sale.earned > 0) {
+        customer.points += sale.earned;
+        withId("loyaltyPointEntry", {
+          customer_id: customer.row.id, entry_type: "earn", points: sale.earned, transaction_id: tx.id,
+          notes: `Transaksi ${tx.transaction_number}`, created_at: when,
+        });
+      }
+    }
+    sales.push(sale);
+    return sale;
+  }
+
+  /** Void penjualan tunai tanpa promo di shift yang sama (aturan yang sama dengan aplikasi). */
+  function voidSale(sale: Sale, outletKey: string, reason: string) {
+    const when = notFuture(plus(sale.tx.created_at, 6));
+    const actor = managerOf(outletKey);
+    for (const m of sale.movements) {
+      movement(m.stock, "return_in", m.qty, actor.id, when, {
+        reference_type: "transaction", reference_id: sale.tx.id, notes: `Void ${sale.tx.transaction_number}`,
+      });
+    }
+    for (const line of sale.lines) {
+      for (const entry of [...line.commissions]) {
+        const reversal = withId("commissionEntry", {
+          business_id: businessId, user_id: entry.user_id, transaction_item_id: line.row.id, amount: entry.amount.negated(),
+          is_paid: false, paid_at: null, created_at: when,
+        });
+        commissionEntries.push(reversal);
+      }
+    }
+    if (sale.customer) {
+      sale.customer.spent = sale.customer.spent.minus(sale.tx.total);
+      sale.customer.visits -= 1;
+      if (sale.earned > 0) {
+        sale.customer.points -= sale.earned;
+        withId("loyaltyPointEntry", {
+          customer_id: sale.customer.row.id, entry_type: "adjustment", points: -sale.earned, transaction_id: sale.tx.id,
+          notes: `Void earn ${sale.tx.transaction_number}`, created_at: when,
+        });
+      }
+    }
+    audit(actor.id, "void_transaction", "transaction", sale.tx.id, when, { status: "void", reason },
+      { status: "completed", total: sale.tx.total.toString(), transaction_number: sale.tx.transaction_number });
+    Object.assign(sale.tx, { status: "void", void_reason: reason, voided_by: actor.id });
+  }
+
+  /** Retur 1 baris barang (tanpa promo/pajak/pembulatan) dengan uang tunai dari laci hari ini. */
+  function refundSale(outletKey: string, daysAgo: number, when: Date, drawer: Row, reason: string): boolean {
+    const outletId = need(outlets, outletKey).id;
+    const candidates = sales.filter((s) =>
+      s.tx.outlet_id === outletId && s.tx.status === "completed" && s.tx.transaction_type === "sale" &&
+      s.tx.discount_total.isZero() && s.tx.tax_total.isZero() && s.tx.rounding_adjustment.isZero() && s.tx.delivery_fee.isZero() &&
+      s.tx.created_at < at(daysAgo, 0) && s.tx.created_at > at(daysAgo + 5, 0) &&
+      !s.payments.some((p) => p.is_receivable) &&
+      s.lines.some((l) => (l.spec.type ?? "product") === "product" && !l.spec.recipe));
+    if (!candidates.length) return false;
+    const original = pick(candidates);
+    const line = original.lines.find((l) => (l.spec.type ?? "product") === "product" && !l.spec.recipe)!;
+    const actor = managerOf(outletKey);
+    const amount: Prisma.Decimal = line.row.subtotal;
+    const cost = money(line.row.unit_cost_snapshot.times(line.row.quantity));
+    const final = original.lines.length === 1;
+    const refund = withId("transaction", {
+      business_id: businessId, outlet_id: outletId, cashier_id: actor.id, customer_id: original.tx.customer_id,
+      booking_id: null, cash_drawer_session_id: drawer.id,
+      transaction_number: receiptNumber(outletId, daysAgo, "refund"), order_type: original.tx.order_type,
+      transaction_type: "refund", status: "completed", subtotal: amount.negated(), discount_total: ZERO, tax_total: ZERO,
+      service_charge_total: ZERO, rounding_adjustment: ZERO, total: amount.negated(), amount_paid: amount.negated(),
+      change_due: ZERO, total_cost: cost.negated(), delivery_address: null, delivery_fee: ZERO,
+      reference_transaction_id: original.tx.id, notes: reason, created_at: when, completed_at: when,
+    });
+    withId("transactionItem", {
+      transaction_id: refund.id, item_id: line.row.item_id, variant_id: line.row.variant_id, served_by: null,
+      item_name_snapshot: line.row.item_name_snapshot, variant_name_snapshot: line.row.variant_name_snapshot,
+      quantity: line.row.quantity.negated(), unit_price: line.row.unit_price, unit_cost_snapshot: line.row.unit_cost_snapshot,
+      subtotal: amount.negated(), notes: null, refunded_item_id: line.row.id,
+    });
+    withId("payment", {
+      transaction_id: refund.id, payment_channel_id: cashChannel.row.id, channel_name_snapshot: cashChannel.name,
+      amount: amount.negated(), fee_amount: ZERO, reference_number: null, is_receivable: false, paid_at: when,
+    });
+    const stock = [...stocks.values()].find((s) =>
+      s.row.outlet_id === outletId && s.row.item_id === line.row.item_id && s.row.variant_id === line.row.variant_id)!;
+    movement(stock, "return_in", line.row.quantity, actor.id, when, {
+      reference_type: "transaction", reference_id: refund.id, notes: `Refund ${refund.transaction_number}`,
+    });
+    line.row.is_refunded = true;
+    original.tx.status = final ? "refunded" : "partially_refunded";
+    const customer = original.customer;
+    if (customer) {
+      customer.spent = customer.spent.minus(amount);
+      const entitled = D(original.earned).times(original.tx.total.minus(amount)).dividedBy(original.tx.total).floor().toNumber();
+      const deduct = original.earned - entitled;
+      if (deduct > 0) {
+        customer.points -= deduct;
+        withId("loyaltyPointEntry", {
+          customer_id: customer.row.id, entry_type: "adjustment", points: -deduct, transaction_id: refund.id,
+          notes: `Refund ${refund.transaction_number}`, created_at: when,
+        });
+      }
+    }
+    audit(actor.id, "refund_transaction", "transaction", original.tx.id, when, {
+      status: original.tx.status, refund_id: refund.id, refund_number: refund.transaction_number, amount: amount.toString(),
+      receivable_reduction: "0", channel: cashChannel.name,
+      lines: [{ transaction_item_id: line.row.id, quantity: line.row.quantity.toString() }], reason,
+    }, { status: "completed" });
+    return true;
+  }
+
+  // ── Pembelian, transfer, penyesuaian, opname (dijalankan pada harinya) ──
+  const suppliers = new Map<string, Row>(spec.suppliers.map((s) => [s.key, withId("supplier", {
+    business_id: businessId, name: s.name, contact_person: s.contact, phone: s.phone, email: s.email, address: s.address,
+  })]));
+
+  function runPurchases(daysAgo: number) {
+    for (const po of spec.purchases.filter((p) => p.daysAgo === daysAgo)) {
+      const actor = managerOf(po.outlet);
+      const created = notFuture(at(daysAgo, 485));
+      const receivedAt = notFuture(at(daysAgo, 600));
+      const total = money(sum(po.lines.map(([, , ordered, , cost]) => D(ordered).times(D(cost)))));
+      const order = withId("purchaseOrder", {
+        business_id: businessId, outlet_id: need(outlets, po.outlet).id, supplier_id: need(suppliers, po.supplier).id,
+        po_number: docNumber("PO", daysAgo), status: po.status, total_amount: total,
+        amount_paid: money(total.times(po.paidPercent).dividedBy(100)), due_date: dayDate(daysAgo - po.dueInDays),
+        created_by: actor.id, created_at: created, received_at: po.status === "received" ? receivedAt : null,
+      });
+      const received: { id: string; quantity: string }[] = [];
+      for (const [item, variant, ordered, got, cost] of po.lines) {
+        const row = withId("purchaseOrderItem", {
+          purchase_order_id: order.id, item_id: need(items, item).id, variant_id: variantId(item, variant),
+          quantity_ordered: D(ordered), quantity_received: D(got), unit_cost: D(cost),
+        });
+        if (D(got).greaterThan(0)) {
+          receive(need(stocks, stockKey(po.outlet, item, variant)), D(got), D(cost), "purchase_in", actor.id, receivedAt, {
+            reference_type: "purchase_order", reference_id: order.id, notes: order.po_number,
+          });
+          received.push({ id: row.id, quantity: String(got) });
+        }
+      }
+      audit(actor.id, "create_purchase_order", "purchase_order", order.id, created, { po_number: order.po_number, total_amount: total.toString(), status: "draft" });
+      if (po.status !== "draft") {
+        const next = po.status === "cancelled" ? "cancelled" : "ordered";
+        audit(actor.id, next === "cancelled" ? "cancel_purchase_order" : "order_purchase_order", "purchase_order", order.id, notFuture(plus(created, 20)), { status: next }, { status: "draft" });
+      }
+      if (received.length) {
+        audit(actor.id, "receive_purchase_order", "purchase_order", order.id, receivedAt, { status: po.status, items: received }, { status: "ordered" });
+      }
+    }
+  }
+
+  function runStockEvents(daysAgo: number) {
+    for (const tr of spec.transfers.filter((x) => x.daysAgo === daysAgo)) {
+      const actor = managerOf(tr.from);
+      const created = notFuture(at(daysAgo, 490));
+      const transfer = withId("stockTransfer", {
+        business_id: businessId, from_outlet_id: need(outlets, tr.from).id, to_outlet_id: need(outlets, tr.to).id,
+        transfer_number: docNumber("TRF", daysAgo), status: tr.status, notes: tr.notes, created_by: actor.id,
+        created_at: created, received_at: tr.status === "received" ? notFuture(at(daysAgo, 640)) : null,
+      });
+      audit(actor.id, "create_stock_transfer", "stock_transfer", transfer.id, created, { transfer_number: transfer.transfer_number, status: "draft" });
+      for (const [item, variant, quantity] of tr.lines) {
+        withId("stockTransferItem", { stock_transfer_id: transfer.id, item_id: need(items, item).id, variant_id: variantId(item, variant), quantity: D(quantity) });
+        if (tr.status !== "sent" && tr.status !== "received") continue;
+        const source = need(stocks, stockKey(tr.from, item, variant));
+        const cost = source.avg;
+        const ref = { reference_type: "stock_transfer", reference_id: transfer.id };
+        movement(source, "transfer_out", D(quantity).negated(), actor.id, notFuture(at(daysAgo, 510)), { unit_cost: cost, notes: transfer.transfer_number, ...ref });
+        if (tr.status === "received") {
+          receive(need(stocks, stockKey(tr.to, item, variant)), D(quantity), cost, "transfer_in", managerOf(tr.to).id, transfer.received_at, { notes: transfer.transfer_number, ...ref });
+        }
+      }
+      if (tr.status === "sent" || tr.status === "received") audit(actor.id, "send_stock_transfer", "stock_transfer", transfer.id, notFuture(at(daysAgo, 510)), { status: "sent" }, { status: "draft" });
+      if (tr.status === "received") audit(managerOf(tr.to).id, "receive_stock_transfer", "stock_transfer", transfer.id, transfer.received_at, { status: "received" }, { status: "sent" });
+      if (tr.status === "cancelled") audit(actor.id, "cancel_stock_transfer", "stock_transfer", transfer.id, notFuture(at(daysAgo, 540)), { status: "cancelled" }, { status: "draft" });
+    }
+    for (const a of spec.adjustments.filter((x) => x.daysAgo === daysAgo)) {
+      const actor = managerOf(a.outlet);
+      const stock = need(stocks, stockKey(a.outlet, a.item, a.variant));
+      const when = notFuture(at(daysAgo, 1180));
+      const before = stock.qty;
+      movement(stock, a.type, D(a.quantity), actor.id, when, { reference_type: "manual", notes: a.reason });
+      audit(actor.id, "adjust_stock", "inventory", stock.row.id, when,
+        { quantity_on_hand: stock.qty.toString(), reason: a.reason }, { quantity_on_hand: before.toString() });
+    }
+    for (const o of spec.opnames.filter((x) => x.daysAgo === daysAgo)) {
+      const actor = managerOf(o.outlet);
+      const when = notFuture(at(daysAgo, 1230));
+      const opname = withId("stockOpname", {
+        outlet_id: need(outlets, o.outlet).id, opname_number: docNumber("OPN", daysAgo), status: o.status, notes: o.notes,
+        created_by: actor.id, created_at: when, completed_at: o.status === "completed" ? notFuture(plus(when, 25)) : null,
+      });
+      audit(actor.id, "create_stock_opname", "stock_opname", opname.id, when, { opname_number: opname.opname_number, status: "draft" });
+      const deltas: Row[] = [];
+      for (const [key, stock] of stocks) {
+        const [outletKey, item, variant] = key.split("|");
+        if (outletKey !== o.outlet) continue;
+        const difference = D(o.differences.find(([i, v]) => i === item && (v ?? "") === variant)?.[2] ?? 0);
+        // Kolom "difference" generated oleh database — jangan diisi.
+        withId("stockOpnameItem", {
+          stock_opname_id: opname.id, item_id: stock.row.item_id, variant_id: stock.row.variant_id,
+          system_qty: stock.qty, counted_qty: stock.qty.plus(difference),
+        });
+        if (o.status === "completed" && !difference.isZero()) {
+          movement(stock, "adjustment", difference, actor.id, opname.completed_at, {
+            reference_type: "stock_opname", reference_id: opname.id, notes: `Stock opname ${opname.opname_number}`,
+          });
+          deltas.push({ item_id: stock.row.item_id, variant_id: stock.row.variant_id, difference: difference.toString() });
+        }
+      }
+      if (o.status === "completed") {
+        audit(actor.id, "complete_stock_opname", "stock_opname", opname.id, opname.completed_at, { status: "completed", differences: deltas }, { status: "draft" });
+      }
+    }
+  }
+
+  // ── Booking ──
+  const booking = (data: {
+    outletKey: string; customer: CustomerState; scheduled: Date; status: string; created: Date;
+    items: { item_id: string; variant_id: string | null; quantity: Prisma.Decimal }[]; assignee?: string; transactionId?: string; notes: string;
+  }) => {
+    const staff = technicians(data.outletKey);
+    const duration = spec.items.find((i) => items.get(i.key)!.id === data.items[0].item_id)?.durationMinutes ?? 60;
+    const created = notFuture(data.created);
+    const stamp = new Date(created.getTime() + TZ_OFFSET_HOURS * 3600_000).toISOString().slice(0, 10).replace(/-/g, "");
+    const row = withId("booking", {
+      business_id: businessId, outlet_id: need(outlets, data.outletKey).id, customer_id: data.customer.row.id,
+      assigned_to: data.assignee ?? (staff.length ? pick(staff).id : null), booking_number: `BKG-${stamp}-${randomUUID().slice(0, 8).toUpperCase()}`,
+      scheduled_at: data.scheduled, duration_minutes: duration, status: data.status,
+      transaction_id: data.transactionId ?? null, notes: data.notes, created_at: created,
+    });
+    for (const item of data.items) withId("bookingItem", { booking_id: row.id, ...item });
+    audit(managerOf(data.outletKey).id, "create_booking", "booking", row.id, created, { booking_number: row.booking_number, status: "pending" });
+    return row;
+  };
+
+  // ── Simulasi harian ──
+  for (let daysAgo = HISTORY_DAYS; daysAgo >= 0; daysAgo--) {
+    // Perubahan harga: transaksi sebelum hari ini memakai harga lama.
+    for (const change of spec.priceChanges.filter((c) => c.daysAgo === daysAgo)) {
+      const item = need(items, change.item);
+      price.set(change.item, item.base_price);
+      audit(owner().id, "update_item_price", "item", item.id, at(daysAgo, 450),
+        { base_price: item.base_price.toString() }, { base_price: String(change.oldPrice) });
+    }
+    runPurchases(daysAgo);
+    for (const o of spec.outlets) {
+      const cashiers = staffOf(o.key, "cashier");
+      const cashier = cashiers[daysAgo % cashiers.length];
+      // Hari ini hanya sampai jam sekarang; bila belum jam buka, pakai 90 menit terakhir.
+      const nowMinute = Math.floor((now.getTime() - at(0, 0).getTime()) / 60_000);
+      let from = OPEN_MINUTE;
+      let to = CLOSE_MINUTE;
+      if (daysAgo === 0) {
+        to = Math.min(CLOSE_MINUTE, nowMinute - 1);
+        if (to - from < 60) from = Math.max(0, to - 90);
+        to = Math.max(from, to);
+      }
+      const openedAt = notFuture(at(daysAgo, Math.max(0, from - 20)));
+      const drawer = withId("cashDrawerSession", {
+        outlet_id: need(outlets, o.key).id, opened_by: cashier.id, closed_by: null, opening_balance: D(o.openingCash),
+        closing_balance: null, expected_balance: null, status: "open", opened_at: openedAt, closed_at: null, notes: null,
+      });
+      const full = int(...o.salesPerDay);
+      const count = daysAgo === 0 ? Math.max(3, Math.round((full * (to - from)) / (CLOSE_MINUTE - OPEN_MINUTE))) : full;
+      const minutes = Array.from({ length: count }, () => int(from, to)).sort((a, b) => a - b);
+      const drawerSales: Sale[] = [];
+      for (const minute of minutes) {
+        const customer = chance(0.65) ? pick(customers) : null;
+        const sale = checkout(o.key, daysAgo, notFuture(at(daysAgo, minute)), weighted(spec.carts), drawer, cashier, {
+          customer, kasbon: chance(0.12), voucher: chance(0.12), redeem: chance(0.15),
+        });
+        if (!sale) continue;
+        drawerSales.push(sale);
+        // Sebagian layanan pelanggan datang dari booking.
+        const services = sale.lines.filter((l) => l.spec.type === "service");
+        if (customer && services.length && sale.tx.status === "completed" && chance(0.12)) {
+          const scheduled = plus(sale.tx.created_at, -int(60, 180));
+          const row = booking({
+            outletKey: o.key, customer, scheduled, status: "completed", created: plus(scheduled, -int(600, 2000)),
+            items: services.map((l) => ({ item_id: l.row.item_id, variant_id: l.row.variant_id, quantity: l.row.quantity })),
+            assignee: services[0].row.served_by ?? undefined, transactionId: sale.tx.id, notes: pick(spec.bookingNotes),
+          });
+          sale.tx.booking_id = row.id;
+        }
+        // Salah input → void (hanya tunai, tanpa promo/voucher/poin/kasbon).
+        if (!sale.tx.booking_id && sale.tx.discount_total.isZero() && sale.payments.every((p) => !p.is_receivable) &&
+            sale.payments[0]?.channel_name_snapshot === cashChannel.name && chance(daysAgo === 0 ? 0.08 : 0.025)) {
+          voidSale(sale, o.key, pick(["Salah input item", "Pelanggan batal", "Salah jumlah"]));
+        }
+      }
+
+      const movements: Row[] = [];
+      const drawerMovement = (flow: string, amount: number, reason: string, minute: number) => movements.push(withId("cashDrawerMovement", {
+        cash_drawer_session_id: drawer.id, flow_type: flow, amount: D(amount), reason, created_by: cashier.id,
+        created_at: notFuture(at(daysAgo, minute)),
+      }));
+      if (daysAgo % 3 === 0 || daysAgo === 0) {
+        const e = pick(spec.drawerExpenses);
+        drawerMovement("cash_out", e.amount, e.reason, int(from, to));
+      }
+      if (daysAgo % 9 === 4) drawerMovement("cash_in", 100000, "Tambah uang receh", from);
+      if (daysAgo % 7 === 3) refundSale(o.key, daysAgo, notFuture(at(daysAgo, int(from + 30, to))), drawer, "Barang tidak sesuai / dikembalikan");
+
+      if (daysAgo > 0) {
+        const cashIds = new Set([cashChannel.row.id]);
+        const counted = (t.transaction ?? []).filter((x) => x.cash_drawer_session_id === drawer.id && x.status !== "void" && x.status !== "open");
+        const countedIds = new Set(counted.map((x) => x.id));
+        const tendered = sum((t.payment ?? []).filter((p) => countedIds.has(p.transaction_id) && !p.is_receivable && cashIds.has(p.payment_channel_id)).map((p) => p.amount));
+        const flows = sum(movements.map((m) => (m.flow_type === "cash_in" ? m.amount : m.amount.negated())));
+        let expected = D(o.openingCash).plus(flows).plus(tendered).minus(sum(counted.map((x) => x.change_due)));
+        // Setor ke bank bila laci terlalu penuh.
+        if (expected.greaterThan(1_500_000)) {
+          const deposit = expected.dividedBy(500000).floor().minus(1).times(500000);
+          drawerMovement("cash_out", deposit.toNumber(), "Setor ke rekening usaha", to);
+          expected = expected.minus(deposit);
+        }
+        const gap = chance(0.12) ? pick([-5000, -2000, 1000, 2000]) : 0;
+        Object.assign(drawer, {
+          status: "closed", closed_by: cashier.id, closed_at: at(daysAgo, CLOSE_MINUTE + 20), expected_balance: expected,
+          closing_balance: expected.plus(gap), notes: gap ? (gap < 0 ? "Selisih kurang, kemungkinan salah kembalian" : "Selisih lebih") : null,
+        });
+        for (const u of spec.users.filter((u) => u.role !== "owner" && u.outlets[0] === o.key)) {
+          if (chance(0.1)) continue; // libur
+          add("shift", { id: randomUUID(), outlet_id: need(outlets, o.key).id, user_id: need(users, u.key).id, clock_in: at(daysAgo, OPEN_MINUTE - int(5, 30)), clock_out: at(daysAgo, CLOSE_MINUTE + int(0, 40)) });
+        }
+      } else {
+        for (const u of spec.users.filter((u) => u.role !== "owner" && u.outlets[0] === o.key)) {
+          add("shift", { id: randomUUID(), outlet_id: need(outlets, o.key).id, user_id: need(users, u.key).id, clock_in: openedAt, clock_out: null });
+        }
+        // Order yang masih terbuka (belum dibayar/diambil).
+        let openCount = 0;
+        for (let attempt = 0; attempt < 30 && openCount < spec.openBillNotes.length; attempt++) {
+          const cart = weighted(spec.carts.filter((c) => c.orderType === "service"));
+          const sale = checkout(o.key, 0, notFuture(at(0, int(from, to))), cart, drawer, cashier, {
+            open: true, customer: pick(customers), notes: spec.openBillNotes[openCount],
+          });
+          if (sale) openCount++;
+        }
+      }
+    }
+    runStockEvents(daysAgo);
+
+    // Komisi dibayar tiap pekan; pekan berjalan masih terutang.
+    if (daysAgo > 0 && daysAgo % 7 === 0) {
+      const when = at(daysAgo, 1270);
+      const unpaid = commissionEntries.filter((e) => !e.is_paid && e.created_at <= when);
+      for (const staffId of new Set(unpaid.map((e) => e.user_id))) {
+        const entries = unpaid.filter((e) => e.user_id === staffId);
+        const net = sum(entries.map((e) => e.amount));
+        if (net.lte(0)) continue;
+        for (const e of entries) Object.assign(e, { is_paid: true, paid_at: when });
+        audit(owner().id, "pay_commission", "user", staffId, when, { entry_ids: entries.map((e) => e.id), amount: net.toString() });
+      }
+    }
+  }
+
+  // ── Booking mendatang & yang batal / tidak datang ──
+  const serviceItems = spec.items.filter((i) => i.type === "service" && !i.variants && i.pricing !== "open" && i.durationMinutes);
+  const upcoming: [number, number, string][] = [
+    [0, 17 * 60, "in_progress"], [0, 18 * 60 + 30, "confirmed"], [-1, 9 * 60, "confirmed"], [-1, 13 * 60, "pending"],
+    [-2, 10 * 60 + 30, "confirmed"], [-3, 15 * 60, "pending"], [-5, 11 * 60, "pending"], [4, 10 * 60, "cancelled"], [8, 14 * 60, "no_show"],
+  ];
+  for (const o of spec.outlets) {
+    for (const [daysAgo, minute, status] of upcoming) {
+      const service = pick(serviceItems.filter((i) => !i.unavailableAt?.includes(o.key)));
+      const scheduled = status === "in_progress" ? plus(now, -30) : at(daysAgo, minute);
+      booking({
+        outletKey: o.key, customer: pick(customers), scheduled, status,
+        created: at(Math.max(daysAgo, 0) + int(1, 3), int(600, 1100)),
+        items: [{ item_id: need(items, service.key).id, variant_id: null, quantity: D(1) }], notes: pick(spec.bookingNotes),
+      });
+    }
+  }
+
+  // ── Pengeluaran ──
+  const expenseCategories = new Map<string, Row>(spec.expenseCategories.map((name) => [name, withId("expenseCategory", { business_id: businessId, name })]));
+  for (const e of spec.expenses) {
+    withId("expense", {
+      business_id: businessId, outlet_id: need(outlets, e.outlet).id, category_id: need(expenseCategories, e.category).id,
+      amount: D(e.amount), description: e.description, expense_date: dayDate(e.daysAgo),
+      created_by: managerOf(e.outlet).id, created_at: notFuture(at(e.daysAgo, 700)),
+    });
+  }
+
+  // ── Nilai akhir stok & pelanggan ──
+  for (const [key, stock] of stocks) {
+    const [outletKey, itemKey] = key.split("|");
+    stock.row.quantity_on_hand = stock.qty;
+    stock.row.avg_cost = stock.avg;
+    if (need(itemSpecs, itemKey).lowStockAt?.includes(outletKey)) stock.row.reorder_level = stock.qty.ceil().plus(3);
+  }
+  for (const c of customers) {
+    Object.assign(c.row, { loyalty_points: c.points, total_spent: c.spent, visit_count: c.visits });
+  }
+
+  // ── Tulis atomik, urutan mengikuti foreign key ──
+  const order = [
+    "outlet", "device", "user", "userOutlet", "userPermission", "paymentChannel", "tax", "loyaltyProgram",
+    "category", "unit", "item", "itemVariant", "recipe", "bundleComponent", "priceTier", "outletItem", "outletItemPrice",
+    "modifierGroup", "modifier", "itemModifierGroup", "inventory", "customer", "discount", "voucher", "supplier",
+    "purchaseOrder", "purchaseOrderItem", "stockTransfer", "stockTransferItem", "stockOpname", "stockOpnameItem",
+    "stockMovement", "cashDrawerSession", "cashDrawerMovement", "shift", "booking", "bookingItem", "transaction", "transactionItem",
+    "transactionItemModifier", "transactionTax", "transactionDiscount", "voucherRedemption", "payment",
+    "loyaltyPointEntry", "customerReceivable", "receivablePayment", "commissionEntry", "documentCounter",
+    "expenseCategory", "expense", "auditLog",
+  ];
+  const unknown = Object.keys(t).filter((k) => !order.includes(k));
+  if (unknown.length) throw new Error(`Tabel belum masuk urutan insert: ${unknown.join(", ")}`);
+
+  // Booking ↔ transaksi saling menunjuk: booking ditulis tanpa transaction_id, ditautkan sesudahnya.
+  const bookingLinks = (t.booking ?? []).filter((b) => b.transaction_id).map((b) => ({ id: b.id, transaction_id: b.transaction_id }));
+  for (const b of t.booking ?? []) b.transaction_id = null;
+  // Refund menunjuk penjualan asli — insert berurutan waktu supaya induk selalu lebih dulu.
+  t.transaction.sort((a, b) => Number(!!a.reference_transaction_id) - Number(!!b.reference_transaction_id));
+  t.transactionItem.sort((a, b) => Number(!!a.refunded_item_id) - Number(!!b.refunded_item_id));
+
+  await prisma.$transaction(
+    async (db) => {
+      await db.business.create({
+        data: {
+          id: businessId, name: spec.name, business_type: spec.businessType, email: spec.email, phone: spec.phone,
+          address: spec.address, created_at: at(START + 5, 530),
+        },
+      });
+      for (const table of order) {
+        const rows = t[table] ?? [];
+        for (let i = 0; i < rows.length; i += 500) {
+          await (db as any)[table].createMany({ data: rows.slice(i, i + 500) });
+        }
+      }
+      for (const link of bookingLinks) {
+        await db.booking.update({ where: { id: link.id }, data: { transaction_id: link.transaction_id } });
+      }
+      await db.businessSetting.create({
+        data: {
+          business_id: businessId, receipt_header: spec.receiptHeader, receipt_footer: spec.receiptFooter,
+          rounding: "nearest_100", low_stock_alert: true, enable_bookings: true, enable_kasbon: true,
+          enable_loyalty: true, enable_commission: true, receipt_via_whatsapp: true,
+        },
+      });
+    },
+    { maxWait: 20_000, timeout: 180_000 },
+  );
+
+  const count = (table: string) => (t[table] ?? []).length;
+  console.log(`\nSelesai: ${spec.name} (business_id ${businessId})`);
+  console.log(
+    `  ${count("outlet")} outlet, ${count("user")} user, ${count("item")} item, ${count("customer")} pelanggan, ` +
+      `${count("transaction")} transaksi, ${count("booking")} booking, ${count("purchaseOrder")} PO, ${count("expense")} pengeluaran`,
+  );
+  for (const u of spec.users) {
+    console.log(`  ${u.role.padEnd(8)} ${u.email}  /  ${u.password}${u.pin ? `  (PIN ${u.pin})` : ""}`);
+  }
+}

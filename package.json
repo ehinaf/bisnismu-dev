@@ -13,7 +13,8 @@
     "db:migrate": "pnpm --filter @bisnismu/db exec prisma migrate dev",
     "db:seed": "pnpm --filter @bisnismu/db exec prisma db seed",
     "format": "prettier --write \"**/*.{ts,tsx,md,json}\"",
-    "clean": "rm -rf node_modules .next dist build coverage"
+    "clean": "rm -rf node_modules .next dist build coverage",
+    "db:seed:demo": "pnpm --filter @bisnismu/db run seed:demo"
   },
   "devDependencies": {
     "prettier": "^3.0.0",
