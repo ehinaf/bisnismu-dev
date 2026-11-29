@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeftRight, Boxes, CheckCircle2, RefreshCw, SearchX, Truck } from "lucide-react";
-import { StockAdjustDialog } from "@/components/stock/stock-adjust-dialog";
+import { ArrowLeftRight, Boxes, CheckCircle2, Plus, RefreshCw, SearchX, Truck } from "lucide-react";
+import { StockAdjustDialog, type StockMode } from "@/components/stock/stock-adjust-dialog";
+import { StockHistoryModal } from "@/components/stock/stock-history-modal";
 import { AvatarBlock } from "@/components/ui/avatar-block";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -26,12 +27,13 @@ import { useActiveOutlet } from "@/lib/stores/outlet-store";
 import { cn } from "@/lib/utils";
 import type { InventoryRow } from "@/lib/types";
 
-type Filter = "all" | "restock" | "out" | "ok";
+type Filter = "all" | "restock" | "low" | "out" | "ok";
 type Sort = "name" | "qty_asc" | "qty_desc" | "updated";
 
 function matches(row: InventoryRow, filter: Filter) {
   const status = stockStatus(row);
   if (filter === "restock") return status !== "ok";
+  if (filter === "low") return status === "low";
   if (filter === "out") return status === "out";
   if (filter === "ok") return status === "ok";
   return true;
@@ -56,6 +58,8 @@ export default function StockPage() {
   // Urutan daftar saat dialog dibuka — dibekukan supaya "Simpan & lanjut" tidak
   // melompat ketika baris yang baru disimpan pindah posisi atau keluar dari filter.
   const [queue, setQueue] = useState<string[]>([]);
+  const [startMode, setStartMode] = useState<StockMode>();
+  const [historyRow, setHistoryRow] = useState<InventoryRow | null>(null);
 
   const load = useCallback(
     async (silent = false) => {
@@ -83,12 +87,12 @@ export default function StockPage() {
     () => ({
       all: rows.length,
       restock: rows.filter((r) => matches(r, "restock")).length,
+      low: rows.filter((r) => matches(r, "low")).length,
       out: rows.filter((r) => matches(r, "out")).length,
       ok: rows.filter((r) => matches(r, "ok")).length,
     }),
     [rows],
   );
-  const low = counts.restock - counts.out;
 
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -108,10 +112,18 @@ export default function StockPage() {
     setFilter("all");
   }
 
-  function openAdjust(row: InventoryRow) {
+  function openAdjust(row: InventoryRow, mode?: StockMode) {
     setQueue(visible.map((r) => r.id));
+    setStartMode(mode);
     setSelected(row);
   }
+
+  // Klik kartu yang sedang aktif mengembalikan daftar ke "Semua". "Semua" adalah
+  // keadaan biasa, jadi kartunya tidak disorot.
+  const cardFilter = (value: Filter) => ({
+    active: value !== "all" && filter === value,
+    onClick: () => setFilter(filter === value ? "all" : value),
+  });
 
   const nextRow = selected
     ? (queue
@@ -198,13 +210,13 @@ export default function StockPage() {
           size="sm"
           variant="outline"
           className="rounded-lg"
-          aria-label={`Sesuaikan stok ${rowName(r)}`}
+          aria-label={`Barang masuk ${rowName(r)}`}
           onClick={(e) => {
             e.stopPropagation();
-            openAdjust(r);
+            openAdjust(r, "in");
           }}
         >
-          Sesuaikan
+          <Plus aria-hidden className="h-4 w-4" /> Masuk
         </Button>
       ),
     },
@@ -252,10 +264,26 @@ export default function StockPage() {
       ) : (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <StatCard label="Dilacak" value={String(counts.all)} hint="Produk & varian di outlet ini" />
-            <StatCard label="Stok aman" value={String(counts.ok)} hint="Di atas batas minimum" />
-            <StatCard label="Menipis" value={String(low)} hint={low ? "Sudah menyentuh batas minimum" : "Tidak ada"} />
             <StatCard
+              label="Dilacak"
+              value={String(counts.all)}
+              hint="Produk & varian di outlet ini"
+              {...cardFilter("all")}
+            />
+            <StatCard
+              label="Stok aman"
+              value={String(counts.ok)}
+              hint="Di atas batas minimum"
+              {...cardFilter("ok")}
+            />
+            <StatCard
+              label="Menipis"
+              value={String(counts.low)}
+              hint={counts.low ? "Sudah menyentuh batas minimum" : "Tidak ada"}
+              {...cardFilter("low")}
+            />
+            <StatCard
+              {...cardFilter("out")}
               label="Habis"
               value={String(counts.out)}
               hint={counts.out ? "Tidak bisa dijual di kasir" : "Tidak ada"}
@@ -304,6 +332,7 @@ export default function StockPage() {
               options={[
                 { value: "all", label: "Semua", count: counts.all },
                 { value: "restock", label: "Perlu restok", count: counts.restock },
+                { value: "low", label: "Menipis", count: counts.low },
                 { value: "out", label: "Habis", count: counts.out },
                 { value: "ok", label: "Aman", count: counts.ok },
               ]}
@@ -333,6 +362,14 @@ export default function StockPage() {
               rowKey={(r) => r.id}
               rowLabel={rowName}
               onRowClick={openAdjust}
+              actions={(r) => [
+                { label: "Barang masuk", onSelect: () => openAdjust(r, "in") },
+                ...(Number(r.quantity_on_hand) > 0
+                  ? [{ label: "Barang keluar", onSelect: () => openAdjust(r, "out") }]
+                  : []),
+                { label: "Hitung ulang", onSelect: () => openAdjust(r, "count") },
+                { label: "Riwayat stok", onSelect: () => setHistoryRow(r) },
+              ]}
               mobile={(r) => (
                 <span className="flex items-center justify-between gap-3">
                   {identity(r)}
@@ -359,13 +396,26 @@ export default function StockPage() {
         <StockAdjustDialog
           row={selected}
           nextRow={nextRow}
+          initialMode={startMode}
           outletId={outlet.id}
           onClose={() => setSelected(null)}
-          onSaved={(goNext) => {
+          onSaved={(goNext, mode) => {
+            setStartMode(mode);
             setSelected(goNext ? nextRow : null);
             reloadStock();
           }}
           onReorderSaved={reloadStock}
+        />
+      )}
+      {outlet && historyRow && (
+        <StockHistoryModal
+          row={historyRow}
+          outletId={outlet.id}
+          onClose={() => setHistoryRow(null)}
+          onAdjust={() => {
+            setHistoryRow(null);
+            openAdjust(historyRow);
+          }}
         />
       )}
     </Page>

@@ -13,33 +13,35 @@ import { apiClient, ApiError } from "@/lib/api-client";
 import { decimal } from "@/lib/money";
 import { formatQuantity, parseQuantity, quantityToInput } from "@/lib/stock";
 import { toast } from "@/lib/stores/toast-store";
-import { cn } from "@/lib/utils";
+import { cn, newClientRef } from "@/lib/utils";
 import type { InventoryRow } from "@/lib/types";
 
 // "in"/"out" mengirim delta (dihitung server di bawah kunci baris — penjualan
 // yang terjadi bersamaan tidak tertimpa); "count" mengirim jumlah akhir hasil hitung.
-type Mode = "in" | "out" | "count";
+export type StockMode = "in" | "out" | "count";
 
 const OTHER = "Lainnya";
 const CUSTOMER_RETURN = "Retur dari pembeli";
+/** Barang keluar dengan alasan ini dicatat sebagai pergerakan "waste", bukan penyesuaian. */
+const WASTE_REASONS = ["Rusak", "Kedaluwarsa"];
 
 const MODES = [
   {
-    value: "in" as Mode,
+    value: "in" as StockMode,
     label: "Barang masuk",
     icon: Plus,
     field: "Jumlah masuk",
     reasons: ["Stok awal", "Bonus pemasok", "Produksi sendiri", CUSTOMER_RETURN, OTHER],
   },
   {
-    value: "out" as Mode,
+    value: "out" as StockMode,
     label: "Barang keluar",
     icon: Minus,
     field: "Jumlah keluar",
     reasons: ["Rusak", "Kedaluwarsa", "Hilang", "Dipakai sendiri", OTHER],
   },
   {
-    value: "count" as Mode,
+    value: "count" as StockMode,
     label: "Hitung ulang",
     icon: Equal,
     field: "Jumlah hasil hitung",
@@ -55,6 +57,7 @@ const BIG_CHANGE_RATIO = 0.5;
 export function StockAdjustDialog({
   row,
   nextRow,
+  initialMode,
   outletId,
   onClose,
   onSaved,
@@ -63,12 +66,15 @@ export function StockAdjustDialog({
   row: InventoryRow | null;
   /** Baris sesudahnya di daftar — tujuan "Simpan & lanjut". */
   nextRow: InventoryRow | null;
+  /** Jenis penyesuaian saat dibuka; kosong = ditentukan dari stok (0 → hitung ulang). */
+  initialMode?: StockMode;
   outletId: string;
   onClose: () => void;
-  onSaved: (goNext: boolean) => void;
+  /** `mode` diteruskan supaya "Simpan & lanjut" tetap di jenis yang sama. */
+  onSaved: (goNext: boolean, mode: StockMode) => void;
   onReorderSaved: () => void;
 }) {
-  const [mode, setMode] = useState<Mode>("in");
+  const [mode, setMode] = useState<StockMode>("in");
   const [amount, setAmount] = useState("");
   const [reason, setReason] = useState<string | null>(null);
   const [note, setNote] = useState("");
@@ -85,10 +91,15 @@ export function StockAdjustDialog({
   const amountRef = useRef<HTMLInputElement>(null);
   const noteRef = useRef<HTMLInputElement>(null);
   const reasonsRef = useRef<HTMLDivElement>(null);
+  // Idempotency key per isi kiriman: dipakai ulang selama isinya sama, jadi
+  // menekan Simpan lagi setelah koneksi putus tidak mencatat dua kali.
+  const attemptRef = useRef<{ payload: string; ref: string } | null>(null);
+  const [historyVersion, setHistoryVersion] = useState(0);
 
   useEffect(() => {
     if (!row) return setLastSaved(null);
-    setMode(Number(row.quantity_on_hand) === 0 ? "count" : "in");
+    setMode(initialMode ?? (Number(row.quantity_on_hand) === 0 ? "count" : "in"));
+    attemptRef.current = null;
     setAmount("");
     setReason(null);
     setNote("");
@@ -102,7 +113,7 @@ export function StockAdjustDialog({
     // Sesudah Modal selesai mengatur fokusnya sendiri (StrictMode menjalankannya dua kali).
     const frame = requestAnimationFrame(() => amountRef.current?.focus());
     return () => cancelAnimationFrame(frame);
-  }, [row]);
+  }, [row, initialMode]);
 
   if (!row) return null;
 
@@ -110,6 +121,8 @@ export function StockAdjustDialog({
   const unit = row.unit_symbol;
   const withUnit = (value: number) => `${formatQuantity(value)}${unit ? ` ${unit}` : ""}`;
   const { field, reasons } = MODES.find((m) => m.value === mode)!;
+
+  const isWaste = mode === "out" && reason !== null && WASTE_REASONS.includes(reason);
 
   const typed = amount.trim() !== "";
   const parsed = typed ? parseQuantity(amount) : Number.NaN;
@@ -158,7 +171,7 @@ export function StockAdjustDialog({
           ? `Kurangi ${withUnit(parsed)}`
           : `Set stok jadi ${withUnit(parsed)}`;
 
-  function chooseMode(value: Mode) {
+  function chooseMode(value: StockMode) {
     // Arti angkanya berbeda antara jumlah keluar/masuk dan hasil hitung.
     if ((value === "count") !== (mode === "count")) setAmount("");
     setMode(value);
@@ -196,22 +209,38 @@ export function StockAdjustDialog({
     setConfirmBig(null);
     setSaving(true);
     const detail = note.trim();
+    const body = {
+      outlet_id: outletId,
+      item_id: row.item_id,
+      variant_id: row.variant_id ?? undefined,
+      ...(mode === "count" ? { new_quantity: parsed } : { delta: mode === "in" ? parsed : -parsed }),
+      ...(isWaste ? { movement_type: "waste" } : {}),
+      reason: reason === OTHER ? detail : detail ? `${reason} — ${detail}` : reason,
+    };
+    const payload = JSON.stringify(body);
+    if (attemptRef.current?.payload !== payload) attemptRef.current = { payload, ref: newClientRef() };
     try {
       const saved = await apiClient.post<{ quantity_on_hand: string }>("/inventory/adjust", {
-        outlet_id: outletId,
-        item_id: row.item_id,
-        variant_id: row.variant_id ?? undefined,
-        ...(mode === "count" ? { new_quantity: parsed } : { delta: mode === "in" ? parsed : -parsed }),
-        reason: reason === OTHER ? detail : detail ? `${reason} — ${detail}` : reason,
+        ...body,
+        client_ref: attemptRef.current.ref,
       });
+      attemptRef.current = null;
       const name = `${row.item_name}${row.variant_name ? ` (${row.variant_name})` : ""}`;
       const message = `Stok ${name} sekarang ${withUnit(Number(saved.quantity_on_hand))}.`;
       if (goNext && nextRow) setLastSaved(message);
       else toast.success(message);
       setSaving(false);
-      onSaved(goNext);
+      onSaved(goNext, mode);
     } catch (err) {
-      setServerError(err instanceof ApiError ? err.message : "Gagal menyimpan stok.");
+      // Ditolak server (4xx) = pasti tidak tersimpan. Selain itu hasilnya belum pasti.
+      if (err instanceof ApiError && err.status < 500) {
+        setServerError(err.message);
+      } else {
+        setServerError(
+          "Koneksi bermasalah, belum pasti tersimpan. Tekan simpan lagi tanpa mengubah isian dan tanpa menutup jendela ini — tidak akan tercatat dua kali.",
+        );
+        setHistoryVersion((v) => v + 1);
+      }
       setSaving(false);
     }
   }
@@ -384,6 +413,7 @@ export function StockAdjustDialog({
                   {reasonError}
                 </p>
               )}
+              {isWaste && <p className="text-xs text-muted-foreground">Dicatat sebagai barang rusak/terbuang.</p>}
               {reason === CUSTOMER_RETURN && (
                 <p className="rounded-lg bg-warning/10 px-3 py-2 text-xs text-foreground">
                   Pembatalan dan refund sudah mengembalikan stok otomatis. Catat di sini hanya bila barang kembali tanpa
@@ -435,7 +465,7 @@ export function StockAdjustDialog({
               />
             </div>
             <div className="border-t border-border pt-3 md:pt-4">
-              <StockHistory key={row.id} row={row} outletId={outletId} />
+              <StockHistory key={`${row.id}-${historyVersion}`} row={row} outletId={outletId} />
             </div>
           </aside>
         </div>

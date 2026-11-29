@@ -207,10 +207,21 @@ export function ReorderLevelEditor({
   );
 }
 
-const HISTORY_LIMIT = 8;
-
-/** Riwayat pergerakan baris ini. Pasang dengan key={row.id} supaya dimuat ulang. */
-export function StockHistory({ row, outletId }: { row: InventoryRow; outletId: string }) {
+/**
+ * Riwayat pergerakan baris ini. Pasang dengan key={row.id} supaya dimuat ulang.
+ * `collapsible` = bisa dilipat di layar sempit (panel samping dialog).
+ */
+export function StockHistory({
+  row,
+  outletId,
+  limit = 8,
+  collapsible = true,
+}: {
+  row: InventoryRow;
+  outletId: string;
+  limit?: number;
+  collapsible?: boolean;
+}) {
   const [movements, setMovements] = useState<StockMovementRow[] | null>(null);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState(false);
@@ -220,7 +231,7 @@ export function StockHistory({ row, outletId }: { row: InventoryRow; outletId: s
     apiClient
       .get<StockMovementRow[]>(`/inventory/movements?outlet_id=${outletId}&item_id=${row.item_id}`)
       .then((all) => {
-        if (active) setMovements(all.filter((m) => m.inventory_id === row.id).slice(0, HISTORY_LIMIT));
+        if (active) setMovements(all.filter((m) => m.inventory_id === row.id).slice(0, limit));
       })
       .catch(() => {
         if (active) setFailed(true);
@@ -228,21 +239,25 @@ export function StockHistory({ row, outletId }: { row: InventoryRow; outletId: s
     return () => {
       active = false;
     };
-  }, [row.id, row.item_id, outletId]);
+  }, [row.id, row.item_id, outletId, limit]);
 
   return (
     <div className="flex flex-col gap-2">
-      <button
-        type="button"
-        aria-expanded={open}
-        onClick={() => setOpen((v) => !v)}
-        className="flex h-9 items-center justify-between text-xs font-medium text-muted-foreground md:hidden"
-      >
-        Riwayat terakhir
-        <ChevronDown aria-hidden className={cn("h-4 w-4 transition-transform", open && "rotate-180")} />
-      </button>
-      <p className="hidden text-xs font-medium text-muted-foreground md:block">Riwayat terakhir</p>
-      <div className={cn(!open && "hidden md:block")}>
+      {collapsible && (
+        <>
+          <button
+            type="button"
+            aria-expanded={open}
+            onClick={() => setOpen((v) => !v)}
+            className="flex h-9 items-center justify-between text-xs font-medium text-muted-foreground md:hidden"
+          >
+            Riwayat terakhir
+            <ChevronDown aria-hidden className={cn("h-4 w-4 transition-transform", open && "rotate-180")} />
+          </button>
+          <p className="hidden text-xs font-medium text-muted-foreground md:block">Riwayat terakhir</p>
+        </>
+      )}
+      <div className={cn(collapsible && !open && "hidden md:block")}>
         {failed ? (
           <p className="text-xs text-muted-foreground">Riwayat gagal dimuat.</p>
         ) : movements === null ? (

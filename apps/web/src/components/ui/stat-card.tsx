@@ -7,26 +7,40 @@ export function StatCard({
   value,
   hint,
   accent,
+  onClick,
+  active = false,
 }: {
   label: string;
   value: string;
   /** Konteks singkat, mis. "Rata-rata Rp 25.000 per transaksi". */
   hint?: string;
   accent?: "positive" | "negative";
+  /** Bila diisi, kartu menjadi tombol (mis. memfilter daftar di bawahnya). */
+  onClick?: () => void;
+  active?: boolean;
 }) {
+  const Card = onClick ? "button" : "div";
   return (
-    <div className="flex flex-col rounded-lg border border-border bg-card px-4 py-3.5">
+    <Card
+      {...(onClick ? { type: "button" as const, onClick, "aria-pressed": active } : {})}
+      className={cn(
+        "flex flex-col rounded-lg border border-border bg-card px-4 py-3.5 text-left",
+        onClick &&
+          "transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        active && "border-primary ring-1 ring-primary hover:border-primary",
+      )}
+    >
       <span className="text-[13px] font-medium text-muted-foreground">{label}</span>
-      <p
+      <span
         className={cn(
-          "mt-1.5 truncate text-xl font-semibold tracking-tight sm:text-2xl",
+          "mt-1.5 block truncate text-xl font-semibold tracking-tight sm:text-2xl",
           accent === "positive" && "text-success",
           accent === "negative" && "text-destructive",
         )}
       >
         {value}
-      </p>
-      {hint && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{hint}</p>}
-    </div>
+      </span>
+      {hint && <span className="mt-1 line-clamp-2 text-xs text-muted-foreground">{hint}</span>}
+    </Card>
   );
 }
