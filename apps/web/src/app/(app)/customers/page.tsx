@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Plus, SearchX, Users } from "lucide-react";
+import { CustomerFormModal } from "@/components/customers/customer-form-modal";
 import { AvatarBlock } from "@/components/ui/avatar-block";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -10,10 +11,6 @@ import { DataTable, DataTableSkeleton, ResultCount, type Column } from "@/compon
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorBanner } from "@/components/ui/error-banner";
 import { FilterChips } from "@/components/ui/filter-chips";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Modal } from "@/components/ui/modal";
-import { MoneyInput } from "@/components/ui/money-input";
 import { Page } from "@/components/ui/page";
 import { PageHeader } from "@/components/ui/page-header";
 import { SearchInput } from "@/components/ui/search-input";
@@ -30,17 +27,6 @@ import type { Customer } from "@/lib/types";
 
 type Filter = "all" | "returning" | "credit" | "new";
 type Sort = "name" | "spent" | "visits" | "points";
-
-interface FormState {
-  id: string | null;
-  name: string;
-  phone: string;
-  email: string;
-  address: string;
-  credit_limit: number;
-}
-
-const EMPTY_FORM: FormState = { id: null, name: "", phone: "", email: "", address: "", credit_limit: 0 };
 
 const customerName = (c: Customer) => c.name ?? c.phone ?? "(tanpa nama)";
 
@@ -59,9 +45,7 @@ export default function CustomersPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const [form, setForm] = useState<FormState | null>(null);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [editor, setEditor] = useState<{ customer: Customer | null } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<Customer | null>(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -84,46 +68,7 @@ export default function CustomersPage() {
     if (ready) void load();
   }, [ready, load]);
 
-  function openForm(customer?: Customer) {
-    setFormError(null);
-    setForm(
-      customer
-        ? {
-            id: customer.id,
-            name: customer.name ?? "",
-            phone: customer.phone ?? "",
-            email: customer.email ?? "",
-            address: customer.address ?? "",
-            credit_limit: Number(customer.credit_limit),
-          }
-        : EMPTY_FORM,
-    );
-  }
-
-  async function handleSubmit() {
-    if (!form) return;
-    setFormError(null);
-    if (!form.name.trim() && !form.phone.trim()) return setFormError("Isi minimal nama atau nomor telepon.");
-    setSaving(true);
-    try {
-      const payload = {
-        name: form.name.trim() || undefined,
-        phone: form.phone.trim() || undefined,
-        email: form.email.trim() || undefined,
-        address: form.address.trim() || undefined,
-        credit_limit: form.credit_limit,
-      };
-      if (form.id) await apiClient.patch(`/customers/${form.id}`, payload);
-      else await apiClient.post("/customers", payload);
-      toast.success(form.id ? "Pelanggan diperbarui." : "Pelanggan ditambahkan.");
-      setForm(null);
-      await load();
-    } catch (err) {
-      setFormError(err instanceof ApiError ? err.message : "Gagal menyimpan pelanggan.");
-    } finally {
-      setSaving(false);
-    }
-  }
+  const openForm = (customer?: Customer) => setEditor({ customer: customer ?? null });
 
   async function handleDelete() {
     if (!pendingDelete) return;
@@ -359,86 +304,9 @@ export default function CustomersPage() {
         </>
       )}
 
-      <Modal
-        open={form !== null}
-        onClose={() => setForm(null)}
-        title={form?.id ? "Ubah Pelanggan" : "Pelanggan Baru"}
-        className="sm:max-w-lg"
-      >
-        {form && (
-          <form
-            noValidate
-            className="flex flex-col gap-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void handleSubmit();
-            }}
-          >
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="name">Nama</Label>
-                <Input
-                  id="name"
-                  autoFocus
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                />
-              </div>
-              <div className="flex flex-col gap-1.5">
-                <Label htmlFor="phone">Telepon / WhatsApp</Label>
-                <Input
-                  id="phone"
-                  type="tel"
-                  inputMode="tel"
-                  placeholder="0812…"
-                  value={form.phone}
-                  onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                />
-              </div>
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="email">Email (opsional)</Label>
-              <Input
-                id="email"
-                type="email"
-                value={form.email}
-                onChange={(e) => setForm({ ...form, email: e.target.value })}
-              />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="address">Alamat (opsional)</Label>
-              <Input
-                id="address"
-                value={form.address}
-                onChange={(e) => setForm({ ...form, address: e.target.value })}
-              />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="credit_limit">Limit kasbon (Rp)</Label>
-              <MoneyInput
-                id="credit_limit"
-                placeholder="0"
-                value={form.credit_limit}
-                onValueChange={(credit_limit) => setForm({ ...form, credit_limit })}
-              />
-              <p className="text-xs text-muted-foreground">Kosong atau 0 = pelanggan tidak boleh berutang.</p>
-            </div>
-            {formError && (
-              <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                {formError}
-              </p>
-            )}
-            <div className="flex justify-end gap-2">
-              <Button type="button" variant="outline" onClick={() => setForm(null)}>
-                Batal
-              </Button>
-              <Button type="submit" disabled={saving}>
-                {saving ? "Menyimpan..." : "Simpan"}
-              </Button>
-            </div>
-          </form>
-        )}
-      </Modal>
+      {editor && (
+        <CustomerFormModal customer={editor.customer} onSaved={() => void load()} onClose={() => setEditor(null)} />
+      )}
 
       <ConfirmDialog
         open={!!pendingDelete}

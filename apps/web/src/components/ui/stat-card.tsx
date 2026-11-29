@@ -19,7 +19,7 @@ export function StatCard({
       <span className="text-[13px] font-medium text-muted-foreground">{label}</span>
       <p
         className={cn(
-          "mt-1.5 truncate text-2xl font-semibold tracking-tight",
+          "mt-1.5 truncate text-xl font-semibold tracking-tight sm:text-2xl",
           accent === "positive" && "text-success",
           accent === "negative" && "text-destructive",
         )}

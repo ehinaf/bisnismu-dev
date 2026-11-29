@@ -1,3 +1,4 @@
+import { ScrollFade } from "@/components/ui/scroll-fade";
 import { cn } from "@/lib/utils";
 
 export interface FilterChip<T extends string> {
@@ -21,11 +22,7 @@ export function FilterChips<T extends string>({
   className?: string;
 }) {
   return (
-    <div
-      role="group"
-      aria-label={label}
-      className={cn("scrollbar-slim flex min-w-0 gap-1.5 overflow-x-auto pb-0.5", className)}
-    >
+    <ScrollFade label={label} activeKey={value} className={cn("gap-1.5", className)}>
       {options.map((option) => {
         const active = option.value === value;
         return (
@@ -56,6 +53,6 @@ export function FilterChips<T extends string>({
           </button>
         );
       })}
-    </div>
+    </ScrollFade>
   );
 }

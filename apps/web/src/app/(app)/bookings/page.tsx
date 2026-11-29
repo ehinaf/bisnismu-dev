@@ -14,6 +14,7 @@ import { FilterChips } from "@/components/ui/filter-chips";
 import { Input } from "@/components/ui/input";
 import { Page } from "@/components/ui/page";
 import { PageHeader } from "@/components/ui/page-header";
+import { ScrollFade } from "@/components/ui/scroll-fade";
 import { SearchInput } from "@/components/ui/search-input";
 import { Skeleton, SkeletonRegion, SkeletonStatCards } from "@/components/ui/skeleton";
 import { StatCard } from "@/components/ui/stat-card";
@@ -291,7 +292,7 @@ export default function BookingsPage() {
 
       {tab === "bookings" && (
         <div className="flex flex-wrap items-center gap-2">
-          <div role="group" aria-label="Periode" className="scrollbar-slim flex max-w-full gap-1.5 overflow-x-auto pb-0.5">
+          <ScrollFade label="Periode" activeKey={`${period.from}_${period.to}`} className="max-w-full gap-1.5">
             {PERIODS.map((p) => {
               const range = p.range();
               const active = range.from === period.from && range.to === period.to;
@@ -312,7 +313,7 @@ export default function BookingsPage() {
                 </button>
               );
             })}
-          </div>
+          </ScrollFade>
           <div className="flex w-full items-center gap-2 sm:w-auto">
             <Input
               type="date"

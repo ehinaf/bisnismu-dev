@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { daysAgoIso, localIsoDate, monthStartIso, todayIso } from "@/lib/dates";
 import { Input } from "@/components/ui/input";
+import { ScrollFade } from "@/components/ui/scroll-fade";
 import { cn } from "@/lib/utils";
 
 export interface DateRange {
@@ -80,7 +81,7 @@ export function DateRangeFilter({
   const activeLabel = (matching.find((p) => p.label === picked) ?? matching[0])?.label;
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <div role="group" aria-label="Rentang cepat" className="scrollbar-slim flex max-w-full gap-1.5 overflow-x-auto pb-0.5">
+      <ScrollFade label="Rentang cepat" activeKey={activeLabel} className="max-w-full gap-1.5">
         {presets.map((preset) => {
           const active = preset.label === activeLabel;
           return (
@@ -104,7 +105,7 @@ export function DateRangeFilter({
             </button>
           );
         })}
-      </div>
+      </ScrollFade>
       <div className="flex w-full items-center gap-2 sm:w-auto">
         <Input
           id={`${idPrefix}-from`}

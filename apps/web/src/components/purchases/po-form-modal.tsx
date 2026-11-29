@@ -78,6 +78,7 @@ export function PurchaseOrderFormModal({
     const variant = variants.find((v) => v.id === variantId);
     const qty = parseQuantity(quantity);
     if (!item) return setError("Pilih item yang dibeli.");
+    if (variants.length > 0 && !variant) return setError("Pilih varian — stok item ini dicatat per varian.");
     if (!(qty > 0)) return setError("Jumlah harus lebih dari 0 (maksimal 3 angka di belakang koma).");
     if (unitCost <= 0) return setError("Isi HPP per unit.");
     const line: Line = {
@@ -185,7 +186,7 @@ export function PurchaseOrderFormModal({
                 onChange={(e) => setVariantId(e.target.value)}
                 disabled={!variants.length}
               >
-                <option value="">{variants.length ? "Tanpa varian" : "Tidak ada varian"}</option>
+                <option value="">{variants.length ? "Pilih varian" : "Tidak ada varian"}</option>
                 {variants.map((v) => (
                   <option key={v.id} value={v.id}>
                     {v.name}

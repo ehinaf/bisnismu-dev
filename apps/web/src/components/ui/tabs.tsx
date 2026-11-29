@@ -20,7 +20,7 @@ export function Tabs({
   return (
     <div
       role="tablist"
-      className="flex items-center gap-1 border-b border-border"
+      className="scrollbar-none flex items-center gap-1 overflow-x-auto border-b border-border"
     >
       {items.map((item) => {
         const active = item.value === value;
@@ -37,7 +37,7 @@ export function Tabs({
               disabled={item.disabled}
               onClick={() => !item.disabled && onChange(item.value)}
               className={cn(
-                "relative px-3 py-2.5 text-sm font-medium transition-colors",
+                "relative shrink-0 whitespace-nowrap px-3 py-2.5 text-sm font-medium transition-colors",
                 item.disabled
                   ? "cursor-not-allowed text-muted-foreground/40"
                   : active
@@ -52,7 +52,7 @@ export function Tabs({
                 </span>
               )}
               {active && (
-                <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-primary" />
+                <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-primary" />
               )}
             </button>
           </Tooltip>
