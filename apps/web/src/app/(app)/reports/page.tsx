@@ -1,5 +1,6 @@
 "use client";
 
+import { SkeletonCard, SkeletonRegion, SkeletonStatCards } from "@/components/ui/skeleton";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -146,7 +147,16 @@ export default function ReportsPage() {
       </div>
 
       {error && <p className="rounded-lg bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>}
-      {loading && <p className="text-sm text-muted-foreground">Memuat laporan...</p>}
+      {loading && (
+        <SkeletonRegion label="Memuat laporan" className="flex flex-col gap-6">
+          <SkeletonStatCards />
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <SkeletonCard rows={5} />
+            <SkeletonCard rows={3} />
+          </div>
+          <SkeletonCard rows={5} />
+        </SkeletonRegion>
+      )}
 
       {!loading && profitLoss && (
         <>

@@ -1,5 +1,6 @@
 "use client";
 
+import { Skeleton, SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
 import { use, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ProductGrid } from "@/components/product-grid";
@@ -179,7 +180,30 @@ export default function TableBillPage({ params }: { params: Promise<{ tableId: s
   const canPay =
     !submitting && !!channelId && !quoteLoading && !payBlocker && paidNumber > 0 && payCheck.remaining === 0;
 
-  if (loading) return <p className="p-4 text-sm text-muted-foreground">Memuat...</p>;
+  if (loading) {
+    return (
+      <Page width="wide">
+        <div className="flex flex-col gap-2" aria-hidden>
+          <Skeleton className="h-3.5 w-32" />
+          <Skeleton className="h-7 w-40" />
+        </div>
+        <div className="flex flex-1 flex-col gap-4 lg:flex-row">
+          <div className="flex-1">
+            <ProductGrid items={[]} onAdd={() => {}} loading />
+          </div>
+          <SkeletonRegion
+            label="Memuat data meja"
+            className="flex w-full flex-col gap-3 border-t border-border bg-card p-4 lg:w-80 lg:border-l lg:border-t-0"
+          >
+            <Skeleton className="h-3 w-24" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="mt-2 h-4 w-28" />
+            <SkeletonRows rows={3} className="-mx-4" />
+          </SkeletonRegion>
+        </div>
+      </Page>
+    );
+  }
   if (walkInBillId && !bill) {
     return <p className="p-4 text-sm text-muted-foreground">Order sudah dibayar/dibatalkan atau tidak ditemukan.</p>;
   }

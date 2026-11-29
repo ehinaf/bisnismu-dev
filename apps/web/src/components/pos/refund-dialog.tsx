@@ -1,5 +1,6 @@
 "use client";
 
+import { SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -116,7 +117,7 @@ export function RefundDialog({
   return (
     <Modal open={open} onClose={onClose} title={`Refund ${transactionNumber}`} className="sm:max-w-lg">
       {loading ? (
-        <p className="text-sm text-muted-foreground">Memuat item...</p>
+        <SkeletonRegion label="Memuat item"><SkeletonRows rows={3} className="rounded-lg border border-border" /></SkeletonRegion>
       ) : (
         <div className="flex flex-col gap-4">
           <div className="flex flex-col divide-y divide-border rounded-lg border border-border">

@@ -1,5 +1,6 @@
 "use client";
 
+import { SkeletonRegion, SkeletonTable } from "@/components/ui/skeleton";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -548,7 +549,7 @@ export default function CatalogPage() {
       <Card>
         <CardContent className="p-0">
           {loading ? (
-            <p className="p-4 text-sm text-muted-foreground">Memuat produk...</p>
+            <SkeletonRegion label="Memuat produk"><SkeletonTable columns={[{ label: "Nama" }, { label: "Kategori", width: "w-24" }, { label: "Jenis", width: "w-16" }, { label: "Harga", align: "right", width: "w-20" }]} actions /></SkeletonRegion>
           ) : items.length === 0 ? (
             <EmptyState
               icon={PackageOpen}

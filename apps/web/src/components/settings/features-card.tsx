@@ -1,5 +1,6 @@
 "use client";
 
+import { SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
 import { useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { apiClient, ApiError } from "@/lib/api-client";
@@ -71,7 +72,7 @@ export function FeaturesCard() {
       </CardHeader>
       <CardContent className="p-0">
         {!settings ? (
-          <p className="px-4 pb-4 text-sm text-muted-foreground">Memuat...</p>
+          <SkeletonRegion label="Memuat fitur"><SkeletonRows rows={5} className="border-t border-border" /></SkeletonRegion>
         ) : (
           <ul className="divide-y divide-border border-t border-border">
             {FEATURES.map((f) => {

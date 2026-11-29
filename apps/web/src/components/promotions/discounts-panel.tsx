@@ -1,5 +1,6 @@
 "use client";
 
+import { SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
 import { useCallback, useEffect, useState } from "react";
 import { Percent, Plus } from "lucide-react";
 import { CheckList } from "@/components/promotions/check-list";
@@ -229,7 +230,7 @@ export function DiscountsPanel({ timeZone }: { timeZone: string }) {
       {error && <p className="rounded-lg bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>}
 
       {loading ? (
-        <p className="text-sm text-muted-foreground">Memuat promo...</p>
+        <SkeletonRegion label="Memuat promo"><SkeletonRows rows={4} className="rounded-lg border border-border bg-card" /></SkeletonRegion>
       ) : rows.length > 0 ? (
         <PromoList rows={rows} />
       ) : (

@@ -1,5 +1,6 @@
 "use client";
 
+import { SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { CalendarClock, Plus } from "lucide-react";
@@ -225,7 +226,7 @@ export default function BookingsPage() {
         </div>
       )}
 
-      {loading || !settings ? <p className="text-sm text-muted-foreground">Memuat data...</p> : tab === "bookings" ? (
+      {loading || !settings ? <SkeletonRegion label="Memuat booking"><SkeletonRows rows={5} className="rounded-lg border border-border bg-card" /></SkeletonRegion> : tab === "bookings" ? (
         bookings.length === 0 ? (
           <EmptyState icon={CalendarClock} title="Belum ada booking" description="Tambahkan jadwal layanan untuk pelanggan." action={newBookingButton("sm")} />
         ) : (

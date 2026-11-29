@@ -1,5 +1,6 @@
 "use client";
 
+import { SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeftRight, Plus } from "lucide-react";
@@ -240,7 +241,7 @@ export default function StockTransfersPage() {
       <PageHeader title="Transfer & Harga Outlet" description={`Stok dan harga per cabang${activeOutlet ? ` · ${activeOutlet.name}` : ""}`} action={tab === "transfers" ? <Button onClick={() => setFormOpen(true)}><Plus className="h-4 w-4" /> Transfer Baru</Button> : tab === "opnames" ? <Button onClick={() => void createOpname()} disabled={!activeOutlet || saving}><Plus className="h-4 w-4" /> Opname Baru</Button> : undefined} />
       <Tabs items={[{ value: "transfers", label: "Transfer Stok" }, { value: "opnames", label: "Stock Opname" }, { value: "prices", label: "Harga per Outlet" }]} value={tab} onChange={setTab} />
       {error && <p className="rounded-lg bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>}
-      {loading ? <p className="text-sm text-muted-foreground">Memuat data...</p> : tab === "transfers" ? (
+      {loading ? <SkeletonRegion label="Memuat transfer stok"><SkeletonRows rows={5} className="rounded-lg border border-border bg-card" /></SkeletonRegion> : tab === "transfers" ? (
         transfers.length === 0 ? <EmptyState icon={ArrowLeftRight} title="Belum ada transfer" description="Pindahkan stok antar outlet saat diperlukan." action={<Button size="sm" onClick={() => setFormOpen(true)}><Plus className="h-4 w-4" /> Transfer Baru</Button>} /> : (
           <div className="flex flex-col gap-3">{transfers.map((transfer) => (
             <Card key={transfer.id}><CardContent className="flex flex-col gap-3 p-4">

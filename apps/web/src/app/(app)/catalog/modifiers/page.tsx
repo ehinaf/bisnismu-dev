@@ -1,5 +1,6 @@
 "use client";
 
+import { SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ListChecks, Plus } from "lucide-react";
@@ -122,7 +123,7 @@ export default function ModifiersPage() {
       {error && <p className="rounded-lg bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>}
 
       {loading ? (
-        <p className="text-sm text-muted-foreground">Memuat modifier...</p>
+        <SkeletonRegion label="Memuat modifier"><SkeletonRows rows={4} className="rounded-lg border border-border bg-card" /></SkeletonRegion>
       ) : groups.length === 0 && !error ? (
         <EmptyState
           icon={ListChecks}

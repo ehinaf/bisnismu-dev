@@ -34,11 +34,11 @@ export function ProductGrid({
       <div className={GRID_CLASS} aria-busy="true">
         {Array.from({ length: 10 }).map((_, i) => (
           <div key={i} className="overflow-hidden rounded-xl border border-border bg-card">
-            <div className="h-12 animate-pulse bg-muted xl:h-16 2xl:h-24" />
+            <div className="h-12 motion-safe:animate-pulse bg-muted xl:h-16 2xl:h-24" />
             <div className="flex flex-col gap-2 p-3">
-              <div className="h-3.5 w-3/4 animate-pulse rounded bg-muted" />
-              <div className="h-3.5 w-1/2 animate-pulse rounded bg-muted" />
-              <div className="h-3 w-1/3 animate-pulse rounded bg-muted" />
+              <div className="h-3.5 w-3/4 motion-safe:animate-pulse rounded bg-muted" />
+              <div className="h-3.5 w-1/2 motion-safe:animate-pulse rounded bg-muted" />
+              <div className="h-3 w-1/3 motion-safe:animate-pulse rounded bg-muted" />
             </div>
           </div>
         ))}

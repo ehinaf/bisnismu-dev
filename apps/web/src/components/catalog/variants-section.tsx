@@ -1,5 +1,6 @@
 "use client";
 
+import { SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
 import { useCallback, useEffect, useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -111,7 +112,7 @@ export function VariantsSection({ itemId, basePrice, trackStock }: { itemId: str
       </div>
 
       {variants === null ? (
-        <p className="text-sm text-muted-foreground">Memuat varian...</p>
+        <SkeletonRegion label="Memuat varian"><SkeletonRows rows={2} className="rounded-lg border border-border bg-card" /></SkeletonRegion>
       ) : variants.length === 0 ? (
         <p className="text-sm text-muted-foreground">Belum ada varian — produk dijual dengan harga dasar.</p>
       ) : (

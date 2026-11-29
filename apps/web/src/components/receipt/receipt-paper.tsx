@@ -1,3 +1,4 @@
+import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { formatCurrency } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { PublicReceipt } from "@/lib/types";
@@ -101,4 +102,34 @@ export function ReceiptPaper({ receipt, className }: { receipt: PublicReceipt; c
         )}
       </footer>
     </article>  );
+}
+
+/** Placeholder struk selama data transaksi dimuat — ukuran & padding sama dengan kertasnya. */
+export function ReceiptPaperSkeleton({ className }: { className?: string }) {
+  return (
+    <SkeletonRegion label="Memuat struk" className={cn("rounded-lg border border-border bg-card p-5", className)}>
+      <div className="flex flex-col items-center gap-2">
+        <Skeleton className="h-4 w-36" />
+        <Skeleton className="h-3 w-48" />
+        <Skeleton className="h-3 w-28" />
+      </div>
+      <div className="my-4 border-t border-dashed border-border" />
+      <div className="flex flex-col gap-3">
+        {["w-2/5", "w-1/2", "w-1/3", "w-2/5"].map((w, i) => (
+          <div key={i} className="flex items-start justify-between gap-4">
+            <div className="flex flex-1 flex-col gap-1.5">
+              <Skeleton className={cn("h-3.5", w)} />
+              <Skeleton className="h-3 w-16" />
+            </div>
+            <Skeleton className="h-3.5 w-16" />
+          </div>
+        ))}
+      </div>
+      <div className="my-4 border-t border-dashed border-border" />
+      <div className="flex flex-col gap-2">
+        <div className="flex justify-between"><Skeleton className="h-3 w-16" /><Skeleton className="h-3 w-20" /></div>
+        <div className="flex justify-between"><Skeleton className="h-4 w-14" /><Skeleton className="h-4 w-24" /></div>
+      </div>
+    </SkeletonRegion>
+  );
 }

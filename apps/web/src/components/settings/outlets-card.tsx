@@ -1,5 +1,6 @@
 "use client";
 
+import { SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
 import { useState } from "react";
 import { Pencil, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -80,7 +81,7 @@ export function OutletsCard() {
       </CardHeader>
       <CardContent className="p-0">
         {!loaded ? (
-          <p className="px-4 pb-4 text-sm text-muted-foreground">Memuat outlet...</p>
+          <SkeletonRegion label="Memuat outlet"><SkeletonRows rows={2} className="border-t border-border" /></SkeletonRegion>
         ) : outlets.length === 0 ? (
           <p className="px-4 pb-4 text-sm text-muted-foreground">Belum ada outlet. Tambahkan satu untuk mulai berjualan.</p>
         ) : (

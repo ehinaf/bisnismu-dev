@@ -1,5 +1,6 @@
 "use client";
 
+import { SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
 import { useEffect, useMemo, useState } from "react";
 import { Search, User, X } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -66,7 +67,7 @@ export function CustomerPickerModal({ open, onClose }: { open: boolean; onClose:
 
         <div className="flex max-h-80 flex-col gap-1 overflow-y-auto overscroll-contain">
           {loading ? (
-            <p className="py-6 text-center text-sm text-muted-foreground">Memuat...</p>
+            <SkeletonRegion label="Memuat pelanggan"><SkeletonRows rows={5} className="divide-y-0" /></SkeletonRegion>
           ) : filtered.length === 0 ? (
             <p className="py-6 text-center text-sm text-muted-foreground">Tidak ada pelanggan cocok.</p>
           ) : (

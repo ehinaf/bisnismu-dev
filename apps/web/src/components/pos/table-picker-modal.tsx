@@ -1,5 +1,6 @@
 "use client";
 
+import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { useEffect, useState } from "react";
 import { LayoutGrid, X } from "lucide-react";
 import { Badge, type BadgeProps } from "@/components/ui/badge";
@@ -62,7 +63,11 @@ export function TablePickerModal({ open, onClose }: { open: boolean; onClose: ()
         {error && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
 
         {loading ? (
-          <p className="py-6 text-center text-sm text-muted-foreground">Memuat...</p>
+          <SkeletonRegion label="Memuat meja" className="grid grid-cols-3 gap-2">
+            {Array.from({ length: 6 }).map((_, i) => (
+              <Skeleton key={i} className="h-16 rounded-lg" />
+            ))}
+          </SkeletonRegion>
         ) : tables.length === 0 ? (
           <p className="py-6 text-center text-sm text-muted-foreground">Belum ada meja terdaftar.</p>
         ) : (

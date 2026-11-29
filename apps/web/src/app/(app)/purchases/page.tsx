@@ -1,5 +1,6 @@
 "use client";
 
+import { SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { PackagePlus, Plus } from "lucide-react";
@@ -178,7 +179,7 @@ export default function PurchasesPage() {
       <PageHeader title="Pembelian" description="Supplier dan purchase order untuk restock stok outlet." action={tab === "orders" ? <Button onClick={() => { setError(null); setPoModal(true); }}><Plus className="h-4 w-4" /> PO Baru</Button> : <Button onClick={() => { setError(null); setSupplierModal(true); }}><Plus className="h-4 w-4" /> Supplier Baru</Button>} />
       <Tabs items={[{ value: "orders", label: "Purchase Order" }, { value: "suppliers", label: "Supplier" }]} value={tab} onChange={setTab} />
       {error && !supplierModal && !poModal && !receiveModal && <p className="rounded-lg bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>}
-      {loading ? <p className="text-sm text-muted-foreground">Memuat pembelian...</p> : tab === "suppliers" ? (
+      {loading ? <SkeletonRegion label="Memuat pembelian"><SkeletonRows rows={5} className="rounded-lg border border-border bg-card" /></SkeletonRegion> : tab === "suppliers" ? (
         suppliers.length === 0 ? <EmptyState icon={PackagePlus} title="Belum ada supplier" description="Tambahkan supplier untuk mengaitkan pembelian." action={<Button size="sm" onClick={() => { setError(null); setSupplierModal(true); }}><Plus className="h-4 w-4" /> Supplier Baru</Button>} /> :
           <Card><CardContent className="divide-y divide-border p-0">{suppliers.map((supplier) => <div key={supplier.id} className="flex items-center justify-between gap-3 px-4 py-3"><div><p className="text-sm font-medium">{supplier.name}</p><p className="text-xs text-muted-foreground">{[supplier.contact_person, supplier.phone, supplier.email].filter(Boolean).join(" · ") || "Belum ada kontak"}</p></div></div>)}</CardContent></Card>
       ) : orders.length === 0 ? <EmptyState icon={PackagePlus} title="Belum ada purchase order" description="Buat PO untuk mencatat pesanan barang ke supplier." action={<Button size="sm" onClick={() => { setError(null); setPoModal(true); }}><Plus className="h-4 w-4" /> PO Baru</Button>} /> : (

@@ -4,7 +4,7 @@ import { use, useEffect, useState } from "react";
 import { Printer } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { apiClient, ApiError } from "@/lib/api-client";
-import { ReceiptPaper } from "@/components/receipt/receipt-paper";
+import { ReceiptPaper, ReceiptPaperSkeleton } from "@/components/receipt/receipt-paper";
 import type { PublicReceipt } from "@/lib/types";
 
 // Struk publik dari tautan WhatsApp — di luar grup (app): tanpa login & sidebar.
@@ -26,7 +26,7 @@ export default function PublicReceiptPage({ params }: { params: Promise<{ token:
     return <main className="flex min-h-screen items-center justify-center p-6 text-sm text-muted-foreground">{error}</main>;
   }
   if (!receipt) {
-    return <main className="flex min-h-screen items-center justify-center p-6 text-sm text-muted-foreground">Memuat struk...</main>;
+    return <main className="flex min-h-screen justify-center bg-muted/40 px-4 py-8"><ReceiptPaperSkeleton className="h-fit w-full max-w-sm" /></main>;
   }
 
   return (

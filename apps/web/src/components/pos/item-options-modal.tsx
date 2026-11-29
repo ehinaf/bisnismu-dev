@@ -1,5 +1,6 @@
 "use client";
 
+import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { useEffect, useState } from "react";
 import { Minus, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -122,7 +123,18 @@ export function ItemOptionsModal({
           {error}
         </p>
       ) : !options ? (
-        <p className="text-sm text-muted-foreground">Memuat pilihan...</p>
+        <SkeletonRegion label="Memuat pilihan item" className="flex flex-col gap-5">
+          {[3, 4].map((chips, g) => (
+            <div key={g} className="flex flex-col gap-2">
+              <Skeleton className="h-3.5 w-24" />
+              <div className="flex flex-wrap gap-2">
+                {Array.from({ length: chips }).map((_, i) => (
+                  <Skeleton key={i} className="h-10 w-24 rounded-lg" />
+                ))}
+              </div>
+            </div>
+          ))}
+        </SkeletonRegion>
       ) : (
         <div className="flex flex-col gap-5">
           {isOpen && (

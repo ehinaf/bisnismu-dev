@@ -1,5 +1,6 @@
 "use client";
 
+import { SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { apiClient, ApiError } from "@/lib/api-client";
@@ -61,7 +62,7 @@ export function ItemModifiersSection({ itemId }: { itemId: string }) {
       {error ? (
         <p className="text-sm text-destructive">{error}</p>
       ) : groups === null ? (
-        <p className="text-sm text-muted-foreground">Memuat modifier...</p>
+        <SkeletonRegion label="Memuat modifier"><SkeletonRows rows={2} trailing={false} className="rounded-lg border border-border bg-card" /></SkeletonRegion>
       ) : groups.length === 0 ? (
         <p className="text-sm text-muted-foreground">Belum ada grup modifier.</p>
       ) : (

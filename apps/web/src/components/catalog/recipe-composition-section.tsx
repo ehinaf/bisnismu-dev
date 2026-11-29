@@ -1,5 +1,6 @@
 "use client";
 
+import { SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
 import { useCallback, useEffect, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -164,7 +165,7 @@ export function RecipeCompositionSection({ itemId, itemType }: { itemId: string;
         </p>
       </div>
 
-      {loading ? <p className="text-sm text-muted-foreground">Memuat komposisi...</p> : (
+      {loading ? <SkeletonRegion label="Memuat komposisi"><SkeletonRows rows={2} className="rounded-lg border border-border bg-card" /></SkeletonRegion> : (
         <>
           {lines.length === 0 ? <p className="text-sm text-muted-foreground">Belum ada komposisi.</p> : (
             <ul className="divide-y divide-border rounded-lg border border-border">

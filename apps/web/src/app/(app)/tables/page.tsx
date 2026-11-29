@@ -1,5 +1,6 @@
 "use client";
 
+import { Skeleton, SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -182,8 +183,32 @@ export default function TablesPage() {
         </Card>
       )}
 
-      {loading ? (
-        <p className="text-sm text-muted-foreground">Memuat...</p>
+      {loading && !tablesEnabled ? (
+        <Card>
+          <CardContent className="p-0">
+            <SkeletonRegion label="Memuat order">
+              <SkeletonRows rows={4} />
+            </SkeletonRegion>
+          </CardContent>
+        </Card>
+      ) : loading ? (
+        <SkeletonRegion label="Memuat meja" className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-3">
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div key={i} className="flex min-h-[8.5rem] flex-col rounded-lg border border-border bg-card">
+              <div className="flex items-start justify-between gap-2 px-4 pt-3.5">
+                <div className="flex flex-1 flex-col gap-2">
+                  <Skeleton className="h-4 w-20" />
+                  <Skeleton className="h-3 w-28" />
+                </div>
+                <Skeleton className="h-5 w-16 rounded-full" />
+              </div>
+              <div className="mt-auto flex items-end justify-between gap-2 border-t border-border px-4 py-3">
+                <Skeleton className="h-3 w-14" />
+                <Skeleton className="h-4 w-20" />
+              </div>
+            </div>
+          ))}
+        </SkeletonRegion>
       ) : (
         <>
           {(walkInBills.length > 0 || !tablesEnabled) && (

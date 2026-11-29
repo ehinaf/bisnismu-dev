@@ -1,5 +1,6 @@
 "use client";
 
+import { SkeletonRegion, SkeletonTable } from "@/components/ui/skeleton";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -230,7 +231,7 @@ export default function CustomersPage() {
       <Card>
         <CardContent className="p-0">
           {loading ? (
-            <p className="p-4 text-sm text-muted-foreground">Memuat pelanggan...</p>
+            <SkeletonRegion label="Memuat pelanggan"><SkeletonTable columns={[{ label: "Nama" }, { label: "Telepon", width: "w-28" }, { label: "Total belanja", align: "right", width: "w-24" }, { label: "Poin", align: "right", width: "w-8" }, { label: "Limit kasbon", align: "right", width: "w-20" }]} actions /></SkeletonRegion>
           ) : customers.length === 0 ? (
             <EmptyState
               icon={Users}

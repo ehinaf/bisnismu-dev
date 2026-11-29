@@ -1,5 +1,6 @@
 "use client";
 
+import { SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
 import { useEffect, useState } from "react";
 import { Pencil, Plus, Wallet } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -136,7 +137,7 @@ export function PaymentChannelsCard() {
       </CardHeader>
       <CardContent className="p-0">
         {loading ? (
-          <p className="px-4 pb-4 text-sm text-muted-foreground">Memuat metode pembayaran...</p>
+          <SkeletonRegion label="Memuat metode pembayaran"><SkeletonRows rows={4} leading className="border-t border-border" /></SkeletonRegion>
         ) : error ? (
           <p className="mx-4 mb-4 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>
         ) : (

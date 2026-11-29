@@ -1,5 +1,6 @@
 "use client";
 
+import { SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -122,7 +123,7 @@ export default function StockPage() {
       {error && <p className="rounded-lg bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>}
 
       {loading ? (
-        <p className="text-sm text-muted-foreground">Memuat stok...</p>
+        <Card><CardContent className="p-0"><SkeletonRegion label="Memuat stok"><SkeletonRows rows={6} /></SkeletonRegion></CardContent></Card>
       ) : rows.length === 0 && !error ? (
         <EmptyState
           icon={Boxes}

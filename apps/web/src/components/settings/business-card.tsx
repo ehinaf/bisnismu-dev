@@ -1,5 +1,6 @@
 "use client";
 
+import { SkeletonFields, SkeletonRegion } from "@/components/ui/skeleton";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -93,7 +94,7 @@ export function BusinessCard() {
           error ? (
             <p className="mx-4 mb-4 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>
           ) : (
-            <p className="px-4 pb-4 text-sm text-muted-foreground">Memuat...</p>
+            <SkeletonRegion label="Memuat data usaha" className="px-4 pb-4"><SkeletonFields count={4} columns={2} /></SkeletonRegion>
           )
         ) : (
           <form

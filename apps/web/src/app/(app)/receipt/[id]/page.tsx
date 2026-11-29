@@ -7,7 +7,7 @@ import { Ban, ChevronLeft, Printer, Share2, Undo2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { VoidDialog } from "@/components/pos/void-dialog";
 import { RefundDialog } from "@/components/pos/refund-dialog";
-import { ReceiptPaper } from "@/components/receipt/receipt-paper";
+import { ReceiptPaper, ReceiptPaperSkeleton } from "@/components/receipt/receipt-paper";
 import { apiClient, ApiError } from "@/lib/api-client";
 import { formatCurrency } from "@/lib/format";
 import { PERMISSIONS, usePermissions } from "@/lib/hooks/use-permissions";
@@ -16,9 +16,18 @@ import type { PublicReceipt, TransactionDetail } from "@/lib/types";
 
 export default function ReceiptPage(props: { params: Promise<{ id: string }> }) {
   return (
-    <Suspense fallback={<p className="p-4 text-sm text-muted-foreground">Memuat struk...</p>}>
+    <Suspense fallback={<ReceiptLoading />}>
       <ReceiptPageContent {...props} />
     </Suspense>
+  );
+}
+
+function ReceiptLoading() {
+  return (
+    <div className="mx-auto flex max-w-md flex-col gap-4 p-4 sm:p-6">
+      <div className="h-5" />
+      <ReceiptPaperSkeleton />
+    </div>
   );
 }
 
@@ -70,7 +79,7 @@ function ReceiptPageContent({ params }: { params: Promise<{ id: string }> }) {
   }, [transaction]);
 
   if (error) return <p className="p-4 text-sm text-destructive">{error}</p>;
-  if (!transaction) return <p className="p-4 text-sm text-muted-foreground">Memuat struk...</p>;
+  if (!transaction) return <ReceiptLoading />;
 
   const isRefund = transaction.transaction_type === "refund";
   const canRefund =

@@ -1,5 +1,6 @@
 "use client";
 
+import { SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
 import { useEffect, useState } from "react";
 import { KeyRound, Pencil, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -211,7 +212,7 @@ export function UsersCard({ currentUserId, currentRole }: { currentUserId: strin
       </CardHeader>
       <CardContent className="p-0">
         {loading ? (
-          <p className="px-4 pb-4 text-sm text-muted-foreground">Memuat pengguna...</p>
+          <SkeletonRegion label="Memuat pengguna"><SkeletonRows rows={3} className="border-t border-border" /></SkeletonRegion>
         ) : error ? (
           <p className="mx-4 mb-4 rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>
         ) : (

@@ -1,5 +1,6 @@
 "use client";
 
+import { SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ChevronRight, History } from "lucide-react";
@@ -84,7 +85,7 @@ export default function HistoryPage() {
       {error && <p className="rounded-lg bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>}
 
       {loading ? (
-        <p className="text-sm text-muted-foreground">Memuat riwayat...</p>
+        <Card><CardContent className="p-0"><SkeletonRegion label="Memuat riwayat transaksi"><SkeletonRows rows={6} badge /></SkeletonRegion></CardContent></Card>
       ) : rows.length === 0 && !error ? (
         <EmptyState icon={History} title="Belum ada transaksi" description="Tidak ada penjualan pada tanggal ini." />
       ) : (

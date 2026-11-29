@@ -1,5 +1,6 @@
 "use client";
 
+import { SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Download, Pencil, Plus, ReceiptText } from "lucide-react";
@@ -204,7 +205,7 @@ export default function ExpensesPage() {
       {error && <p className="rounded-lg bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>}
 
       {loading ? (
-        <p className="text-sm text-muted-foreground">Memuat pengeluaran...</p>
+        <Card><CardContent className="p-0"><SkeletonRegion label="Memuat pengeluaran"><SkeletonRows rows={5} /></SkeletonRegion></CardContent></Card>
       ) : expenses.length === 0 && !error ? (
         <EmptyState
           icon={ReceiptText}

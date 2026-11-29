@@ -1,5 +1,6 @@
 "use client";
 
+import { SkeletonFields, SkeletonRegion } from "@/components/ui/skeleton";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
@@ -49,7 +50,7 @@ export function LoyaltyProgramCard() {
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         {!settings?.enable_loyalty && <p className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">Aktifkan “Loyalti poin” pada kartu Fitur agar poin diberikan dan dapat ditukar di kasir.</p>}
-        {loading ? <p className="text-sm text-muted-foreground">Memuat...</p> : <>
+        {loading ? <SkeletonRegion label="Memuat program loyalti"><SkeletonFields count={3} columns={3} /></SkeletonRegion> : <>
           <div className="grid gap-3 sm:grid-cols-3">
             <div className="flex flex-col gap-1.5"><Label htmlFor="loyalty-earn">Poin per belanja (Rp)</Label><Input id="loyalty-earn" inputMode="decimal" value={pointsPerAmount} onChange={(event) => setPointsPerAmount(event.target.value)} /></div>
             <div className="flex flex-col gap-1.5"><Label htmlFor="loyalty-value">Nilai 1 poin (Rp)</Label><Input id="loyalty-value" inputMode="decimal" value={pointValue} onChange={(event) => setPointValue(event.target.value)} /></div>

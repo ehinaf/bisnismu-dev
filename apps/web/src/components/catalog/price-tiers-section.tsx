@@ -1,5 +1,6 @@
 "use client";
 
+import { SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
 import { useCallback, useEffect, useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -142,7 +143,7 @@ export function PriceTiersSection({ itemId }: { itemId: string }) {
       {error ? (
         <p className="text-sm text-destructive">{error}</p>
       ) : tiers === null ? (
-        <p className="text-sm text-muted-foreground">Memuat harga grosir...</p>
+        <SkeletonRegion label="Memuat harga grosir"><SkeletonRows rows={2} className="rounded-lg border border-border bg-card" /></SkeletonRegion>
       ) : tiers.length === 0 ? (
         <p className="text-sm text-muted-foreground">Belum ada harga grosir — semua jumlah memakai harga normal.</p>
       ) : (

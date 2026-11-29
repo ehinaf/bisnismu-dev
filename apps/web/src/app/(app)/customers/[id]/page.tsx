@@ -1,5 +1,6 @@
 "use client";
 
+import { Skeleton, SkeletonCard, SkeletonRegion, SkeletonStatCards } from "@/components/ui/skeleton";
 import { use, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -118,7 +119,22 @@ export default function CustomerDetailPage({ params }: { params: Promise<{ id: s
     .reduce((sum, value) => addMoney(sum, value), 0);
 
   if (!ready) return null;
-  if (loading) return <p className="p-4 text-sm text-muted-foreground">Memuat...</p>;
+  if (loading) {
+    return (
+      <Page width="narrow">
+        <SkeletonRegion label="Memuat data pelanggan" className="flex flex-col gap-6">
+          <div className="flex flex-col gap-2">
+            <Skeleton className="h-3.5 w-36" />
+            <Skeleton className="h-7 w-52" />
+            <Skeleton className="h-4 w-32" />
+          </div>
+          <SkeletonStatCards />
+          <SkeletonCard rows={3} />
+          <SkeletonCard rows={3} />
+        </SkeletonRegion>
+      </Page>
+    );
+  }
   if (!customer) return <p className="p-4 text-sm text-destructive">Pelanggan tidak ditemukan.</p>;
 
   return (
