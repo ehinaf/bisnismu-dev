@@ -607,6 +607,9 @@ model StockMovement {
   unit_cost       Decimal?            @db.Decimal(14, 2)
   reference_type  String?             @db.VarChar(50) // 'transaction','purchase_order','stock_transfer','manual'
   reference_id    String?             @db.Uuid
+  // Idempotency key dari client (penyesuaian manual): request ulang setelah
+  // koneksi putus tidak mencatat pergerakan dua kali.
+  client_ref      String?             @db.Uuid
   notes           String?
   created_by      String?             @db.Uuid
   created_at      DateTime            @default(now()) @db.Timestamptz(6)
@@ -614,6 +617,7 @@ model StockMovement {
   inventory Inventory @relation(fields: [inventory_id], references: [id], onDelete: Cascade)
   creator   User?     @relation("StockMovementCreatedBy", fields: [created_by], references: [id])
 
+  @@unique([inventory_id, client_ref])
   @@index([inventory_id])
   @@index([reference_type, reference_id])
   @@map("stock_movements")

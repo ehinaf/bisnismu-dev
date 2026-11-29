@@ -362,9 +362,11 @@ CREATE TABLE stock_movements (
     unit_cost       NUMERIC(14,2),
     reference_type  VARCHAR(50),                   -- 'transaction','purchase_order','stock_transfer','manual'
     reference_id    UUID,
+    client_ref      UUID,                          -- idempotency key penyesuaian manual
     notes           TEXT,
     created_by      UUID REFERENCES users(id),
-    created_at      TIMESTAMPTZ DEFAULT now()
+    created_at      TIMESTAMPTZ DEFAULT now(),
+    UNIQUE (inventory_id, client_ref)
 );
 CREATE INDEX idx_stock_movements_inventory ON stock_movements(inventory_id);
 CREATE INDEX idx_stock_movements_reference ON stock_movements(reference_type, reference_id);

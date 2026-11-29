@@ -110,6 +110,10 @@ export class InventoryService {
     if ((dto.new_quantity === undefined) === (dto.delta === undefined)) {
       throw new BadRequestException("Isi salah satu: jumlah akhir atau perubahan stok");
     }
+    const movementType = dto.movement_type ?? "adjustment";
+    if (movementType === "waste" && !(dto.delta !== undefined && dto.delta < 0)) {
+      throw new BadRequestException("Barang rusak/terbuang hanya untuk pengurangan stok");
+    }
     return this.prisma.$transaction(async (tx) => {
       const outlet = await tx.outlet.findFirst({ where: { id: dto.outlet_id, business_id, deleted_at: null } });
       if (!outlet) throw new NotFoundException("Outlet tidak ditemukan");
@@ -126,6 +130,16 @@ export class InventoryService {
       const row = rows[0];
       if (!row) {
         throw new NotFoundException(`Baris inventory untuk "${item.name}" belum terdaftar di outlet ini`);
+      }
+
+      // Dicek sesudah baris dikunci: kiriman ulang yang berbarengan menunggu
+      // yang pertama commit, lalu melihat pergerakannya di sini.
+      if (dto.client_ref) {
+        const applied = await tx.stockMovement.findFirst({
+          where: { inventory_id: row.id, client_ref: dto.client_ref },
+          select: { id: true },
+        });
+        if (applied) return tx.inventory.findUniqueOrThrow({ where: { id: row.id } });
       }
 
       const current = new Prisma.Decimal(row.quantity_on_hand);
@@ -147,9 +161,10 @@ export class InventoryService {
         await tx.stockMovement.create({
           data: {
             inventory_id: row.id,
-            movement_type: "adjustment",
+            movement_type: movementType,
             quantity: delta,
             reference_type: "manual",
+            client_ref: dto.client_ref,
             notes: dto.reason,
             created_by: userId,
           },
@@ -161,7 +176,11 @@ export class InventoryService {
           entityType: "inventory",
           entityId: row.id,
           oldValue: { quantity_on_hand: current.toString() },
-          newValue: { quantity_on_hand: newQuantity.toString(), reason: dto.reason },
+          newValue: {
+            quantity_on_hand: newQuantity.toString(),
+            reason: dto.reason,
+            ...(movementType === "waste" ? { movement_type: movementType } : {}),
+          },
           ip,
         });
       }

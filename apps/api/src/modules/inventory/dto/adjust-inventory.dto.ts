@@ -1,4 +1,4 @@
-import { IsNumber, IsOptional, IsString, IsUUID, Min, MinLength, ValidateIf } from "class-validator";
+import { IsIn, IsNumber, IsOptional, IsString, IsUUID, Min, MinLength, ValidateIf } from "class-validator";
 
 /**
  * Isi tepat salah satu:
@@ -29,4 +29,14 @@ export class AdjustInventoryDto {
   @IsString()
   @MinLength(1)
   reason!: string;
+
+  /** `waste` = barang rusak/terbuang; hanya untuk pengurangan (delta negatif). Default `adjustment`. */
+  @IsOptional()
+  @IsIn(["adjustment", "waste"])
+  movement_type?: "adjustment" | "waste";
+
+  /** Idempotency key: request ulang dengan nilai sama tidak diterapkan dua kali. */
+  @IsOptional()
+  @IsUUID()
+  client_ref?: string;
 }

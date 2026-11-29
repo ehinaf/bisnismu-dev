@@ -8,8 +8,11 @@ function buildMockTx(overrides: Record<string, unknown> = {}) {
   const base = {
     outlet: { findFirst: jest.fn().mockResolvedValue({ id: "outlet-1", business_id: "biz-1" }) },
     item: { findFirst: jest.fn().mockResolvedValue({ id: "item-1", business_id: "biz-1", name: "Beras" }) },
-    inventory: { update: jest.fn().mockImplementation(({ data }) => Promise.resolve({ id: "inv-1", ...data })) },
-    stockMovement: { create: jest.fn().mockResolvedValue({}) },
+    inventory: {
+      update: jest.fn().mockImplementation(({ data }) => Promise.resolve({ id: "inv-1", ...data })),
+      findUniqueOrThrow: jest.fn().mockResolvedValue({ id: "inv-1", quantity_on_hand: new Prisma.Decimal(20) }),
+    },
+    stockMovement: { create: jest.fn().mockResolvedValue({}), findFirst: jest.fn().mockResolvedValue(null) },
     auditLog: { create: jest.fn().mockResolvedValue({}) },
     $queryRaw: jest.fn().mockResolvedValue([{ id: "inv-1", quantity_on_hand: new Prisma.Decimal(20) }]),
   };
@@ -129,6 +132,57 @@ describe("InventoryService", () => {
       BadRequestException,
     );
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("waste: barang rusak dicatat sebagai pergerakan waste dan tertulis di audit", async () => {
+    const mockTx = buildMockTx();
+    await runAdjust(mockTx, {
+      outlet_id: "outlet-1",
+      item_id: "item-1",
+      delta: -2,
+      reason: "Rusak",
+      movement_type: "waste",
+    });
+    expect(mockTx.stockMovement.create.mock.calls[0][0].data.movement_type).toBe("waste");
+    expect(mockTx.auditLog.create.mock.calls[0][0].data.new_value).toEqual({
+      quantity_on_hand: "18",
+      reason: "Rusak",
+      movement_type: "waste",
+    });
+  });
+
+  it("waste ditolak untuk penambahan stok atau hitung ulang", async () => {
+    const base = { outlet_id: "outlet-1", item_id: "item-1", reason: "Rusak", movement_type: "waste" as const };
+    await expect(runAdjust(buildMockTx(), { ...base, delta: 2 })).rejects.toThrow(BadRequestException);
+    await expect(runAdjust(buildMockTx(), { ...base, new_quantity: 5 })).rejects.toThrow(BadRequestException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("client_ref disimpan di pergerakan stok", async () => {
+    const mockTx = buildMockTx();
+    await runAdjust(mockTx, { outlet_id: "outlet-1", item_id: "item-1", delta: 3, reason: "x", client_ref: "ref-1" });
+    expect(mockTx.stockMovement.findFirst).toHaveBeenCalledWith({
+      where: { inventory_id: "inv-1", client_ref: "ref-1" },
+      select: { id: true },
+    });
+    expect(mockTx.stockMovement.create.mock.calls[0][0].data.client_ref).toBe("ref-1");
+  });
+
+  it("client_ref yang sudah tercatat → stok dikembalikan apa adanya, tidak diterapkan lagi", async () => {
+    const mockTx = buildMockTx({
+      stockMovement: { create: jest.fn(), findFirst: jest.fn().mockResolvedValue({ id: "mov-1" }) },
+    });
+    const result = await runAdjust(mockTx, {
+      outlet_id: "outlet-1",
+      item_id: "item-1",
+      delta: 3,
+      reason: "x",
+      client_ref: "ref-1",
+    });
+    expect(result.quantity_on_hand.toString()).toBe("20");
+    expect(mockTx.inventory.update).not.toHaveBeenCalled();
+    expect(mockTx.stockMovement.create).not.toHaveBeenCalled();
+    expect(mockTx.auditLog.create).not.toHaveBeenCalled();
   });
 
   describe("halaman Stok", () => {
