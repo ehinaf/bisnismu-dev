@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Param, Patch, Post, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Ip, Param, Patch, Post, UseGuards } from "@nestjs/common";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { RolesGuard } from "../../common/guards/roles.guard";
 import { Roles } from "../../common/decorators/roles.decorator";
@@ -32,22 +32,27 @@ export class ModifierGroupController {
   @UseGuards(RolesGuard)
   @Roles("owner", "admin", "manager")
   @Post()
-  create(@CurrentUser() user: JwtPayload, @Body() dto: CreateModifierGroupDto) {
-    return this.modifierGroupService.create(user.business_id, dto);
+  create(@CurrentUser() user: JwtPayload, @Body() dto: CreateModifierGroupDto, @Ip() ip: string) {
+    return this.modifierGroupService.create(user.business_id, dto, { userId: user.sub, ip });
   }
 
   @UseGuards(RolesGuard)
   @Roles("owner", "admin", "manager")
   @Patch(":id")
-  update(@CurrentUser() user: JwtPayload, @Param("id") id: string, @Body() dto: UpdateModifierGroupDto) {
-    return this.modifierGroupService.update(user.business_id, id, dto);
+  update(
+    @CurrentUser() user: JwtPayload,
+    @Param("id") id: string,
+    @Body() dto: UpdateModifierGroupDto,
+    @Ip() ip: string,
+  ) {
+    return this.modifierGroupService.update(user.business_id, id, dto, { userId: user.sub, ip });
   }
 
   @UseGuards(RolesGuard)
   @Roles("owner", "admin", "manager")
   @Delete(":id")
-  remove(@CurrentUser() user: JwtPayload, @Param("id") id: string) {
-    return this.modifierGroupService.softDelete(user.business_id, id);
+  remove(@CurrentUser() user: JwtPayload, @Param("id") id: string, @Ip() ip: string) {
+    return this.modifierGroupService.softDelete(user.business_id, id, { userId: user.sub, ip });
   }
 
   @Get(":id/modifiers")
@@ -58,8 +63,13 @@ export class ModifierGroupController {
   @UseGuards(RolesGuard)
   @Roles("owner", "admin", "manager")
   @Post(":id/modifiers")
-  createModifier(@CurrentUser() user: JwtPayload, @Param("id") id: string, @Body() dto: CreateModifierDto) {
-    return this.modifierService.create(user.business_id, id, dto);
+  createModifier(
+    @CurrentUser() user: JwtPayload,
+    @Param("id") id: string,
+    @Body() dto: CreateModifierDto,
+    @Ip() ip: string,
+  ) {
+    return this.modifierService.create(user.business_id, id, dto, { userId: user.sub, ip });
   }
 
   @UseGuards(RolesGuard)
@@ -70,7 +80,8 @@ export class ModifierGroupController {
     @Param("id") id: string,
     @Param("modifierId") modifierId: string,
     @Body() dto: UpdateModifierDto,
+    @Ip() ip: string,
   ) {
-    return this.modifierService.update(user.business_id, id, modifierId, dto);
+    return this.modifierService.update(user.business_id, id, modifierId, dto, { userId: user.sub, ip });
   }
 }

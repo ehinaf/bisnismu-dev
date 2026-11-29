@@ -1,4 +1,4 @@
-import { IsBoolean, IsNumber, IsOptional, IsPositive, IsString, IsUUID, MaxLength, MinLength } from "class-validator";
+import { IsBoolean, IsNumber, IsOptional, IsPositive, IsString, IsUUID, Max, MaxLength, Min, MinLength } from "class-validator";
 
 export class UpdateModifierDto {
   @IsOptional()
@@ -8,17 +8,20 @@ export class UpdateModifierDto {
   name?: string;
 
   @IsOptional()
-  @IsNumber()
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(-999_999_999_999)
+  @Max(999_999_999_999)
   price_adjustment?: number;
 
   @IsOptional()
   @IsUUID()
-  ingredient_item_id?: string;
+  ingredient_item_id?: string | null;
 
   @IsOptional()
-  @IsNumber()
+  @IsNumber({ maxDecimalPlaces: 4 })
   @IsPositive()
-  ingredient_qty?: number;
+  @Max(99_999_999)
+  ingredient_qty?: number | null;
 
   @IsOptional()
   @IsBoolean()

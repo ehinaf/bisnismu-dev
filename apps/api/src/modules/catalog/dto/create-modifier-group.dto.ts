@@ -1,4 +1,4 @@
-import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, Min, MaxLength, MinLength } from "class-validator";
+import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, Max, Min, MaxLength, MinLength } from "class-validator";
 import { modifier_selection_type } from "@bisnismu/db";
 
 export class CreateModifierGroupDto {
@@ -18,10 +18,12 @@ export class CreateModifierGroupDto {
   @IsOptional()
   @IsInt()
   @Min(0)
+  @Max(100)
   min_select?: number;
 
   @IsOptional()
   @IsInt()
-  @Min(0)
+  @Min(1)
+  @Max(100)
   max_select?: number;
 }

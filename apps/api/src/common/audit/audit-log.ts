@@ -42,6 +42,11 @@ export const AUDIT_ACTIONS = {
   DELETE_DISCOUNT: "delete_discount",
   CREATE_VOUCHER: "create_voucher",
   UPDATE_VOUCHER: "update_voucher",
+  CREATE_MODIFIER_GROUP: "create_modifier_group",
+  UPDATE_MODIFIER_GROUP: "update_modifier_group",
+  DELETE_MODIFIER_GROUP: "delete_modifier_group",
+  CREATE_MODIFIER: "create_modifier",
+  UPDATE_MODIFIER: "update_modifier",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];

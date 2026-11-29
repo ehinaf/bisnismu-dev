@@ -1583,6 +1583,10 @@ export class SalesService {
         new Prisma.Decimal(0),
       );
       unitPrice = unitPrice.plus(modifierAdjustment);
+      // Modifier & varian boleh mengurangi harga, tapi tidak sampai minus.
+      if (unitPrice.isNegative()) {
+        throw new BadRequestException(`Harga "${item.name}" menjadi minus — periksa potongan varian/modifier`);
+      }
 
       // Dibulatkan per baris (mis. harga/kg × 0,333 kg) — subtotal = jumlah baris di struk.
       const lineSubtotal = roundMoney(unitPrice.times(quantity));
