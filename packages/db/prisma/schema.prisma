@@ -1266,7 +1266,7 @@ model TransactionItem {
   variant_name_snapshot  String? @db.VarChar(100)
   quantity               Decimal @db.Decimal(14, 3)
   unit_price             Decimal @db.Decimal(14, 2)
-  unit_cost_snapshot     Decimal @default(0) @db.Decimal(14, 2) // HPP saat itu
+  unit_cost_snapshot      Decimal @default(0) @db.Decimal(14, 2) // HPP saat itu
   line_discount           Decimal @default(0) @db.Decimal(14, 2)
   subtotal                Decimal @db.Decimal(14, 2)
   is_refunded              Boolean @default(false)

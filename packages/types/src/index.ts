@@ -179,6 +179,8 @@ export interface CheckoutQuote {
   discount_total: string;
   discounts: { name: string; amount: string }[];
   voucher: { code: string; amount: string } | null;
+  loyalty_points_redeemed: number;
+  loyalty_discount: string;
   tax_total: string;
   service_charge_total: string;
   delivery_fee: string;
@@ -287,6 +289,22 @@ export interface Customer {
   visit_count: number;
   credit_limit: string;
   notes: string | null;
+}
+
+export interface LoyaltyProgram {
+  points_per_amount: string;
+  point_value: string;
+  min_redeem_points: number;
+  is_active: boolean;
+}
+
+export interface LoyaltyPointEntry {
+  id: string;
+  entry_type: "earn" | "redeem" | "adjustment" | "expired";
+  points: number;
+  notes: string | null;
+  created_at: string;
+  transaction: { id: string; transaction_number: string; status: TransactionStatus } | null;
 }
 
 export type CashFlowType = "cash_in" | "cash_out";
@@ -438,9 +456,125 @@ export interface StockMovementRow {
   creator: { name: string } | null;
 }
 
+export type StockTransferStatus = "draft" | "sent" | "received" | "cancelled";
+
+export interface StockTransfer {
+  id: string;
+  transfer_number: string;
+  status: StockTransferStatus;
+  notes: string | null;
+  created_at: string;
+  received_at: string | null;
+  from_outlet: { id: string; name: string };
+  to_outlet: { id: string; name: string };
+  items: Array<{ id: string; quantity: string; item: { name: string }; variant: { name: string } | null }>;
+}
+
+export interface OutletItemPrice {
+  outlet_id: string;
+  item_id: string;
+  variant_id: string;
+  price: string;
+  item: { id: string; name: string; base_price: string };
+  variant: { id: string; name: string };
+}
+
+export type StockOpnameStatus = "draft" | "completed" | "cancelled";
+
+export interface StockOpname {
+  id: string;
+  opname_number: string;
+  status: StockOpnameStatus;
+  notes: string | null;
+  created_at: string;
+  completed_at: string | null;
+  outlet: { id: string; name: string };
+  items: Array<{
+    id: string;
+    item_id: string;
+    variant_id: string | null;
+    system_qty: string;
+    counted_qty: string;
+    difference: string | null;
+    item: { id: string; name: string; unit: { symbol: string } | null };
+    variant: { id: string; name: string } | null;
+  }>;
+}
+
 export interface ExpenseCategory {
   id: string;
   name: string;
+}
+
+export interface Supplier {
+  id: string;
+  name: string;
+  contact_person: string | null;
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+}
+
+export type PurchaseOrderStatus = "draft" | "ordered" | "partially_received" | "received" | "cancelled";
+
+export interface PurchaseOrder {
+  id: string;
+  po_number: string;
+  status: PurchaseOrderStatus;
+  total_amount: string;
+  due_date: string | null;
+  created_at: string;
+  received_at: string | null;
+  outlet: { id: string; name: string };
+  supplier: { id: string; name: string } | null;
+  items: Array<{
+    id: string;
+    item_id: string;
+    variant_id: string | null;
+    quantity_ordered: string;
+    quantity_received: string;
+    unit_cost: string;
+    item: { id: string; name: string; unit: { symbol: string } | null };
+    variant: { id: string; name: string } | null;
+  }>;
+}
+
+export type BookingStatus = "pending" | "confirmed" | "in_progress" | "completed" | "cancelled" | "no_show";
+
+export interface Booking {
+  id: string;
+  booking_number: string;
+  outlet_id: string;
+  customer_id: string | null;
+  assigned_to: string | null;
+  scheduled_at: string;
+  duration_minutes: number;
+  status: BookingStatus;
+  notes: string | null;
+  transaction_id: string | null;
+  customer: { id: string; name: string | null; phone: string | null } | null;
+  assignee: { id: string; name: string } | null;
+  items: Array<{ id: string; item_id: string; variant_id: string | null; quantity: string; item: { id: string; name: string; base_price: string; duration_minutes: number | null }; variant: { id: string; name: string } | null }>;
+}
+
+export interface CommissionEntry {
+  id: string;
+  user_id: string;
+  amount: string;
+  is_paid: boolean;
+  paid_at: string | null;
+  created_at: string;
+  user: { id: string; name: string };
+  transaction_item: { id: string; item: { name: string } | null; transaction: { id: string; transaction_number: string; status: TransactionStatus } };
+}
+
+export interface CommissionSummaryRow {
+  user_id: string;
+  name: string;
+  earned: string;
+  paid: string;
+  balance: string;
+  payable: string;
 }
 
 // GET /expenses?outlet_id=&from=&to=
