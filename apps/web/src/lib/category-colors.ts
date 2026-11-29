@@ -1,21 +1,39 @@
-// Aksen warna kategori untuk tile kasir (ala Square): rona redup yang tetap
-// terbaca di mode terang & gelap. Hanya untuk garis penanda — teks tetap
-// memakai token foreground, jadi kontras tidak bergantung pada warna ini.
+// Warna kategori untuk tile kasir (ala Square). Disimpan sebagai "hue saturasi"
+// supaya satu warna bisa dipakai sebagai latar redup, garis, dan teks yang
+// kontrasnya tetap terjaga di mode terang & gelap (lihat ProductCard).
 const PALETTE = [
-  "hsl(212 70% 55%)", // biru
-  "hsl(152 45% 42%)", // hijau
-  "hsl(28 80% 55%)", // jingga
-  "hsl(268 45% 60%)", // ungu
-  "hsl(350 60% 58%)", // merah muda
-  "hsl(186 55% 42%)", // teal
-  "hsl(45 85% 50%)", // kuning
-  "hsl(220 12% 55%)", // abu kebiruan
+  "212 70%", // biru
+  "152 45%", // hijau
+  "28 80%", // jingga
+  "268 45%", // ungu
+  "350 60%", // merah muda
+  "186 55%", // teal
+  "45 85%", // kuning
+  "220 12%", // abu kebiruan
 ];
 
-/** Warna tetap per kategori (hash id) — sama di setiap perangkat & sesi. */
-export function categoryColor(categoryId: string | null): string | null {
+function hueSaturation(categoryId: string | null): string | null {
   if (!categoryId) return null;
   let hash = 0;
   for (let i = 0; i < categoryId.length; i++) hash = (hash * 31 + categoryId.charCodeAt(i)) >>> 0;
   return PALETTE[hash % PALETTE.length];
+}
+
+/** Warna tetap per kategori (hash id) — sama di setiap perangkat & sesi. */
+export function categoryColor(categoryId: string | null): string | null {
+  const hs = hueSaturation(categoryId);
+  return hs ? `hsl(${hs} 55%)` : null;
+}
+
+/** "hue saturasi" untuk variabel CSS --cat (dipakai kelas arbitrer Tailwind). */
+export function categoryHue(categoryId: string | null): string | null {
+  return hueSaturation(categoryId);
+}
+
+/** Dua huruf pengenal produk: "Es Teh Manis" → "ET", "Kopi" → "KO". */
+export function productInitials(name: string): string {
+  const words = name.trim().split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w));
+  if (words.length === 0) return "?";
+  if (words.length === 1) return words[0].slice(0, 2).toUpperCase();
+  return (words[0][0] + words[1][0]).toUpperCase();
 }

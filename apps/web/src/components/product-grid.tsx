@@ -5,7 +5,7 @@ import type { CatalogItem } from "@/lib/types";
 
 // Jumlah kolom mengikuti lebar area produk, bukan lebar layar — area ini
 // menyempit saat sidebar dan kolom keranjang tampil di layar besar.
-const GRID_CLASS = "grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2.5";
+const GRID_CLASS = "grid grid-cols-[repeat(auto-fill,minmax(8.25rem,1fr))] gap-2.5";
 
 export function ProductGrid({
   items,
@@ -26,9 +26,10 @@ export function ProductGrid({
     return (
       <div className={GRID_CLASS} aria-busy="true">
         {Array.from({ length: 10 }).map((_, i) => (
-          <div key={i} className="flex min-h-[6.25rem] flex-col justify-between rounded-lg border border-border bg-card p-3">
-            <div className="h-3.5 w-3/4 animate-pulse rounded bg-muted" />
-            <div className="flex flex-col gap-1.5">
+          <div key={i} className="overflow-hidden rounded-xl border border-border bg-card">
+            <div className="h-12 animate-pulse bg-muted" />
+            <div className="flex flex-col gap-2 p-3">
+              <div className="h-3.5 w-3/4 animate-pulse rounded bg-muted" />
               <div className="h-3.5 w-1/2 animate-pulse rounded bg-muted" />
               <div className="h-3 w-1/3 animate-pulse rounded bg-muted" />
             </div>
