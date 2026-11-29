@@ -5,6 +5,7 @@ export interface TabItem {
   value: string;
   label: string;
   disabled?: boolean;
+  count?: number;
 }
 
 export function Tabs({
@@ -45,6 +46,11 @@ export function Tabs({
               )}
             >
               {item.label}
+              {item.count !== undefined && (
+                <span className="ml-1.5 rounded-full bg-muted px-1.5 text-xs tabular-nums text-muted-foreground">
+                  {item.count}
+                </span>
+              )}
               {active && (
                 <span className="absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-primary" />
               )}

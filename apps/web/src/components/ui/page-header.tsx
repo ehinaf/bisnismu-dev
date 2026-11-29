@@ -32,7 +32,7 @@ export function PageHeader({
           <h1 className="truncate text-2xl font-semibold tracking-tight">{title}</h1>
           {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
         </div>
-        {action && <div className="flex flex-wrap items-center gap-2">{action}</div>}
+        {action && <div className="flex flex-wrap items-center gap-2 sm:shrink-0">{action}</div>}
       </div>
     </header>
   );

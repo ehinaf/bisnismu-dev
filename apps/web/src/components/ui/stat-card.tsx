@@ -26,7 +26,7 @@ export function StatCard({
       >
         {value}
       </p>
-      {hint && <p className="mt-1 truncate text-xs text-muted-foreground">{hint}</p>}
+      {hint && <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">{hint}</p>}
     </div>
   );
 }
