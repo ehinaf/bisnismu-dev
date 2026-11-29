@@ -16,28 +16,142 @@ export class CashdrawerService {
     return outlet;
   }
 
+  // Kas masuk/keluar terbaru dulu, dengan nama pencatat; sesi dengan nama
+  // pembuka/penutup — untuk halaman Kas & Laci.
+  private static readonly SESSION_INCLUDE = {
+    movements: {
+      orderBy: { created_at: "desc" },
+      include: { creator: { select: { id: true, name: true } } },
+    },
+    opener: { select: { id: true, name: true } },
+    closer: { select: { id: true, name: true } },
+  } satisfies Prisma.CashDrawerSessionInclude;
+
   async getCurrent(business_id: string, outlet_id: string) {
     await this.assertOutletInBusiness(business_id, outlet_id);
-    return this.prisma.cashDrawerSession.findFirst({
+    const session = await this.prisma.cashDrawerSession.findFirst({
       where: { outlet_id, status: "open" },
-      include: { movements: true },
+      include: CashdrawerService.SESSION_INCLUDE,
     });
+    if (!session) return null;
+    return { ...session, summary: await this.summarize(this.prisma, session) };
   }
 
   async getOne(business_id: string, id: string) {
     const session = await this.prisma.cashDrawerSession.findFirst({
       where: { id, outlet: { business_id } },
-      include: { movements: true },
+      include: CashdrawerService.SESSION_INCLUDE,
     });
     if (!session) throw new NotFoundException("Sesi laci tidak ditemukan");
-    return session;
+    return { ...session, summary: await this.summarize(this.prisma, session) };
   }
 
   history(business_id: string, outlet_id: string) {
     return this.prisma.cashDrawerSession.findMany({
       where: { outlet_id, outlet: { business_id } },
       orderBy: { opened_at: "desc" },
+      take: 60,
+      include: {
+        opener: { select: { id: true, name: true } },
+        closer: { select: { id: true, name: true } },
+      },
     });
+  }
+
+  /**
+   * Penjualan tunai bersih satu sesi = uang tunai yang diterima − kembalian yang diberikan.
+   * payments.amount mencatat uang yang DISERAHKAN pelanggan (mis. 100.000 untuk
+   * tagihan 85.000), dan kembalian selalu keluar dari laci — SalesService
+   * menolak kembalian dari non-tunai/kasbon.
+   * Refund tunai tercatat sebagai payment NEGATIF di transaksi refund shift ini,
+   * jadi otomatis mengurangi (penjualan asli yang di-refund tetap dihitung).
+   */
+  private async cashSales(db: Prisma.TransactionClient | PrismaService, sessionId: string) {
+    const cashTenderedAgg = await db.payment.aggregate({
+      where: {
+        is_receivable: false,
+        payment_channel: { channel_type: "cash" },
+        transaction: { cash_drawer_session_id: sessionId, status: { in: COUNTED_STATUSES } },
+      },
+      _sum: { amount: true },
+    });
+    const changeGivenAgg = await db.transaction.aggregate({
+      where: { cash_drawer_session_id: sessionId, status: { in: COUNTED_STATUSES } },
+      _sum: { change_due: true },
+    });
+    return new Prisma.Decimal(cashTenderedAgg._sum.amount ?? 0).minus(
+      new Prisma.Decimal(changeGivenAgg._sum.change_due ?? 0),
+    );
+  }
+
+  private movementTotals(movements: Array<{ flow_type: string; amount: Prisma.Decimal }>) {
+    const sum = (type: string) =>
+      movements.filter((m) => m.flow_type === type).reduce((acc, m) => acc.plus(m.amount), new Prisma.Decimal(0));
+    return { cashIn: sum("cash_in"), cashOut: sum("cash_out") };
+  }
+
+  /**
+   * Ringkasan sesi (berjalan atau sudah ditutup): komponen saldo seharusnya —
+   * rumus sama dengan close() — plus rincian penjualan per metode bayar.
+   */
+  private async summarize(
+    db: PrismaService,
+    session: { id: string; opening_balance: Prisma.Decimal; movements: Array<{ flow_type: string; amount: Prisma.Decimal }> },
+  ) {
+    const { cashIn, cashOut } = this.movementTotals(session.movements);
+    const cashSales = await this.cashSales(db, session.id);
+    const expected = new Prisma.Decimal(session.opening_balance).plus(cashIn).minus(cashOut).plus(cashSales);
+
+    const where = { cash_drawer_session_id: session.id, status: { in: COUNTED_STATUSES } };
+    const [sales, refunds, payments] = await Promise.all([
+      db.transaction.aggregate({ where: { ...where, transaction_type: "sale" }, _sum: { total: true }, _count: true }),
+      db.transaction.aggregate({ where: { ...where, transaction_type: "refund" }, _sum: { total: true }, _count: true }),
+      db.payment.findMany({
+        where: { transaction: where },
+        select: {
+          amount: true,
+          is_receivable: true,
+          channel_name_snapshot: true,
+          payment_channel: { select: { channel_type: true } },
+        },
+      }),
+    ]);
+
+    // Per metode: tunai dihitung bersih (setelah kembalian) supaya cocok dengan laci.
+    const byMethod = new Map<string, { name: string; channel_type: string; total: Prisma.Decimal; count: number }>();
+    for (const p of payments) {
+      const type = p.is_receivable ? "receivable" : (p.payment_channel?.channel_type ?? "other");
+      const name = p.is_receivable ? "Kasbon" : p.channel_name_snapshot;
+      const key = `${type}:${name}`;
+      const row = byMethod.get(key) ?? { name, channel_type: type, total: new Prisma.Decimal(0), count: 0 };
+      row.total = row.total.plus(p.amount);
+      row.count += 1;
+      byMethod.set(key, row);
+    }
+    const cashRows = [...byMethod.values()].filter((r) => r.channel_type === "cash");
+    if (cashRows.length > 0) {
+      // Kembalian dikurangkan dari baris tunai pertama (umumnya hanya ada satu "Tunai").
+      const change = new Prisma.Decimal(
+        (await db.transaction.aggregate({ where, _sum: { change_due: true } }))._sum.change_due ?? 0,
+      );
+      cashRows[0].total = cashRows[0].total.minus(change);
+    }
+
+    const money = (d: Prisma.Decimal) => d.toFixed(2);
+    return {
+      opening_balance: money(new Prisma.Decimal(session.opening_balance)),
+      cash_sales: money(cashSales),
+      cash_in: money(cashIn),
+      cash_out: money(cashOut),
+      expected_balance: money(expected),
+      sale_count: sales._count,
+      sales_total: money(new Prisma.Decimal(sales._sum.total ?? 0)),
+      refund_count: refunds._count,
+      refund_total: money(new Prisma.Decimal(refunds._sum.total ?? 0).abs()),
+      by_method: [...byMethod.values()]
+        .map((r) => ({ name: r.name, channel_type: r.channel_type, total: money(r.total), count: r.count }))
+        .sort((a, b) => Number(b.total) - Number(a.total)),
+    };
   }
 
   async open(business_id: string, userId: string, dto: OpenCashDrawerDto) {
@@ -76,34 +190,8 @@ export class CashdrawerService {
       if (!session) throw new NotFoundException("Sesi laci tidak ditemukan");
       if (session.status !== "open") throw new BadRequestException("Sesi laci sudah ditutup");
 
-      const cashIn = session.movements
-        .filter((m) => m.flow_type === "cash_in")
-        .reduce((sum, m) => sum.plus(m.amount), new Prisma.Decimal(0));
-      const cashOut = session.movements
-        .filter((m) => m.flow_type === "cash_out")
-        .reduce((sum, m) => sum.plus(m.amount), new Prisma.Decimal(0));
-
-      // Penjualan tunai bersih = uang tunai yang diterima − kembalian yang diberikan.
-      // payments.amount mencatat uang yang DISERAHKAN pelanggan (mis. 100.000 untuk
-      // tagihan 85.000), dan kembalian selalu keluar dari laci — SalesService
-      // menolak kembalian dari non-tunai/kasbon.
-      // Refund tunai tercatat sebagai payment NEGATIF di transaksi refund shift ini,
-      // jadi otomatis mengurangi (penjualan asli yang di-refund tetap dihitung).
-      const cashTenderedAgg = await tx.payment.aggregate({
-        where: {
-          is_receivable: false,
-          payment_channel: { channel_type: "cash" },
-          transaction: { cash_drawer_session_id: id, status: { in: COUNTED_STATUSES } },
-        },
-        _sum: { amount: true },
-      });
-      const changeGivenAgg = await tx.transaction.aggregate({
-        where: { cash_drawer_session_id: id, status: { in: COUNTED_STATUSES } },
-        _sum: { change_due: true },
-      });
-      const cashSales = new Prisma.Decimal(cashTenderedAgg._sum.amount ?? 0).minus(
-        new Prisma.Decimal(changeGivenAgg._sum.change_due ?? 0),
-      );
+      const { cashIn, cashOut } = this.movementTotals(session.movements);
+      const cashSales = await this.cashSales(tx, id);
 
       const expectedBalance = new Prisma.Decimal(session.opening_balance).plus(cashIn).minus(cashOut).plus(cashSales);
 

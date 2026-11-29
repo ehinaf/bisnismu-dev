@@ -300,7 +300,15 @@ export class SalesService {
   async getTransactionById(businessId: string, id: string) {
     const transaction = await this.prisma.transaction.findFirst({
       where: { id, business_id: businessId },
-      include: TRANSACTION_INCLUDE,
+      // Halaman struk kasir: pelanggan (kirim WA), kasir, ikon metode bayar,
+      // dan poin yang didapat/ditukar di transaksi ini.
+      include: {
+        ...TRANSACTION_INCLUDE,
+        payments: { include: { payment_channel: { select: { channel_type: true } } } },
+        customer: { select: { id: true, name: true, phone: true, loyalty_points: true } },
+        cashier: { select: { id: true, name: true } },
+        loyalty_point_entries: { select: { entry_type: true, points: true } },
+      },
     });
     if (!transaction) throw new NotFoundException("Transaksi tidak ditemukan");
     return transaction;
@@ -654,7 +662,14 @@ export class SalesService {
   listOpenBills(businessId: string, outletId: string) {
     return this.prisma.transaction.findMany({
       where: { business_id: businessId, outlet_id: outletId, status: "open" },
-      include: { items: true, dining_table: true },
+      // Halaman Hold Order / Meja menampilkan pelanggan, kasir penahan, dan
+      // pilihan tiap item supaya order bisa dikenali tanpa membukanya.
+      include: {
+        items: { include: { modifiers: true } },
+        dining_table: true,
+        customer: { select: { id: true, name: true, phone: true, loyalty_points: true } },
+        cashier: { select: { id: true, name: true } },
+      },
       orderBy: { created_at: "asc" },
     });
   }

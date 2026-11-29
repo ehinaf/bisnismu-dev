@@ -177,8 +177,13 @@ export interface OpenBillTransaction {
   guest_count: number | null;
   subtotal: string;
   total: string;
+  notes?: string | null;
   created_at: string;
   items: TransactionItemDetail[];
+  /** Pelanggan yang dicatat saat order ditahan (kasbon & poin butuh ini). */
+  customer?: { id: string; name: string; phone: string | null; loyalty_points: number } | null;
+  /** Kasir yang menahan / membuka order. */
+  cashier?: { id: string; name: string } | null;
 }
 
 export interface PaymentChannel {
@@ -215,6 +220,8 @@ export interface TransactionItemDetail {
   item_name_snapshot: string;
   variant_name_snapshot: string | null;
   modifiers: Array<{ modifier_name_snapshot: string }>;
+  notes?: string | null;
+  item_id?: string | null;
   quantity: string;
   unit_price: string;
   subtotal: string;
@@ -224,6 +231,9 @@ export interface PaymentDetail {
   id: string;
   channel_name_snapshot: string;
   amount: string;
+  is_receivable?: boolean;
+  reference_number?: string | null;
+  payment_channel?: { channel_type: string } | null;
 }
 
 export type TransactionStatus = "open" | "pending" | "completed" | "void" | "refunded" | "partially_refunded";
@@ -242,6 +252,7 @@ export interface TransactionDetail {
   reference_transaction: { id: string; transaction_number: string } | null;
   refund_transactions: Array<{ id: string; transaction_number: string; total: string; created_at: string }>;
   subtotal: string;
+  discount_total?: string;
   tax_total: string;
   service_charge_total: string;
   rounding_adjustment: string;
@@ -249,8 +260,12 @@ export interface TransactionDetail {
   amount_paid: string;
   change_due: string;
   created_at: string;
+  completed_at?: string | null;
   items: TransactionItemDetail[];
   payments: PaymentDetail[];
+  customer?: { id: string; name: string; phone: string | null; loyalty_points: number } | null;
+  cashier?: { id: string; name: string } | null;
+  loyalty_point_entries?: Array<{ entry_type: "earn" | "redeem" | "adjustment" | "expired"; points: number }>;
 }
 
 // Baris GET /transactions (halaman Riwayat) — penjualan & refund (total negatif).
@@ -337,6 +352,24 @@ export interface CashDrawerMovement {
   amount: string;
   reason: string;
   created_at: string;
+  creator?: { id: string; name: string } | null;
+}
+
+/** Ringkasan sesi laci (GET /cashdrawer/current & /:id) — angka dari server. */
+export interface CashDrawerSummary {
+  opening_balance: string;
+  /** Tunai diterima − kembalian (refund tunai mengurangi). */
+  cash_sales: string;
+  cash_in: string;
+  cash_out: string;
+  /** opening + cash_sales + cash_in − cash_out — sama dengan rumus tutup shift. */
+  expected_balance: string;
+  sale_count: number;
+  sales_total: string;
+  refund_count: number;
+  refund_total: string;
+  /** channel_type "receivable" = kasbon. Tunai sudah bersih dari kembalian. */
+  by_method: Array<{ name: string; channel_type: string; total: string; count: number }>;
 }
 
 export interface CashDrawerSession {
@@ -350,6 +383,9 @@ export interface CashDrawerSession {
   closed_at: string | null;
   notes: string | null;
   movements?: CashDrawerMovement[];
+  opener?: { id: string; name: string } | null;
+  closer?: { id: string; name: string } | null;
+  summary?: CashDrawerSummary;
 }
 
 export type ReceivableStatus = "outstanding" | "partially_paid" | "paid" | "written_off";
