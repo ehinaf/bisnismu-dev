@@ -23,6 +23,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { Select } from "@/components/ui/select";
 import { Skeleton, SkeletonRegion, SkeletonStatCards } from "@/components/ui/skeleton";
 import { StatCard } from "@/components/ui/stat-card";
+import { ScrollFade } from "@/components/ui/scroll-fade";
 import { Tooltip } from "@/components/ui/tooltip";
 import { apiClient, ApiError } from "@/lib/api-client";
 import { localIsoDate, todayIso } from "@/lib/dates";
@@ -370,11 +371,8 @@ export default function HistoryPage() {
               )}
             </div>
             <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center">
-              <div
-                role="group"
-                aria-label="Filter status"
-                className="scrollbar-slim flex min-w-0 gap-1.5 overflow-x-auto pb-0.5"
-              >
+              {/* Ponsel: chip meluap → bisa digeser, tepinya memudar sebagai petunjuk. */}
+              <ScrollFade label="Filter status" activeKey={status} className="gap-1.5">
                 {(
                   [
                     ["all", "Semua"],
@@ -406,7 +404,7 @@ export default function HistoryPage() {
                     </span>
                   </button>
                 ))}
-              </div>
+              </ScrollFade>
               {methodOptions.length > 1 && (
                 <Select
                   aria-label="Filter metode pembayaran"
