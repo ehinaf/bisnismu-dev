@@ -118,10 +118,17 @@ export class ProcurementService {
         if (alreadyReceived.plus(receiving).greaterThan(ordered)) throw new BadRequestException("Jumlah diterima melebihi jumlah yang dipesan");
         const inventory = await this.lockInventory(tx, order.outlet_id, orderItem.item_id, orderItem.variant_id);
         const previousQty = new Prisma.Decimal(inventory.quantity_on_hand);
-        const previousCost = new Prisma.Decimal(inventory.avg_cost);
         const unitCost = new Prisma.Decimal(orderItem.unit_cost);
         const nextQty = previousQty.plus(receiving);
-        const nextAvgCost = nextQty.isZero() ? unitCost : previousQty.times(previousCost).plus(receiving.times(unitCost)).dividedBy(nextQty).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+        // Stok lama kosong → HPP barang masuk. Stok lama tanpa HPP rata-rata (mis. stok awal)
+        // dinilai dengan HPP katalog, bukan nol — nol akan menyeret rata-rata ke bawah.
+        let nextAvgCost = unitCost;
+        if (previousQty.greaterThan(0)) {
+          const average = new Prisma.Decimal(inventory.avg_cost);
+          const catalog = average.greaterThan(0) ? average : await this.catalogCost(tx, businessId, orderItem.item_id, orderItem.variant_id);
+          const previousCost = catalog.greaterThan(0) ? catalog : unitCost;
+          nextAvgCost = previousQty.times(previousCost).plus(receiving.times(unitCost)).dividedBy(nextQty).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+        }
 
         await tx.inventory.update({ where: { id: inventory.id }, data: { quantity_on_hand: nextQty, avg_cost: nextAvgCost } });
         await tx.purchaseOrderItem.update({ where: { id: orderItem.id }, data: { quantity_received: alreadyReceived.plus(receiving) } });
@@ -135,6 +142,12 @@ export class ProcurementService {
       await writeAuditLog(tx, { businessId, userId: actor.userId, action: AUDIT_ACTIONS.RECEIVE_PURCHASE_ORDER, entityType: "purchase_order", entityId: id, oldValue: { status: order.status }, newValue: { status, items: dto.items.map((line) => ({ id: line.id, quantity: String(line.quantity) })) }, ip: actor.ip });
       return tx.purchaseOrder.findFirstOrThrow({ where: { id, business_id: businessId }, include: this.orderInclude() });
     });
+  }
+
+  private async catalogCost(tx: Prisma.TransactionClient, businessId: string, itemId: string, variantId: string | null) {
+    const item = await tx.item.findFirst({ where: { id: itemId, business_id: businessId }, select: { cost_price: true } });
+    const variant = variantId ? await tx.itemVariant.findFirst({ where: { id: variantId, item_id: itemId }, select: { cost_adjustment: true } }) : null;
+    return new Prisma.Decimal(item?.cost_price ?? 0).plus(variant?.cost_adjustment ?? 0);
   }
 
   private orderInclude() {
