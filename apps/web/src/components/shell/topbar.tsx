@@ -1,11 +1,13 @@
 "use client";
 
 import { useEffect, useId, useRef, useState } from "react";
+import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   CalendarDays,
   Check,
   ChevronDown,
+  HelpCircle,
   LogOut,
   Menu,
   Settings,
@@ -21,6 +23,8 @@ import { initials, ROLE_LABELS } from "@/components/shell/sidebar";
 import { toast } from "@/lib/stores/toast-store";
 import { LogoutDialog } from "@/components/shell/logout-dialog";
 import { CloseShiftDialog } from "@/components/shell/shift-dialogs";
+import { Tooltip } from "@/components/ui/tooltip";
+import { helpHrefFor } from "@/lib/help";
 
 // Desktop: topbar tanpa latar — elemen berupa "pil" putih melayang di atas latar app.
 const PILL =
@@ -96,10 +100,27 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
       <div className="flex min-w-0 items-center gap-1 lg:gap-2">
         <OutletPill />
         <LiveClock />
+        <HelpButton pathname={pathname} />
         <ThemeToggle className="lg:h-10 lg:w-10 lg:rounded-full lg:border lg:border-border lg:bg-card lg:shadow-sm" />
         <UserMenu />
       </div>
     </header>
+  );
+}
+
+/** "?" membuka Bantuan langsung di topik halaman yang sedang dipakai. */
+function HelpButton({ pathname }: { pathname: string }) {
+  if (pathname.startsWith("/help")) return null;
+  return (
+    <Tooltip content="Bantuan untuk halaman ini" side="bottom">
+      <Link
+        href={helpHrefFor(pathname)}
+        aria-label="Bantuan untuk halaman ini"
+        className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md transition-colors hover:bg-accent hover:text-accent-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:rounded-full lg:border lg:border-border lg:bg-card lg:shadow-sm"
+      >
+        <HelpCircle aria-hidden className="h-5 w-5" />
+      </Link>
+    </Tooltip>
   );
 }
 
