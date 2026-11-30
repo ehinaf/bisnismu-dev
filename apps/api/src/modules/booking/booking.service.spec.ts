@@ -35,6 +35,51 @@ describe("BookingService", () => {
     expect(tx.auditLog.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ action: "create_booking" }) }));
   });
 
+  it("durasi diambil dari katalog layanan bila tidak dikirim, tanpa dikalikan jumlah", async () => {
+    prisma.item.findMany.mockResolvedValue([{ id: "service-1", item_type: "service", duration_minutes: 25 }, { id: "service-2", item_type: "service", duration_minutes: 45 }]);
+
+    await service.create("biz", actor, { ...dto, items: [{ item_id: "service-1", quantity: 3 }, { item_id: "service-2" }] });
+    expect(tx.booking.create.mock.calls[0][0].data.duration_minutes).toBe(70);
+
+    await service.create("biz", actor, { ...dto, items: [{ item_id: "service-1" }, { item_id: "service-2" }], duration_minutes: 90 });
+    expect(tx.booking.create.mock.calls[1][0].data.duration_minutes).toBe(90);
+  });
+
+  it("durasi 60 menit bila layanan tidak punya durasi", async () => {
+    await service.create("biz", actor, dto);
+
+    expect(tx.booking.create.mock.calls[0][0].data.duration_minutes).toBe(60);
+  });
+
+  it("daftar mengambil jadwal berjalan terpisah dari riwayat lalu mengurutkannya", async () => {
+    prisma.booking.findMany
+      .mockResolvedValueOnce([{ id: "baru", scheduled_at: new Date("2026-12-01") }])
+      .mockResolvedValueOnce([{ id: "lama", scheduled_at: new Date("2026-01-01") }]);
+
+    const result = await service.list("biz", "outlet-1");
+
+    expect(result.map((b) => b.id)).toEqual(["lama", "baru"]);
+    for (const [args] of prisma.booking.findMany.mock.calls) {
+      expect(args).toMatchObject({ where: { business_id: "biz", outlet_id: "outlet-1" }, orderBy: { scheduled_at: "desc" } });
+    }
+  });
+
+  it("ringkasan selalu dibatasi bisnis dan outlet", async () => {
+    prisma.booking.count = jest.fn().mockResolvedValue(2);
+
+    await expect(service.summary("biz", "outlet-1", "2026-11-30T00:00:00Z", "2026-12-01T00:00:00Z")).resolves.toEqual({ today: 2, pending: 2, late: 2, unpaid: 2 });
+    for (const [args] of prisma.booking.count.mock.calls) {
+      expect(args.where).toMatchObject({ business_id: "biz", outlet_id: "outlet-1" });
+    }
+  });
+
+  it("menolak mengubah booking yang sudah batal", async () => {
+    tx.$queryRaw.mockResolvedValueOnce([{ id: "booking-1", status: "cancelled", scheduled_at: new Date(), transaction_id: null }]);
+
+    await expect(service.update("biz", actor, "booking-1", { notes: "ubah" })).rejects.toThrow(ConflictException);
+    expect(tx.booking.update).not.toHaveBeenCalled();
+  });
+
   it("menolak saat fitur booking tidak aktif", async () => {
     prisma.businessSetting.findUnique.mockResolvedValue({ enable_bookings: false });
 

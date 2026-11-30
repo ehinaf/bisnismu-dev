@@ -1,4 +1,4 @@
-import { IsBoolean, IsEnum, IsIn, IsNumber, IsOptional, IsString, IsUUID, Min, MaxLength, MinLength } from "class-validator";
+import { IsBoolean, IsEnum, IsIn, IsInt, IsNumber, IsOptional, IsString, IsUUID, Max, Min, MaxLength, MinLength } from "class-validator";
 import { item_type, pricing_type } from "@bisnismu/db";
 
 export class CreateItemDto {
@@ -57,6 +57,13 @@ export class CreateItemDto {
   @IsOptional()
   @IsString()
   image_url?: string;
+
+  /** Lama pengerjaan jasa (menit), untuk perkiraan jadwal booking; null = tidak diisi. */
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(525600)
+  duration_minutes?: number | null;
 
   /** null = produk tanpa komisi. */
   @IsOptional()
