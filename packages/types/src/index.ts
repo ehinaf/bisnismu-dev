@@ -326,6 +326,30 @@ export interface Customer {
   visit_count: number;
   credit_limit: string;
   notes: string | null;
+  created_at: string;
+}
+
+/** GET /customers — pelanggan beserta ringkasan kasbon & kunjungan terakhir. */
+export interface CustomerListRow extends Customer {
+  receivable_outstanding: string;
+  receivable_overdue: string;
+  receivable_oldest_at: string | null;
+  receivable_next_due_date: string | null;
+  last_visit_at: string | null;
+}
+
+/** GET /customers/:id/transactions — refund bernilai negatif. */
+export interface CustomerPurchase {
+  id: string;
+  transaction_number: string;
+  transaction_type: TransactionType;
+  status: TransactionStatus;
+  total: string;
+  created_at: string;
+  completed_at: string | null;
+  outlet: { name: string };
+  items: Array<{ id: string; item_name_snapshot: string; variant_name_snapshot: string | null; quantity: string }>;
+  payments: Array<{ channel_name_snapshot: string; is_receivable: boolean }>;
 }
 
 export interface LoyaltyProgram {

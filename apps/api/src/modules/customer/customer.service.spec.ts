@@ -1,5 +1,5 @@
 import { Test } from "@nestjs/testing";
-import { BadRequestException, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@bisnismu/db";
 import { CustomerService } from "./customer.service";
 import { PrismaService } from "../../prisma/prisma.service";
@@ -61,6 +61,89 @@ describe("CustomerService", () => {
       expect(prisma.customer.create).toHaveBeenCalledWith({
         data: { name: "Sari", phone: "0812", business_id: "biz-1" },
       });
+    });
+  });
+
+  describe("list", () => {
+    // 20 Okt 2026 18:30 UTC = 21 Okt 01:30 WIB.
+    beforeEach(() => jest.useFakeTimers({ now: new Date("2026-10-20T18:30:00Z") }));
+    afterEach(() => jest.useRealTimers());
+
+    const receivable = (amount: number, paid: number, due: string | null, created: string) => ({
+      customer_id: "cust-1",
+      amount: new Prisma.Decimal(amount),
+      amount_paid: new Prisma.Decimal(paid),
+      due_date: due ? new Date(`${due}T00:00:00.000Z`) : null,
+      created_at: new Date(created),
+    });
+
+    it("menjumlah sisa kasbon, lewat tempo menurut tanggal usaha, dan kunjungan terakhir", async () => {
+      const prismaList = prisma as any;
+      prismaList.customer.findMany = jest.fn().mockResolvedValue([{ id: "cust-1" }, { id: "cust-2" }]);
+      prismaList.business = { findUnique: jest.fn().mockResolvedValue({ timezone: "Asia/Jakarta" }) };
+      prismaList.customerReceivable = {
+        findMany: jest.fn().mockResolvedValue([
+          receivable(100000, 40000, "2026-10-20", "2026-10-06T03:00:00Z"), // kemarin → lewat tempo
+          receivable(25000, 0, "2026-10-21", "2026-10-07T03:00:00Z"), // hari ini → belum lewat
+          receivable(10000, 0, null, "2026-10-01T03:00:00Z"),
+        ]),
+      };
+      const visit = new Date("2026-10-19T03:00:00Z");
+      prismaList.transaction = {
+        groupBy: jest.fn().mockResolvedValue([{ customer_id: "cust-1", _max: { completed_at: visit } }]),
+      };
+
+      const [first, second] = await service.list("biz-1");
+
+      expect(first.receivable_outstanding.toNumber()).toBe(95000);
+      expect(first.receivable_overdue.toNumber()).toBe(60000);
+      expect(first.receivable_oldest_at).toEqual(new Date("2026-10-01T03:00:00Z"));
+      expect(first.receivable_next_due_date).toEqual(new Date("2026-10-20T00:00:00.000Z"));
+      expect(first.last_visit_at).toEqual(visit);
+      expect(second.receivable_outstanding.toNumber()).toBe(0);
+      expect(second.last_visit_at).toBeNull();
+      expect(prismaList.customerReceivable.findMany.mock.calls[0][0].where.business_id).toBe("biz-1");
+      expect(prismaList.transaction.groupBy.mock.calls[0][0].where.business_id).toBe("biz-1");
+    });
+  });
+
+  describe("update & hapus", () => {
+    it("null mengosongkan kolom dan tanggal lahir dikirim sebagai Date", async () => {
+      const update = jest.fn().mockResolvedValue({});
+      (prisma.customer as any).update = update;
+
+      await service.update("biz-1", "cust-1", { email: null, birthday: "1990-05-17" });
+      await service.update("biz-1", "cust-1", { birthday: null });
+
+      expect(update.mock.calls[0][0].data).toEqual({ email: null, birthday: new Date("1990-05-17T00:00:00.000Z") });
+      expect(update.mock.calls[1][0].data).toEqual({ birthday: null });
+    });
+
+    function deleteTx(amount: number | null, amountPaid: number | null) {
+      const tx = {
+        $queryRaw: jest.fn().mockResolvedValue([{ id: "cust-1" }]),
+        customerReceivable: {
+          aggregate: jest.fn().mockResolvedValue({ _sum: { amount, amount_paid: amountPaid } }),
+        },
+        customer: { update: jest.fn().mockResolvedValue({}) },
+      };
+      prisma.$transaction.mockImplementation((fn: any) => fn(tx));
+      return tx;
+    }
+
+    it("menolak menghapus pelanggan yang masih punya kasbon", async () => {
+      const tx = deleteTx(100000, 40000);
+      await expect(service.softDelete("biz-1", "cust-1")).rejects.toThrow(ConflictException);
+      expect(tx.customer.update).not.toHaveBeenCalled();
+    });
+
+    it("menghapus (soft delete) setelah mengunci baris bila tidak ada sisa kasbon", async () => {
+      const tx = deleteTx(null, null);
+      await service.softDelete("biz-1", "cust-1");
+      expect(tx.$queryRaw.mock.invocationCallOrder[0]).toBeLessThan(
+        tx.customerReceivable.aggregate.mock.invocationCallOrder[0],
+      );
+      expect(tx.customer.update.mock.calls[0][0].data.deleted_at).toBeInstanceOf(Date);
     });
   });
 

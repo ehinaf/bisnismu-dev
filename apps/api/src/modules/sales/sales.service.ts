@@ -2151,6 +2151,13 @@ export class SalesService {
       // pelanggan (cek FK saat insert transactions.customer_id) — FOR UPDATE akan
       // menunggu KEY SHARE milik transaksi paralel, dan sebaliknya → deadlock.
       await tx.$queryRaw`SELECT id FROM customers WHERE id = ${customer.id} FOR NO KEY UPDATE`;
+      // Dibaca ulang setelah kunci: pelanggan bisa baru saja dihapus (atau bill
+      // terbuka lama milik pelanggan yang sudah dihapus) — kasbonnya akan hilang dari daftar.
+      const stillActive = await tx.customer.findFirst({
+        where: { id: customer.id, business_id: businessId, deleted_at: null },
+        select: { id: true },
+      });
+      if (!stillActive) throw new BadRequestException("Pelanggan sudah dihapus — kasbon tidak bisa dicatat");
 
       const outstandingAgg = await tx.customerReceivable.aggregate({
         where: { customer_id: customer.id, status: { in: ["outstanding", "partially_paid"] } },

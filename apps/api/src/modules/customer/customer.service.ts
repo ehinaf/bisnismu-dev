@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@bisnismu/db";
 import { PrismaService } from "../../prisma/prisma.service";
 import { CreateCustomerDto } from "./dto/create-customer.dto";
@@ -6,16 +6,87 @@ import { UpdateCustomerDto } from "./dto/update-customer.dto";
 import { CreateReceivablePaymentDto } from "./dto/create-receivable-payment.dto";
 import { UpdateLoyaltyProgramDto } from "./dto/update-loyalty-program.dto";
 import { AUDIT_ACTIONS, writeAuditLog, type AuditActor } from "../../common/audit/audit-log";
+import { dateOnly, resolveTimeZone, zonedParts } from "../../common/utils/business-time";
+import { COUNTED_STATUSES } from "../../common/utils/transaction-status";
+
+const OPEN_RECEIVABLE: Prisma.Enumreceivable_statusFilter<"CustomerReceivable"> = { in: ["outstanding", "partially_paid"] };
+
+interface ReceivableSummary {
+  outstanding: Prisma.Decimal;
+  overdue: Prisma.Decimal;
+  oldestAt: Date | null;
+  nextDueDate: Date | null;
+}
+
+const earlier = (a: Date | null, b: Date) => (a && a <= b ? a : b);
+
+/** Kolom `@db.Date`: Prisma menolak string "YYYY-MM-DD", null = kosongkan. */
+function withBirthdayDate<T extends { birthday?: string | null }>({ birthday, ...rest }: T) {
+  if (birthday === undefined) return rest;
+  return { ...rest, birthday: birthday === null ? null : dateOnly(birthday.slice(0, 10)) };
+}
 
 @Injectable()
 export class CustomerService {
   constructor(private readonly prisma: PrismaService) {}
 
-  list(business_id: string) {
-    return this.prisma.customer.findMany({
-      where: { business_id, deleted_at: null },
-      orderBy: { name: "asc" },
+  /** Daftar pelanggan beserta ringkasan kasbon & kunjungan terakhirnya. */
+  async list(business_id: string) {
+    const [customers, receivables, visits] = await Promise.all([
+      this.prisma.customer.findMany({
+        where: { business_id, deleted_at: null },
+        orderBy: { name: "asc" },
+      }),
+      this.receivableSummaries(business_id),
+      this.prisma.transaction.groupBy({
+        by: ["customer_id"],
+        where: { business_id, customer_id: { not: null }, transaction_type: "sale", status: { in: COUNTED_STATUSES } },
+        _max: { completed_at: true },
+      }),
+    ]);
+    const lastVisit = new Map(visits.map((v) => [v.customer_id, v._max.completed_at]));
+
+    return customers.map((customer) => {
+      const summary = receivables.get(customer.id);
+      return {
+        ...customer,
+        receivable_outstanding: summary?.outstanding ?? new Prisma.Decimal(0),
+        receivable_overdue: summary?.overdue ?? new Prisma.Decimal(0),
+        receivable_oldest_at: summary?.oldestAt ?? null,
+        receivable_next_due_date: summary?.nextDueDate ?? null,
+        last_visit_at: lastVisit.get(customer.id) ?? null,
+      };
     });
+  }
+
+  /** Sisa kasbon per pelanggan; "lewat tempo" mengikuti tanggal di zona waktu usaha. */
+  private async receivableSummaries(business_id: string) {
+    const [business, rows] = await Promise.all([
+      this.prisma.business.findUnique({ where: { id: business_id }, select: { timezone: true } }),
+      this.prisma.customerReceivable.findMany({
+        where: { business_id, status: OPEN_RECEIVABLE },
+        select: { customer_id: true, amount: true, amount_paid: true, due_date: true, created_at: true },
+      }),
+    ]);
+    const today = dateOnly(zonedParts(new Date(), resolveTimeZone(business?.timezone)).date);
+
+    const summaries = new Map<string, ReceivableSummary>();
+    for (const row of rows) {
+      const remaining = new Prisma.Decimal(row.amount).minus(row.amount_paid);
+      if (!remaining.greaterThan(0)) continue;
+      const summary = summaries.get(row.customer_id) ?? {
+        outstanding: new Prisma.Decimal(0),
+        overdue: new Prisma.Decimal(0),
+        oldestAt: null,
+        nextDueDate: null,
+      };
+      summary.outstanding = summary.outstanding.plus(remaining);
+      if (row.due_date && row.due_date < today) summary.overdue = summary.overdue.plus(remaining);
+      summary.oldestAt = earlier(summary.oldestAt, row.created_at);
+      if (row.due_date) summary.nextDueDate = earlier(summary.nextDueDate, row.due_date);
+      summaries.set(row.customer_id, summary);
+    }
+    return summaries;
   }
 
   async getOne(business_id: string, id: string) {
@@ -31,17 +102,55 @@ export class CustomerService {
   create(business_id: string, dto: CreateCustomerDto, options: { allowCreditLimit: boolean } = { allowCreditLimit: true }) {
     const { credit_limit, ...rest } = dto;
     const data = options.allowCreditLimit && credit_limit !== undefined ? { ...rest, credit_limit } : rest;
-    return this.prisma.customer.create({ data: { ...data, business_id } });
+    return this.prisma.customer.create({ data: { ...withBirthdayDate(data), business_id } });
   }
 
   async update(business_id: string, id: string, dto: UpdateCustomerDto) {
     await this.getOne(business_id, id);
-    return this.prisma.customer.update({ where: { id }, data: dto });
+    return this.prisma.customer.update({ where: { id }, data: withBirthdayDate(dto) });
   }
 
+  /** Pelanggan yang masih berutang tidak boleh dihapus — piutangnya jadi tidak bisa ditagih lagi. */
   async softDelete(business_id: string, id: string) {
     await this.getOne(business_id, id);
-    return this.prisma.customer.update({ where: { id }, data: { deleted_at: new Date() } });
+    return this.prisma.$transaction(async (tx) => {
+      // Kunci yang sama dengan pembuatan kasbon di penjualan, supaya kasbon baru
+      // tidak lolos di antara cek sisa dan penghapusan.
+      await tx.$queryRaw`SELECT id FROM customers WHERE id = ${id} AND business_id = ${business_id} FOR NO KEY UPDATE`;
+      const { _sum } = await tx.customerReceivable.aggregate({
+        where: { business_id, customer_id: id, status: OPEN_RECEIVABLE },
+        _sum: { amount: true, amount_paid: true },
+      });
+      const outstanding = new Prisma.Decimal(_sum.amount ?? 0).minus(_sum.amount_paid ?? 0);
+      if (outstanding.greaterThan(0)) {
+        throw new ConflictException(
+          `Pelanggan masih punya kasbon Rp${outstanding.toFixed(0)} — lunasi dulu sebelum menghapus`,
+        );
+      }
+      return tx.customer.update({ where: { id }, data: { deleted_at: new Date() } });
+    });
+  }
+
+  /** Riwayat belanja (penjualan, refund, dan yang dibatalkan) — terbaru dulu. */
+  async purchaseHistory(business_id: string, customerId: string) {
+    await this.getOne(business_id, customerId);
+    return this.prisma.transaction.findMany({
+      where: { business_id, customer_id: customerId, status: { in: [...COUNTED_STATUSES, "void"] } },
+      select: {
+        id: true,
+        transaction_number: true,
+        transaction_type: true,
+        status: true,
+        total: true,
+        created_at: true,
+        completed_at: true,
+        outlet: { select: { name: true } },
+        items: { select: { id: true, item_name_snapshot: true, variant_name_snapshot: true, quantity: true } },
+        payments: { select: { channel_name_snapshot: true, is_receivable: true } },
+      },
+      orderBy: { created_at: "desc" },
+      take: 100,
+    });
   }
 
   getLoyaltyProgram(businessId: string) {

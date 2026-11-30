@@ -872,6 +872,20 @@ describe("SalesService", () => {
       expect(mockTx.customerReceivable.create).not.toHaveBeenCalled();
     });
 
+    it("menolak kasbon bila pelanggan terhapus saat menunggu kunci", async () => {
+      const mockTx = kasbonMockTx();
+      mockTx.customer.findFirst
+        .mockResolvedValueOnce({ id: "cust-1", credit_limit: new Prisma.Decimal(100000) })
+        .mockResolvedValue(null);
+      const dto: CreateTransactionDto = {
+        ...baseDto,
+        customer_id: "cust-1",
+        payments: [{ payment_channel_id: "channel-1", amount: 20000, is_receivable: true }],
+      };
+      await expect(run(dto, mockTx)).rejects.toThrow("Pelanggan sudah dihapus");
+      expect(mockTx.customerReceivable.create).not.toHaveBeenCalled();
+    });
+
     it("kasbon pas sebesar sisa tagihan diterima, baris pelanggan dikunci", async () => {
       const mockTx = kasbonMockTx();
       const dto: CreateTransactionDto = {

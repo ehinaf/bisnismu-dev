@@ -256,6 +256,40 @@ describe("SalesService (integration)", () => {
     expect(updatedCustomer.visit_count).toBe(1);
   });
 
+  it("pelanggan: daftar memuat sisa kasbon & riwayat; tidak bisa dihapus selagi berutang", async () => {
+    const customer = await prisma.customer.create({
+      data: { business_id: businessId, name: "Pelanggan Berutang", credit_limit: 50000 },
+    });
+    const item = await createItemWithStock("Item Utang", 10);
+    await service.createTransaction(businessId, cashierId, {
+      outlet_id: outletId,
+      customer_id: customer.id,
+      items: [{ item_id: item.id, quantity: 2 }],
+      payments: [{ payment_channel_id: paymentChannelId, amount: 20000, is_receivable: true }],
+    });
+
+    const row = (await customers.list(businessId)).find((c) => c.id === customer.id)!;
+    expect(row.receivable_outstanding.toNumber()).toBe(20000);
+    expect(row.receivable_overdue.toNumber()).toBe(0);
+    expect(row.last_visit_at).toBeInstanceOf(Date);
+
+    const history = await customers.purchaseHistory(businessId, customer.id);
+    expect(history).toHaveLength(1);
+    expect(history[0].items[0].item_name_snapshot).toBe("Item Utang");
+
+    await expect(customers.softDelete(businessId, customer.id)).rejects.toThrow("masih punya kasbon");
+
+    const receivable = await prisma.customerReceivable.findFirstOrThrow({ where: { customer_id: customer.id } });
+    await customers.addReceivablePayment(businessId, customer.id, receivable.id, cashierId, { amount: 20000 });
+    await customers.update(businessId, customer.id, { birthday: "1990-05-17", notes: "langganan" });
+    await customers.update(businessId, customer.id, { notes: null });
+    const updated = await customers.getOne(businessId, customer.id);
+    expect(updated.birthday?.toISOString().slice(0, 10)).toBe("1990-05-17");
+    expect(updated.notes).toBeNull();
+    await customers.softDelete(businessId, customer.id);
+    expect((await customers.list(businessId)).some((c) => c.id === customer.id)).toBe(false);
+  });
+
   // ===================================================================
   // Konkurensi & integritas uang (Sprint 1 hardening)
   // ===================================================================

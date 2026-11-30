@@ -1,27 +1,28 @@
 import { IsDateString, IsEmail, IsNumber, IsOptional, IsString, Min, MaxLength } from "class-validator";
 
+// Kolom teks & tanggal boleh `null` = dikosongkan.
 export class CreateCustomerDto {
   @IsOptional()
   @IsString()
   @MaxLength(150)
-  name?: string;
+  name?: string | null;
 
   @IsOptional()
   @IsString()
   @MaxLength(30)
-  phone?: string;
+  phone?: string | null;
 
   @IsOptional()
   @IsEmail()
-  email?: string;
+  email?: string | null;
 
   @IsOptional()
   @IsString()
-  address?: string;
+  address?: string | null;
 
   @IsOptional()
   @IsDateString()
-  birthday?: string;
+  birthday?: string | null;
 
   @IsOptional()
   @IsNumber()
@@ -30,5 +31,5 @@ export class CreateCustomerDto {
 
   @IsOptional()
   @IsString()
-  notes?: string;
+  notes?: string | null;
 }

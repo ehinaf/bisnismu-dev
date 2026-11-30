@@ -61,6 +61,14 @@ export class CustomerController {
     return this.customerService.softDelete(user.business_id, id);
   }
 
+  // Riwayat lintas outlet — khusus manajemen, sama dengan halaman Pelanggan.
+  @UseGuards(RolesGuard)
+  @Roles("owner", "admin", "manager")
+  @Get(":id/transactions")
+  purchaseHistory(@CurrentUser() user: JwtPayload, @Param("id") id: string) {
+    return this.customerService.purchaseHistory(user.business_id, id);
+  }
+
   @Get(":id/loyalty")
   loyaltyHistory(@CurrentUser() user: JwtPayload, @Param("id") id: string) {
     return this.customerService.loyaltyHistory(user.business_id, id);
