@@ -725,6 +725,7 @@ export interface Expense {
   expense_date: string;
   created_at: string;
   category: { name: string } | null;
+  creator: { name: string } | null;
 }
 
 export type DiscountType = "percentage" | "fixed_amount";

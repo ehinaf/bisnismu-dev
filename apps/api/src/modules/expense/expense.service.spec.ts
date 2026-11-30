@@ -85,4 +85,12 @@ describe("ExpenseService", () => {
     await service.update("biz-1", "exp-1", { amount: 75000 });
     expect(prisma.expense.update.mock.calls[0][0].data.amount.toString()).toBe("75000");
   });
+
+  it("update() bisa melepas kategori dan mengosongkan keterangan", async () => {
+    prisma.expense.findFirst.mockResolvedValue({ id: "exp-1", business_id: "biz-1" });
+    await service.update("biz-1", "exp-1", { category_id: null, description: "  " });
+
+    expect(prisma.expenseCategory.findFirst).not.toHaveBeenCalled();
+    expect(prisma.expense.update.mock.calls[0][0].data).toMatchObject({ category_id: null, description: null });
+  });
 });

@@ -9,6 +9,11 @@ import { ExpenseQueryDto } from "./dto/expense-query.dto";
 // kalendernya apa adanya (Prisma menolak string tanggal tanpa jam untuk DateTime).
 const toDate = (value?: string) => (value ? new Date(value) : undefined);
 
+/** Keterangan kosong disimpan NULL; undefined = kolom tidak diubah. */
+const toDescription = (value?: string) => (value === undefined ? undefined : value?.trim() || null);
+
+const WITH_NAMES = { category: { select: { name: true } }, creator: { select: { name: true } } } as const;
+
 @Injectable()
 export class ExpenseService {
   constructor(private readonly prisma: PrismaService) {}
@@ -25,7 +30,7 @@ export class ExpenseService {
         ...(query.outlet_id ? { outlet_id: query.outlet_id } : {}),
         ...(expenseDate ? { expense_date: expenseDate } : {}),
       },
-      include: { category: { select: { name: true } } },
+      include: WITH_NAMES,
       orderBy: { expense_date: "desc" },
     });
   }
@@ -33,14 +38,14 @@ export class ExpenseService {
   async getOne(business_id: string, id: string) {
     const expense = await this.prisma.expense.findFirst({
       where: { id, business_id },
-      include: { category: { select: { name: true } } },
+      include: WITH_NAMES,
     });
     if (!expense) throw new NotFoundException("Pengeluaran tidak ditemukan");
     return expense;
   }
 
   /** outlet & kategori dari body harus milik bisnis ini (aturan multi-tenant). */
-  private async assertRefs(business_id: string, dto: { outlet_id?: string; category_id?: string }) {
+  private async assertRefs(business_id: string, dto: { outlet_id?: string; category_id?: string | null }) {
     if (dto.outlet_id) {
       const outlet = await this.prisma.outlet.findFirst({ where: { id: dto.outlet_id, business_id, deleted_at: null } });
       if (!outlet) throw new NotFoundException("Outlet tidak ditemukan");
@@ -57,12 +62,13 @@ export class ExpenseService {
       // Nominal dari JSON lewat string → Decimal, tidak pernah disimpan sebagai float.
       data: {
         ...dto,
+        description: toDescription(dto.description),
         amount: new Prisma.Decimal(String(dto.amount)),
         expense_date: toDate(dto.expense_date),
         business_id,
         created_by: userId,
       },
-      include: { category: { select: { name: true } } },
+      include: WITH_NAMES,
     });
   }
 
@@ -73,10 +79,11 @@ export class ExpenseService {
       where: { id },
       data: {
         ...dto,
+        description: toDescription(dto.description),
         amount: dto.amount === undefined ? undefined : new Prisma.Decimal(String(dto.amount)),
         expense_date: toDate(dto.expense_date),
       },
-      include: { category: { select: { name: true } } },
+      include: WITH_NAMES,
     });
   }
 

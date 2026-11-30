@@ -5,9 +5,10 @@ export class UpdateExpenseDto {
   @IsUUID()
   outlet_id?: string;
 
+  /** null = lepaskan kategori. */
   @IsOptional()
   @IsUUID()
-  category_id?: string;
+  category_id?: string | null;
 
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
