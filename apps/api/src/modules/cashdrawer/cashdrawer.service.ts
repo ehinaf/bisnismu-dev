@@ -297,7 +297,10 @@ export class CashdrawerService {
    * Kas keluar untuk pembayaran supplier dari laci shift terbuka di outlet PO.
    * Dipanggil di dalam transaksi pembayaran: keduanya tersimpan atau keduanya batal.
    */
-  async payPurchase(tx: Prisma.TransactionClient, entry: PurchaseCashEntry & { outlet_id: string; amount: Prisma.Decimal }) {
+  async payPurchase(
+    tx: Prisma.TransactionClient,
+    entry: PurchaseCashEntry & { outlet_id: string; amount: Prisma.Decimal; /** cash_in = uang kembali dari supplier. */ flow?: "cash_out" | "cash_in" },
+  ) {
     const candidate = await tx.cashDrawerSession.findFirst({
       where: { outlet_id: entry.outlet_id, status: "open", outlet: { business_id: entry.business_id } },
       select: { id: true },
@@ -311,9 +314,9 @@ export class CashdrawerService {
     await tx.cashDrawerMovement.create({
       data: {
         cash_drawer_session_id: session.id,
-        flow_type: "cash_out",
+        flow_type: entry.flow ?? "cash_out",
         amount: entry.amount,
-        reason: `Bayar supplier: ${entry.label}`.slice(0, 150),
+        reason: `${entry.flow === "cash_in" ? "Uang kembali dari supplier" : "Bayar supplier"}: ${entry.label}`.slice(0, 150),
         created_by: entry.userId,
         purchase_payment_id: entry.purchase_payment_id,
       },
@@ -335,14 +338,15 @@ export class CashdrawerService {
     if (!session) return false;
     const movements = await tx.cashDrawerMovement.findMany({ where: { purchase_payment_id: entry.purchase_payment_id } });
     const { cashIn, cashOut } = this.movementTotals(movements);
+    // Bayar (kas keluar) dibalik dengan kas masuk; uang kembali (kas masuk) dibalik dengan kas keluar.
     const net = cashOut.minus(cashIn);
-    if (!net.isPositive()) return false;
+    if (net.isZero()) return false;
     await tx.cashDrawerMovement.create({
       data: {
         cash_drawer_session_id: session.id,
-        flow_type: "cash_in",
-        amount: net,
-        reason: `Batal bayar supplier: ${entry.label}`.slice(0, 150),
+        flow_type: net.isPositive() ? "cash_in" : "cash_out",
+        amount: net.abs(),
+        reason: `${net.isPositive() ? "Batal bayar supplier" : "Batal uang kembali supplier"}: ${entry.label}`.slice(0, 150),
         created_by: entry.userId,
         purchase_payment_id: entry.purchase_payment_id,
       },

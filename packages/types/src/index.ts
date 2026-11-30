@@ -671,16 +671,73 @@ export interface PurchaseOrder {
     variant_id: string | null;
     quantity_ordered: string;
     quantity_received: string;
+    /** Sudah diretur ke supplier (bagian dari yang diterima). */
+    quantity_returned: string;
     unit_cost: string;
     item: { id: string; name: string; unit: { symbol: string } | null };
     variant: { id: string; name: string } | null;
   }>;
 }
 
+/** GET /procurement/incoming — PO yang ditunggu, TANPA harga beli (untuk kasir ber-izin). */
+export interface IncomingPurchaseOrder {
+  id: string;
+  po_number: string;
+  status: "ordered" | "partially_received";
+  created_at: string;
+  ordered_at: string | null;
+  notes: string | null;
+  outlet: { id: string; name: string };
+  supplier: { id: string; name: string } | null;
+  items: Array<{
+    id: string;
+    item_id: string;
+    variant_id: string | null;
+    quantity_ordered: string;
+    quantity_received: string;
+    item: { id: string; name: string; unit: { symbol: string } | null };
+    variant: { id: string; name: string } | null;
+  }>;
+}
+
+export type PayablesBucket = "no_due" | "not_due" | "overdue_1_30" | "overdue_31_60" | "overdue_60";
+
+/** GET /procurement/payables — utang supplier per outlet (umur per hari ini). */
+export interface PurchasePayables {
+  as_of: string;
+  range: { from: string; to: string };
+  total: string;
+  overdue: string;
+  buckets: Record<PayablesBucket, string>;
+  suppliers: Array<{ supplier_id: string | null; name: string; debt: string; overdue: string; count: number }>;
+  orders: Array<{
+    id: string;
+    po_number: string;
+    status: PurchaseOrderStatus;
+    supplier: { id: string; name: string } | null;
+    ordered_at: string;
+    due_date: string | null;
+    total_amount: string;
+    amount_paid: string;
+    outstanding: string;
+    bucket: PayablesBucket;
+    days_overdue: number;
+  }>;
+  period: {
+    purchased: string;
+    paid: string;
+    refunded: string;
+    payment_count: number;
+    /** method "drawer" = tunai dari laci. */
+    by_method: Array<{ method: string; total: string; count: number }>;
+  };
+}
+
 export type PurchasePaymentMethod = "cash" | "transfer" | "other";
 
 export interface PurchasePayment {
   id: string;
+  /** Negatif = uang kembali dari supplier. */
   amount: string;
   method: PurchasePaymentMethod;
   paid_from_drawer: boolean;
@@ -699,12 +756,52 @@ export interface PurchaseOrderDetail extends Omit<PurchaseOrder, "supplier"> {
   payments: PurchasePayment[];
   /** Terbaru dulu. */
   receipts: Array<{
+    /** return = diretur ke supplier (jumlah negatif). */
+    kind: "receipt" | "return";
+    reason: string | null;
     received_at: string;
     by: { id: string; name: string } | null;
     lines: Array<{ purchase_order_item_id: string | null; quantity: string; unit_cost: string | null }>;
   }>;
   /** Alasan saat PO ditutup dengan sisa yang tidak datang. */
   close_reason: string | null;
+  /** Foto nota/faktur supplier; berkasnya di GET …/attachments/:id. */
+  attachments: Array<{ id: string; created_at: string; creator: { id: string; name: string } | null }>;
+}
+
+/** GET /procurement/purchase-orders — PO aktif/belum lunas + PO terbaru; `next_before` untuk muat lebih lama. */
+export interface PurchaseOrderPage {
+  items: PurchaseOrder[];
+  next_before: string | null;
+}
+
+export interface PurchaseSupplierStats {
+  supplier_id: string;
+  count: number;
+  open: number;
+  spent: string;
+  debt: string;
+  overdue: number;
+  last_ordered_at: string | null;
+}
+
+/** GET /procurement/summary — dihitung dari seluruh PO. */
+export interface PurchaseSummary {
+  incoming: { count: number; value: string; late: number };
+  drafts: { count: number; value: string };
+  debt: { total: string; count: number; overdue: number };
+  suppliers: PurchaseSupplierStats[];
+}
+
+/** GET /procurement/last-costs — harga beli terakhir per barang/varian per supplier. */
+export interface PurchaseLastCost {
+  item_id: string;
+  variant_id: string | null;
+  supplier_id: string | null;
+  supplier_name: string | null;
+  unit_cost: string;
+  po_number: string;
+  date: string;
 }
 
 export type BookingStatus = "pending" | "confirmed" | "in_progress" | "completed" | "cancelled" | "no_show";

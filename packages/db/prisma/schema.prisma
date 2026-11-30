@@ -52,6 +52,7 @@ model Business {
   suppliers            Supplier[]
   purchase_orders      PurchaseOrder[]
   purchase_payments    PurchaseOrderPayment[]
+  purchase_attachments PurchaseOrderAttachment[]
   customers            Customer[]
   loyalty_program      LoyaltyProgram?
   customer_receivables CustomerReceivable[]
@@ -138,6 +139,7 @@ model User {
   stock_opnames_created         StockOpname[]        @relation("StockOpnameCreatedBy")
   purchase_orders_created       PurchaseOrder[]      @relation("PurchaseOrderCreatedBy")
   purchase_payments_created     PurchaseOrderPayment[] @relation("PurchasePaymentCreatedBy")
+  purchase_attachments_created  PurchaseOrderAttachment[] @relation("PurchaseAttachmentCreatedBy")
   receivable_payments           ReceivablePayment[]  @relation("ReceivablePaymentReceivedBy")
   cash_drawer_sessions_opened   CashDrawerSession[]  @relation("CashDrawerSessionOpenedBy")
   cash_drawer_sessions_closed   CashDrawerSession[]  @relation("CashDrawerSessionClosedBy")
@@ -763,8 +765,9 @@ model PurchaseOrder {
   supplier Supplier? @relation(fields: [supplier_id], references: [id])
   creator  User?     @relation("PurchaseOrderCreatedBy", fields: [created_by], references: [id])
 
-  items    PurchaseOrderItem[]
-  payments PurchaseOrderPayment[]
+  items       PurchaseOrderItem[]
+  payments    PurchaseOrderPayment[]
+  attachments PurchaseOrderAttachment[]
 
   @@map("purchase_orders")
 }
@@ -776,6 +779,7 @@ model PurchaseOrderItem {
   variant_id        String? @db.Uuid
   quantity_ordered  Decimal @db.Decimal(14, 3)
   quantity_received Decimal @default(0) @db.Decimal(14, 3)
+  quantity_returned Decimal @default(0) @db.Decimal(14, 3) // diretur ke supplier (≤ diterima)
   unit_cost         Decimal @db.Decimal(14, 2)
 
   purchase_order PurchaseOrder @relation(fields: [purchase_order_id], references: [id], onDelete: Cascade)
@@ -791,7 +795,7 @@ model PurchaseOrderPayment {
   id                String    @id @default(uuid()) @db.Uuid
   business_id       String    @db.Uuid
   purchase_order_id String    @db.Uuid
-  amount            Decimal   @db.Decimal(14, 2)
+  amount            Decimal   @db.Decimal(14, 2) // negatif = uang kembali dari supplier (refund)
   method            String    @db.VarChar(20) // cash | transfer | other
   paid_from_drawer  Boolean   @default(false)
   notes             String?   @db.VarChar(255)
@@ -810,6 +814,25 @@ model PurchaseOrderPayment {
   @@index([purchase_order_id])
   @@index([business_id, paid_at])
   @@map("purchase_order_payments")
+}
+
+/// Foto nota/faktur supplier untuk satu PO. Berkas di UPLOAD_DIR/.purchase-files
+/// (tidak disajikan statis). Hapus = soft delete; berkasnya tetap sebagai bukti.
+model PurchaseOrderAttachment {
+  id                String    @id @default(uuid()) @db.Uuid
+  business_id       String    @db.Uuid
+  purchase_order_id String    @db.Uuid
+  file_path         String    @db.VarChar(255)
+  created_by        String?   @db.Uuid
+  created_at        DateTime  @default(now()) @db.Timestamptz(6)
+  deleted_at        DateTime? @db.Timestamptz(6)
+
+  business       Business      @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  purchase_order PurchaseOrder @relation(fields: [purchase_order_id], references: [id], onDelete: Cascade)
+  creator        User?         @relation("PurchaseAttachmentCreatedBy", fields: [created_by], references: [id])
+
+  @@index([purchase_order_id])
+  @@map("purchase_order_attachments")
 }
 
 // =====================================================================

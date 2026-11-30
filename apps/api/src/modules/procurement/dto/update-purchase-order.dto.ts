@@ -7,13 +7,16 @@ import {
   IsBoolean,
   IsDateString,
   IsIn,
+  IsInt,
   IsNumber,
   IsOptional,
   IsPositive,
   IsString,
   IsUUID,
   Length,
+  Max,
   MaxLength,
+  Min,
   ValidateNested,
 } from "class-validator";
 import { PurchaseOrderLineDto } from "./create-purchase-order.dto";
@@ -78,6 +81,24 @@ export class ClosePurchaseOrderDto {
   reason!: string;
 }
 
+export class ListPurchaseOrdersQueryDto {
+  /** ISO waktu: PO yang dibuat sebelum ini (halaman berikutnya). */
+  @IsOptional()
+  @IsDateString()
+  before?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(200)
+  limit?: number;
+
+  @IsOptional()
+  @IsUUID()
+  supplier_id?: string;
+}
+
 export const PURCHASE_PAYMENT_METHODS = ["cash", "transfer", "other"] as const;
 
 export class PayPurchaseOrderDto {
@@ -97,10 +118,62 @@ export class PayPurchaseOrderDto {
   @IsString()
   @MaxLength(255)
   notes?: string;
+
+  /** Tanggal bayar (YYYY-MM-DD) bila bukan hari ini; tidak boleh tanggal depan. */
+  @IsOptional()
+  @IsDateString()
+  paid_on?: string;
 }
 
 export class CancelPurchasePaymentDto {
   @IsString()
   @Length(3, 255)
   reason!: string;
+}
+
+export class PurchaseOrderReturnLineDto {
+  @IsUUID()
+  id!: string;
+
+  @IsNumber({ maxDecimalPlaces: 3 })
+  @IsPositive()
+  quantity!: number;
+}
+
+/** Retur barang yang sudah diterima ke supplier: stok berkurang, tagihan turun. */
+export class ReturnPurchaseOrderDto {
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayUnique((line: PurchaseOrderReturnLineDto) => line.id)
+  @ValidateNested({ each: true })
+  @Type(() => PurchaseOrderReturnLineDto)
+  items!: PurchaseOrderReturnLineDto[];
+
+  @IsString()
+  @Length(3, 255)
+  reason!: string;
+}
+
+/** Uang yang dikembalikan supplier (lebih bayar setelah retur/harga turun). */
+export class RefundPurchaseOrderDto {
+  @IsNumber({ maxDecimalPlaces: 2 })
+  @IsPositive()
+  amount!: number;
+
+  @IsIn(PURCHASE_PAYMENT_METHODS)
+  method!: (typeof PURCHASE_PAYMENT_METHODS)[number];
+
+  /** true = tunai dimasukkan ke laci shift yang terbuka (Kas Masuk). */
+  @IsOptional()
+  @IsBoolean()
+  to_drawer?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(255)
+  notes?: string;
+
+  @IsOptional()
+  @IsDateString()
+  paid_on?: string;
 }

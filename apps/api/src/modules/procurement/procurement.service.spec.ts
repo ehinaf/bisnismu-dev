@@ -29,6 +29,7 @@ describe("ProcurementService", () => {
       supplier: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue({ id: "supplier-1" }), create: jest.fn(), update: jest.fn() },
       purchaseOrder: { count: jest.fn().mockResolvedValue(0), findFirst: jest.fn().mockResolvedValue({ id: "po-1", status: "draft", due_date: null, items: [] }), findMany: jest.fn() },
       outlet: { findFirst: jest.fn().mockResolvedValue({ id: "outlet-1" }) },
+      business: { findFirst: jest.fn().mockResolvedValue({ timezone: "Asia/Jakarta" }) },
       item: { findMany: jest.fn().mockResolvedValue([{ id: "item-1", track_stock: true }]) },
       itemVariant: { findMany: jest.fn().mockResolvedValue([]) },
       $transaction: jest.fn((callback: (client: typeof tx) => unknown) => callback(tx)),
@@ -163,5 +164,36 @@ describe("ProcurementService", () => {
     tx.$queryRaw.mockResolvedValueOnce(lockedPo({ status: "ordered" }));
 
     await expect(service.closePurchaseOrder("biz", actor, "po-1", { reason: "Habis" })).rejects.toThrow(ConflictException);
+  });
+
+  it("nomor PO memakai tanggal zona waktu usaha", async () => {
+    jest.useFakeTimers({ now: new Date("2026-12-01T20:30:00.000Z"), doNotFake: ["nextTick", "setImmediate"] });
+    try {
+      // 20.30 UTC tanggal 1 = 03.30 WIB tanggal 2.
+      await service.createPurchaseOrder("biz", actor, { outlet_id: "outlet-1", items: [{ item_id: "item-1", quantity_ordered: 1, unit_cost: 1 }] });
+      expect(tx.purchaseOrder.create.mock.calls[0][0].data.po_number).toMatch(/^PO-20261202-/);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("tanggal pembayaran tidak boleh di masa depan, dan dari laci hanya hari ini", async () => {
+    await expect(service.payPurchaseOrder("biz", actor, "po-1", { amount: 10, method: "transfer", paid_on: "2999-01-01" })).rejects.toThrow(/setelah hari ini/);
+    await expect(service.payPurchaseOrder("biz", actor, "po-1", { amount: 10, method: "cash", paid_from_drawer: true, paid_on: "2026-01-05" })).rejects.toThrow(/hari ini/);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("pembayaran bertanggal lampau dicatat pukul 12.00 waktu usaha", async () => {
+    tx.$queryRaw.mockResolvedValueOnce(lockedPo());
+
+    await service.payPurchaseOrder("biz", actor, "po-1", { amount: 10, method: "transfer", paid_on: "2026-01-05" });
+
+    expect(tx.purchaseOrderPayment.create.mock.calls[0][0].data.paid_at.toISOString()).toBe("2026-01-05T05:00:00.000Z");
+  });
+
+  it("PO dengan sisa tagihan nol dianggap lunas (Decimal 0 bukan positif)", async () => {
+    tx.$queryRaw.mockResolvedValueOnce(lockedPo({ amount_paid: new Prisma.Decimal(100) }));
+
+    await expect(service.payPurchaseOrder("biz", actor, "po-1", { amount: 1, method: "transfer" })).rejects.toThrow(/sudah lunas/);
   });
 });

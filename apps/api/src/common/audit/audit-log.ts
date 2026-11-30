@@ -30,6 +30,8 @@ export const AUDIT_ACTIONS = {
   CLOSE_PURCHASE_ORDER: "close_purchase_order",
   PAY_PURCHASE_ORDER: "pay_purchase_order",
   CANCEL_PURCHASE_PAYMENT: "cancel_purchase_payment",
+  RETURN_PURCHASE_ORDER: "return_purchase_order",
+  REFUND_PURCHASE_ORDER: "refund_purchase_order",
   CREATE_STOCK_OPNAME: "create_stock_opname",
   UPDATE_STOCK_OPNAME: "update_stock_opname",
   COMPLETE_STOCK_OPNAME: "complete_stock_opname",

@@ -6,6 +6,8 @@ import type { JwtPayload } from "../interfaces/jwt-payload.interface";
 export const PERMISSIONS = {
   VOID_TRANSACTION: "void_transaction",
   REFUND_TRANSACTION: "refund_transaction",
+  /** Kasir/staf boleh mencatat barang datang dari supplier (tanpa melihat harga beli). */
+  RECEIVE_PURCHASE: "receive_purchase",
 } as const;
 
 export type PermissionKey = (typeof PERMISSIONS)[keyof typeof PERMISSIONS];

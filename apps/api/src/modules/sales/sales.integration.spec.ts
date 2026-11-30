@@ -17,6 +17,7 @@ import { BookingService } from "../booking/booking.service";
 import { StockOpnameService } from "../inventory/stock-opname.service";
 import { StockTransferService } from "../inventory/stock-transfer.service";
 import { ProcurementService } from "../procurement/procurement.service";
+import { PurchaseAttachmentService } from "../procurement/purchase-attachment.service";
 import { OutletService } from "../tenant/outlet.service";
 import { PublicReceiptService } from "../public/public-receipt.service";
 import { SalesService } from "./sales.service";
@@ -1791,6 +1792,135 @@ describe("SalesService (integration)", () => {
     expect(audit.map((r) => r.action)).toEqual(
       expect.arrayContaining(["update_purchase_order", "receive_purchase_order", "close_purchase_order", "pay_purchase_order", "cancel_purchase_payment"]),
     );
+  });
+
+  it("PO: daftar selalu memuat yang belum selesai/lunas, ringkasan & harga terakhir dari semua PO", async () => {
+    const procurement = new ProcurementService(prisma, drawer);
+    const item = await createItemWithStock("Item PO Daftar", 0);
+    const supplier = await prisma.supplier.create({ data: { business_id: businessId, name: "Supplier Daftar" } });
+    const make = async (cost: number) => {
+      const po = await procurement.createPurchaseOrder(businessId, actor(), {
+        outlet_id: outletId,
+        supplier_id: supplier.id,
+        items: [{ item_id: item.id, quantity_ordered: 1, unit_cost: cost }],
+      });
+      await procurement.orderPurchaseOrder(businessId, actor(), po.id);
+      return po;
+    };
+    const unpaid = await make(1000); // tertua, belum diterima & belum dibayar
+    await prisma.purchaseOrder.update({ where: { id: unpaid.id }, data: { created_at: new Date("2020-01-01T00:00:00Z") } });
+    const paidOld = await make(2000);
+    await procurement.receivePurchaseOrder(businessId, actor(), paidOld.id, { items: [{ id: paidOld.items[0].id, quantity: 1 }] });
+    await procurement.payPurchaseOrder(businessId, actor(), paidOld.id, { amount: 2000, method: "transfer" });
+    await prisma.purchaseOrder.update({ where: { id: paidOld.id }, data: { created_at: new Date("2020-01-02T00:00:00Z") } });
+    const latest = await make(3000);
+
+    const first = await procurement.listPurchaseOrders(businessId, { supplier_id: supplier.id, limit: 1 });
+    expect(first.items.map((o) => o.id)).toEqual([latest.id, unpaid.id]);
+    expect(first.next_before).toBe(first.items[0].created_at.toISOString());
+    const next = await procurement.listPurchaseOrders(businessId, { supplier_id: supplier.id, limit: 1, before: first.next_before! });
+    expect(next.items.map((o) => o.id)).toEqual([paidOld.id]);
+
+    const summary = await procurement.summary(businessId);
+    const mine = summary.suppliers.find((r) => r.supplier_id === supplier.id)!;
+    expect(mine).toMatchObject({ count: 3, open: 2, spent: "6000.00", debt: "4000.00", overdue: 0 });
+
+    const costs = (await procurement.lastCosts(businessId)).filter((r) => r.item_id === item.id);
+    expect(costs).toEqual([expect.objectContaining({ supplier_id: supplier.id, unit_cost: "3000.00", po_number: latest.po_number })]);
+  });
+
+  it("PO: lampiran foto nota tersimpan privat, bisa dibaca & dihapus (soft delete)", async () => {
+    const { mkdtemp } = await import("node:fs/promises");
+    const { tmpdir } = await import("node:os");
+    const { join } = await import("node:path");
+    const previous = process.env.UPLOAD_DIR;
+    process.env.UPLOAD_DIR = await mkdtemp(join(tmpdir(), "po-files-"));
+    try {
+      const procurement = new ProcurementService(prisma, drawer);
+      const files = new PurchaseAttachmentService(prisma);
+      const item = await createItemWithStock("Item PO Nota", 0);
+      const order = await procurement.createPurchaseOrder(businessId, actor(), {
+        outlet_id: outletId,
+        items: [{ item_id: item.id, quantity_ordered: 1, unit_cost: 1000 }],
+      });
+      const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(16)]);
+      await expect(files.attach(businessId, order.id, { buffer: Buffer.from("bukan gambar"), size: 12 }, actor())).rejects.toThrow(/JPG, PNG/);
+      const saved = await files.attach(businessId, order.id, { buffer: png, size: png.length }, actor());
+      expect((await files.read(businessId, order.id, saved.id)).contentType).toBe("image/png");
+      await expect(files.read(randomUUID(), order.id, saved.id)).rejects.toThrow(NotFoundException);
+      expect((await procurement.getPurchaseOrder(businessId, order.id)).attachments.map((a) => a.id)).toEqual([saved.id]);
+
+      await files.remove(businessId, order.id, saved.id, actor());
+      expect((await procurement.getPurchaseOrder(businessId, order.id)).attachments).toEqual([]);
+      await expect(files.read(businessId, order.id, saved.id)).rejects.toThrow(NotFoundException);
+    } finally {
+      process.env.UPLOAD_DIR = previous;
+    }
+  });
+
+  it("PO: retur ke supplier mengurangi stok & tagihan; uang kembali masuk laci; laporan utang", async () => {
+    const procurement = new ProcurementService(prisma, drawer);
+    const outlet = await prisma.outlet.create({ data: { business_id: businessId, name: "Outlet PO Retur" } });
+    const item = await createItemWithStock("Item PO Retur", 0, 10000, outlet.id);
+    const supplier = await prisma.supplier.create({ data: { business_id: businessId, name: "Supplier Retur" } });
+    const order = await procurement.createPurchaseOrder(businessId, actor(), {
+      outlet_id: outlet.id,
+      supplier_id: supplier.id,
+      due_date: "2020-01-10",
+      items: [{ item_id: item.id, quantity_ordered: 10, unit_cost: 5000 }],
+    });
+    await procurement.orderPurchaseOrder(businessId, actor(), order.id);
+    const line = order.items[0];
+    // Dua kiriman dengan harga berbeda → nilai retur = rata-rata penerimaan (5.500).
+    await procurement.receivePurchaseOrder(businessId, actor(), order.id, { items: [{ id: line.id, quantity: 5 }] });
+    await procurement.receivePurchaseOrder(businessId, actor(), order.id, { items: [{ id: line.id, quantity: 5, unit_cost: 6000 }] });
+    await expect(
+      procurement.receivePurchaseOrder(businessId, actor(), order.id, { items: [{ id: line.id, quantity: 1, unit_cost: 1 }] }, false),
+    ).rejects.toThrow(/manajemen/);
+    await procurement.payPurchaseOrder(businessId, actor(), order.id, { amount: 55000, method: "transfer" });
+
+    await expect(
+      procurement.returnPurchaseOrder(businessId, actor(), order.id, { items: [{ id: line.id, quantity: 11 }], reason: "Rusak" }),
+    ).rejects.toThrow(/melebihi/);
+    const returned = await procurement.returnPurchaseOrder(businessId, actor(), order.id, { items: [{ id: line.id, quantity: 2 }], reason: "Kemasan rusak" });
+    // 5×5.000 + 5×6.000 − 2×5.500 = 44.000
+    expect(returned.total_amount.toNumber()).toBe(44000);
+    expect(await stockOf(item.id, outlet.id)).toBe(8);
+    const detail = await procurement.getPurchaseOrder(businessId, order.id);
+    expect(detail.receipts[0]).toMatchObject({ kind: "return", reason: "Kemasan rusak", lines: [{ quantity: "-2", unit_cost: "5500" }] });
+
+    // Lebih bayar 11.000 → uang kembali tunai ke laci.
+    await expect(procurement.refundPurchaseOrder(businessId, actor(), order.id, { amount: 11001, method: "cash" })).rejects.toThrow(/Melebihi/);
+    const shift = await drawer.open(businessId, cashierId, { outlet_id: outlet.id, opening_balance: 0 });
+    const refunded = await procurement.refundPurchaseOrder(businessId, actor(), order.id, { amount: 11000, method: "cash", to_drawer: true });
+    expect(refunded.amount_paid.toNumber()).toBe(44000);
+    expect((await drawer.getOne(businessId, shift.id)).summary.cash_in).toBe("11000.00");
+    const refund = (await procurement.getPurchaseOrder(businessId, order.id)).payments.find((p) => p.amount.isNegative())!;
+    const transfer = (await procurement.getPurchaseOrder(businessId, order.id)).payments.find((p) => p.amount.isPositive())!;
+    await expect(procurement.cancelPurchasePayment(businessId, actor(), order.id, transfer.id, { reason: "Coba" })).rejects.toThrow(/uang kembali/);
+    await procurement.cancelPurchasePayment(businessId, actor(), order.id, refund.id, { reason: "Salah catat" });
+    expect((await drawer.getOne(businessId, shift.id)).summary.cash_out).toBe("11000.00");
+
+    // PO pertama kini lebih bayar (bukan utang); PO kedua belum dibayar dan lewat jatuh tempo.
+    const second = await procurement.createPurchaseOrder(businessId, actor(), {
+      outlet_id: outlet.id,
+      supplier_id: supplier.id,
+      due_date: "2020-01-10",
+      items: [{ item_id: item.id, quantity_ordered: 1, unit_cost: 7000 }],
+    });
+    await procurement.orderPurchaseOrder(businessId, actor(), second.id);
+    // PO pertama tepat lunas (sisa 0) → tidak boleh ikut daftar utang.
+    await procurement.refundPurchaseOrder(businessId, actor(), order.id, { amount: 11000, method: "transfer" });
+    const report = await procurement.payables(businessId, { outlet_id: outlet.id });
+    expect(report.orders.map((o) => o.id)).toEqual([second.id]);
+    expect(report.total).toBe("7000.00");
+    expect(report.buckets.overdue_60).toBe("7000.00");
+    expect(report.suppliers).toEqual([expect.objectContaining({ name: "Supplier Retur", debt: "7000.00", overdue: "7000.00", count: 1 })]);
+    expect(report.period).toMatchObject({ paid: "55000.00", refunded: "11000.00" });
+    const csv = await procurement.payablesCsv(businessId, { outlet_id: outlet.id });
+    expect(csv).toContain(second.po_number);
+    expect((await procurement.listIncoming(businessId, outlet.id)).map((o) => o.id)).toEqual([second.id]);
+    expect(JSON.stringify(await procurement.listIncoming(businessId, outlet.id))).not.toContain("unit_cost");
   });
 
   it("PO yang sudah dibayar tidak bisa dibatalkan", async () => {
