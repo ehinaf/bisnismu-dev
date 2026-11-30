@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   CreditCard,
   Gift,
@@ -12,6 +13,7 @@ import {
   Users,
   type LucideIcon,
 } from "lucide-react";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { Page } from "@/components/ui/page";
@@ -22,14 +24,13 @@ import { PaymentChannelsCard } from "@/components/settings/payment-channels-card
 import { TaxesCard } from "@/components/settings/taxes-card";
 import { UsersCard } from "@/components/settings/users-card";
 import { LoyaltyProgramCard } from "@/components/settings/loyalty-program-card";
+import { UnsavedContext, type SectionId } from "@/components/settings/unsaved";
 import { getUser } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import type { UserRole } from "@/lib/types";
 
-type SectionId = "usaha" | "fitur" | "pajak" | "outlet" | "pengguna" | "pembayaran" | "loyalti";
-
 const SECTIONS: Array<{ id: SectionId; label: string; hint: string; icon: LucideIcon }> = [
-  { id: "usaha", label: "Usaha & Struk", hint: "Nama, teks struk, pembulatan", icon: Receipt },
+  { id: "usaha", label: "Usaha & Struk", hint: "Profil, zona waktu, teks struk", icon: Receipt },
   { id: "fitur", label: "Fitur", hint: "Meja, kasbon, booking, komisi", icon: SlidersHorizontal },
   { id: "pajak", label: "Pajak & Biaya", hint: "PPN dan service charge", icon: Percent },
   { id: "outlet", label: "Outlet", hint: "Tempat berjualan", icon: Store },
@@ -41,8 +42,17 @@ const SECTIONS: Array<{ id: SectionId; label: string; hint: string; icon: Lucide
 const isSection = (value: string): value is SectionId => SECTIONS.some((s) => s.id === value);
 
 export default function SettingsPage() {
+  const router = useRouter();
   const [me, setMe] = useState<{ id: string; role: UserRole } | null | undefined>(undefined);
   const [section, setSection] = useState<SectionId>("usaha");
+  const [dirty, setDirty] = useState<Partial<Record<SectionId, boolean>>>({});
+  const [leaveTo, setLeaveTo] = useState<string | null>(null);
+
+  const reportDirty = useCallback(
+    (id: SectionId, value: boolean) => setDirty((all) => (!!all[id] === value ? all : { ...all, [id]: value })),
+    [],
+  );
+  const unsaved = SECTIONS.filter((s) => dirty[s.id]);
 
   useEffect(() => {
     const user = getUser();
@@ -60,6 +70,32 @@ export default function SettingsPage() {
     return () => window.removeEventListener("hashchange", fromHash);
   }, []);
 
+  // Isian belum disimpan: muat ulang/tutup tab memakai dialog bawaan browser,
+  // klik tautan di aplikasi memakai dialog konfirmasi sendiri.
+  useEffect(() => {
+    if (unsaved.length === 0) return;
+    function beforeUnload(e: BeforeUnloadEvent) {
+      e.preventDefault();
+    }
+    function onClick(e: MouseEvent) {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const link = (e.target as HTMLElement | null)?.closest("a[href]");
+      if (!(link instanceof HTMLAnchorElement) || link.target === "_blank") return;
+      const url = new URL(link.href);
+      if (url.origin !== window.location.origin) return;
+      if (url.pathname === window.location.pathname) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setLeaveTo(url.pathname + url.search + url.hash);
+    }
+    window.addEventListener("beforeunload", beforeUnload);
+    document.addEventListener("click", onClick, true);
+    return () => {
+      window.removeEventListener("beforeunload", beforeUnload);
+      document.removeEventListener("click", onClick, true);
+    };
+  }, [unsaved.length]);
+
   function choose(id: SectionId) {
     setSection(id);
     window.history.replaceState(null, "", `#${id}`);
@@ -76,70 +112,98 @@ export default function SettingsPage() {
           description="Hanya pemilik atau admin yang dapat membuka pengaturan."
         />
       ) : me ? (
-        <div className="grid items-start gap-4 lg:grid-cols-[17rem_minmax(0,60rem)] lg:gap-6">
-          <nav aria-label="Bagian pengaturan" className="min-w-0 lg:sticky lg:top-20">
-            <ul className="scrollbar-slim flex gap-1.5 overflow-x-auto pb-0.5 lg:flex-col lg:gap-1 lg:rounded-2xl lg:border lg:border-border lg:bg-card lg:p-2">
-              {SECTIONS.map(({ id, label, hint, icon: Icon }) => {
-                const active = id === section;
-                return (
-                  <li key={id} className="shrink-0">
-                    <button
-                      type="button"
-                      aria-current={active ? "page" : undefined}
-                      onClick={() => choose(id)}
-                      className={cn(
-                        "flex w-full items-center gap-3 whitespace-nowrap rounded-full border px-3.5 py-2 text-left text-sm font-medium transition-colors",
-                        "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring lg:whitespace-normal lg:rounded-xl lg:border-transparent",
-                        active
-                          ? "border-primary bg-primary text-primary-foreground"
-                          : "border-border bg-card text-muted-foreground hover:text-foreground lg:bg-transparent lg:hover:bg-muted",
-                      )}
-                    >
-                      <Icon aria-hidden className="h-4 w-4 shrink-0" />
-                      <span className="min-w-0">
-                        <span className="block">{label}</span>
-                        <span
-                          className={cn(
-                            "hidden text-xs font-normal lg:block",
-                            active ? "text-primary-foreground/80" : "text-muted-foreground",
-                          )}
-                        >
-                          {hint}
+        <UnsavedContext.Provider value={reportDirty}>
+          <div className="grid items-start gap-4 xl:grid-cols-[17rem_minmax(0,1fr)] xl:gap-6">
+            <nav aria-label="Bagian pengaturan" className="min-w-0 xl:sticky xl:top-4">
+              <ul className="scrollbar-slim flex gap-1.5 overflow-x-auto pb-0.5 xl:flex-col xl:gap-1 xl:rounded-2xl xl:border xl:border-border xl:bg-card xl:p-2">
+                {SECTIONS.map(({ id, label, hint, icon: Icon }) => {
+                  const active = id === section;
+                  return (
+                    <li key={id} className="shrink-0">
+                      <button
+                        type="button"
+                        aria-current={active ? "page" : undefined}
+                        onClick={() => choose(id)}
+                        className={cn(
+                          "flex w-full items-center gap-3 whitespace-nowrap rounded-full border px-3.5 py-2 text-left text-sm font-medium transition-colors",
+                          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring xl:whitespace-normal xl:rounded-xl xl:border-transparent",
+                          active
+                            ? "border-primary bg-primary text-primary-foreground"
+                            : "border-border bg-card text-muted-foreground hover:text-foreground xl:bg-transparent xl:hover:bg-muted",
+                        )}
+                      >
+                        <Icon aria-hidden className="h-4 w-4 shrink-0" />
+                        <span className="min-w-0 flex-1">
+                          <span className="block">{label}</span>
+                          <span
+                            className={cn(
+                              "hidden text-xs font-normal xl:block",
+                              active ? "text-primary-foreground/80" : "text-muted-foreground",
+                            )}
+                          >
+                            {hint}
+                          </span>
                         </span>
-                      </span>
-                    </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </nav>
+                        {dirty[id] && (
+                          <span
+                            className={cn(
+                              "h-2 w-2 shrink-0 rounded-full",
+                              active ? "bg-primary-foreground" : "bg-warning",
+                            )}
+                          >
+                            <span className="sr-only">(belum disimpan)</span>
+                          </span>
+                        )}
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </nav>
 
-          {/* Semua kartu tetap terpasang (hanya disembunyikan) supaya isian yang
-              belum disimpan tidak hilang saat berpindah bagian. */}
-          <div className="min-w-0">
-            <div hidden={section !== "usaha"}>
-              <BusinessCard />
-            </div>
-            <div hidden={section !== "fitur"}>
-              <FeaturesCard />
-            </div>
-            <div hidden={section !== "pajak"}>
-              <TaxesCard />
-            </div>
-            <div hidden={section !== "outlet"}>
-              <OutletsCard />
-            </div>
-            <div hidden={section !== "pengguna"}>
-              <UsersCard currentUserId={me.id} currentRole={me.role} />
-            </div>
-            <div hidden={section !== "pembayaran"}>
-              <PaymentChannelsCard />
-            </div>
-            <div hidden={section !== "loyalti"}>
-              <LoyaltyProgramCard />
+            {/* Semua kartu tetap terpasang (hanya disembunyikan) supaya isian yang
+                belum disimpan tidak hilang saat berpindah bagian. Lebar dibatasi
+                supaya formulir tetap mudah dibaca di layar lebar. */}
+            <div className="min-w-0 max-w-[72rem]">
+              <div hidden={section !== "usaha"}>
+                <BusinessCard />
+              </div>
+              <div hidden={section !== "fitur"}>
+                <FeaturesCard onOpenSection={choose} />
+              </div>
+              <div hidden={section !== "pajak"}>
+                <TaxesCard />
+              </div>
+              <div hidden={section !== "outlet"}>
+                <OutletsCard />
+              </div>
+              <div hidden={section !== "pengguna"}>
+                <UsersCard currentUserId={me.id} currentRole={me.role} />
+              </div>
+              <div hidden={section !== "pembayaran"}>
+                <PaymentChannelsCard />
+              </div>
+              <div hidden={section !== "loyalti"}>
+                <LoyaltyProgramCard onOpenSection={choose} />
+              </div>
             </div>
           </div>
-        </div>
+
+          <ConfirmDialog
+            open={leaveTo !== null}
+            title="Tinggalkan Pengaturan?"
+            description={`Perubahan di ${unsaved.map((s) => s.label).join(" dan ")} belum disimpan dan akan hilang.`}
+            confirmLabel="Tinggalkan"
+            destructive
+            onConfirm={() => {
+              const to = leaveTo;
+              setLeaveTo(null);
+              setDirty({});
+              if (to) router.push(to);
+            }}
+            onClose={() => setLeaveTo(null)}
+          />
+        </UnsavedContext.Provider>
       ) : null}
     </Page>
   );
