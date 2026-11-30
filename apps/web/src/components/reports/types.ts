@@ -6,6 +6,7 @@ export const REPORT_TABS = [
   { value: "penjualan", label: "Penjualan" },
   { value: "produk", label: "Produk" },
   { value: "laba-rugi", label: "Laba Rugi" },
+  { value: "utang", label: "Utang Supplier" },
 ] as const;
 
 export type ReportTab = (typeof REPORT_TABS)[number]["value"];

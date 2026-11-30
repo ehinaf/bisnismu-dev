@@ -35,6 +35,12 @@ const PERMISSION_OPTIONS = [
     short: "Refund",
     hint: "Retur barang & mengembalikan uang",
   },
+  {
+    key: PERMISSIONS.RECEIVE_PURCHASE,
+    label: "Terima barang dari supplier",
+    short: "Terima barang",
+    hint: "Mencatat kiriman PO yang datang — tanpa melihat harga beli",
+  },
 ];
 
 type Filter = "all" | "management" | "cashier" | "staff" | "inactive";

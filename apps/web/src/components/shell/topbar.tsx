@@ -45,6 +45,7 @@ const PAGE_TITLES: Array<{ prefix: string; title: string; subtitle?: string }> =
     { prefix: "/expenses", title: "Pengeluaran" },
     { prefix: "/promotions", title: "Promo / Diskon" },
     { prefix: "/purchases", title: "Pembelian" },
+    { prefix: "/receiving", title: "Terima Barang" },
     { prefix: "/bookings", title: "Booking & Komisi" },
     { prefix: "/settings", title: "Pengaturan" },
     { prefix: "/help", title: "Bantuan" },

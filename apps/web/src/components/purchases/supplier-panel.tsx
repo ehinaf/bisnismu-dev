@@ -1,49 +1,61 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { MessageCircle, Phone, Plus } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { formatCurrency } from "@/lib/format";
-import { addMoney } from "@/lib/money";
-import { outstanding, PAYMENT_STATE, paymentState, PO_STATUS, shortDate } from "@/lib/purchases";
+import { apiClient } from "@/lib/api-client";
+import { PAYMENT_STATE, paymentState, PO_STATUS, shortDate } from "@/lib/purchases";
 import { toWhatsAppNumber, whatsAppLink } from "@/lib/whatsapp";
-import type { PurchaseOrder, Supplier } from "@/lib/types";
+import type { PurchaseOrder, PurchaseOrderPage, PurchaseSummary, Supplier } from "@/lib/types";
 
-const OPEN_STATUSES = ["draft", "ordered", "partially_received"];
+export interface SupplierStats {
+  count: number;
+  open: number;
+  spent: string;
+  debt: string;
+  overdue: number;
+  last: string | null;
+}
 
-/** Ringkasan per supplier dari daftar PO yang sudah dimuat. */
-export function supplierStats(supplier: Pick<Supplier, "id">, orders: PurchaseOrder[]) {
-  const mine = orders.filter((o) => o.supplier?.id === supplier.id);
-  const billed = mine.filter((o) => o.status !== "draft" && o.status !== "cancelled");
-  const unpaid = billed.filter((o) => outstanding(o) > 0);
-  return {
-    orders: mine,
-    count: mine.length,
-    open: mine.filter((o) => OPEN_STATUSES.includes(o.status)).length,
-    spent: addMoney(...billed.map((o) => o.total_amount)),
-    debt: addMoney(...unpaid.map((o) => outstanding(o))),
-    overdue: unpaid.filter((o) => paymentState(o) === "overdue").length,
-    last: billed[0]?.ordered_at ?? billed[0]?.created_at ?? null,
-  };
+const EMPTY: SupplierStats = { count: 0, open: 0, spent: "0", debt: "0", overdue: 0, last: null };
+
+/** Ringkasan per supplier dari GET /procurement/summary (seluruh PO). */
+export function supplierStats(supplier: Pick<Supplier, "id">, summary: PurchaseSummary | null): SupplierStats {
+  const row = summary?.suppliers.find((r) => r.supplier_id === supplier.id);
+  if (!row) return EMPTY;
+  return { count: row.count, open: row.open, spent: row.spent, debt: row.debt, overdue: row.overdue, last: row.last_ordered_at };
 }
 
 export function SupplierPanel({
   supplier,
-  orders,
+  stats,
   onEdit,
   onDelete,
   onClose,
 }: {
   supplier: Supplier;
-  orders: PurchaseOrder[];
+  stats: SupplierStats;
   onEdit: () => void;
   onDelete: () => void;
   onClose: () => void;
 }) {
-  const stats = supplierStats(supplier, orders);
+  const [orders, setOrders] = useState<PurchaseOrder[] | null>(null);
   const phone = toWhatsAppNumber(supplier.phone);
+
+  useEffect(() => {
+    let active = true;
+    apiClient
+      .get<PurchaseOrderPage>(`/procurement/purchase-orders?supplier_id=${supplier.id}&limit=20`)
+      .then((page) => active && setOrders(page.items))
+      .catch(() => active && setOrders([]));
+    return () => {
+      active = false;
+    };
+  }, [supplier.id]);
 
   return (
     <Modal
@@ -110,11 +122,13 @@ export function SupplierPanel({
               <Plus className="h-4 w-4" /> PO baru
             </Link>
           </div>
-          {stats.count === 0 ? (
+          {orders === null ? (
+            <p className="mt-2 text-sm text-muted-foreground">Memuat…</p>
+          ) : orders.length === 0 ? (
             <p className="mt-2 text-sm text-muted-foreground">Belum ada PO ke supplier ini.</p>
           ) : (
             <ul className="mt-2 max-h-72 divide-y divide-border overflow-y-auto rounded-xl border border-border">
-              {stats.orders.slice(0, 20).map((o) => {
+              {orders.map((o) => {
                 const pay = paymentState(o);
                 return (
                   <li key={o.id}>

@@ -27,7 +27,6 @@ import { apiClient, ApiError } from "@/lib/api-client";
 import { localIsoDate } from "@/lib/dates";
 import { formatCurrency } from "@/lib/format";
 import { useManagementGuard } from "@/lib/hooks/use-management-guard";
-import { addMoney } from "@/lib/money";
 import {
   canCancelOrder,
   canPayOrder,
@@ -44,7 +43,7 @@ import {
 } from "@/lib/purchases";
 import { toast } from "@/lib/stores/toast-store";
 import { cn } from "@/lib/utils";
-import type { Outlet, PurchaseOrder, Supplier } from "@/lib/types";
+import type { Outlet, PurchaseOrder, PurchaseOrderPage, PurchaseSummary, Supplier } from "@/lib/types";
 
 type Filter = "all" | "draft" | "incoming" | "received" | "cancelled";
 type PaymentFilter = "all" | "unpaid" | "overdue" | "paid";
@@ -88,6 +87,9 @@ function Purchases() {
   const [tab, setTab] = useState(params.get("tab") === "suppliers" ? "suppliers" : "orders");
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [orders, setOrders] = useState<PurchaseOrder[]>([]);
+  const [nextBefore, setNextBefore] = useState<string | null>(null);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const [summary, setSummary] = useState<PurchaseSummary | null>(null);
   const [outlets, setOutlets] = useState<Outlet[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -115,13 +117,16 @@ function Purchases() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      const [supplierList, orderList, outletList] = await Promise.all([
+      const [supplierList, page, outletList, totals] = await Promise.all([
         apiClient.get<Supplier[]>("/procurement/suppliers"),
-        apiClient.get<PurchaseOrder[]>("/procurement/purchase-orders"),
+        apiClient.get<PurchaseOrderPage>("/procurement/purchase-orders"),
         apiClient.get<Outlet[]>("/tenant/outlets"),
+        apiClient.get<PurchaseSummary>("/procurement/summary"),
       ]);
       setSuppliers(supplierList);
-      setOrders(orderList);
+      setOrders(page.items);
+      setNextBefore(page.next_before);
+      setSummary(totals);
       setOutlets(outletList);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal memuat data pembelian.");
@@ -133,6 +138,28 @@ function Purchases() {
   useEffect(() => {
     if (ready) void load();
   }, [ready, load]);
+
+  /** PO lama yang sudah selesai & lunas dimuat bertahap; PO aktif selalu ada di halaman pertama. */
+  async function loadOlder() {
+    if (!nextBefore) return;
+    setLoadingOlder(true);
+    try {
+      const page = await apiClient.get<PurchaseOrderPage>(
+        `/procurement/purchase-orders?before=${encodeURIComponent(nextBefore)}`,
+      );
+      setOrders((current) => {
+        const known = new Set(current.map((o) => o.id));
+        return [...current, ...page.items.filter((o) => !known.has(o.id))].sort((a, b) =>
+          b.created_at.localeCompare(a.created_at),
+        );
+      });
+      setNextBefore(page.next_before);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Gagal memuat PO lama.");
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
 
   function chooseTab(next: string) {
     setTab(next);
@@ -183,21 +210,18 @@ function Purchases() {
     }
   }
 
-  const stats = useMemo(() => {
-    const incoming = orders.filter(canReceiveOrder);
-    const drafts = orders.filter((o) => o.status === "draft");
-    const unpaid = orders.filter(canPayOrder);
-    return {
-      incoming: incoming.length,
-      incomingValue: addMoney(...incoming.map((o) => o.total_amount)),
-      late: incoming.filter((o) => (waitingDays(o) ?? 0) >= 7).length,
-      drafts: drafts.length,
-      draftValue: addMoney(...drafts.map((o) => o.total_amount)),
-      debt: addMoney(...unpaid.map(outstanding)),
-      debtCount: unpaid.length,
-      overdue: unpaid.filter((o) => paymentState(o) === "overdue").length,
-    };
-  }, [orders]);
+  // Dari server: dihitung atas seluruh PO, bukan hanya yang sudah dimuat.
+  const stats = {
+    incoming: summary?.incoming.count ?? 0,
+    incomingValue: summary?.incoming.value ?? "0",
+    late: summary?.incoming.late ?? 0,
+    drafts: summary?.drafts.count ?? 0,
+    draftValue: summary?.drafts.value ?? "0",
+    debt: summary?.debt.total ?? "0",
+    debtCount: summary?.debt.count ?? 0,
+    overdue: summary?.debt.overdue ?? 0,
+  };
+  const statsOf = (supplier: Supplier) => supplierStats(supplier, summary);
 
   const range = period === "all" ? null : DATE_PRESETS[period].range();
   const visibleOrders = useMemo(() => {
@@ -375,7 +399,7 @@ function Purchases() {
       from: "lg",
       align: "right",
       cell: (s) => {
-        const st = supplierStats(s, orders);
+        const st = statsOf(s);
         return (
           <span className="flex flex-col items-end">
             <span>{st.count}</span>
@@ -389,15 +413,15 @@ function Purchases() {
       header: "Total belanja",
       from: "xl",
       align: "right",
-      cell: (s) => formatCurrency(supplierStats(s, orders).spent),
+      cell: (s) => formatCurrency(statsOf(s).spent),
     },
     {
       key: "debt",
       header: "Utang",
       align: "right",
       cell: (s) => {
-        const st = supplierStats(s, orders);
-        if (st.debt <= 0) return <span className="text-muted-foreground">—</span>;
+        const st = statsOf(s);
+        if (Number(st.debt) <= 0) return <span className="text-muted-foreground">—</span>;
         return (
           <span className="flex flex-col items-end">
             <span className={cn("font-semibold", st.overdue && "text-destructive")}>{formatCurrency(st.debt)}</span>
@@ -479,13 +503,13 @@ function Purchases() {
                     label: "Hapus",
                     destructive: true,
                     onSelect: () =>
-                      supplierStats(supplier, orders).open > 0
+                      statsOf(supplier).open > 0
                         ? toast.error(`${supplier.name} masih punya PO berjalan — selesaikan atau batalkan dulu.`)
                         : setPendingDelete(supplier),
                   },
                 ]}
                 mobile={(s) => {
-                  const st = supplierStats(s, orders);
+                  const st = statsOf(s);
                   return (
                     <span className="flex items-start justify-between gap-3">
                       <span className="min-w-0">
@@ -494,7 +518,7 @@ function Purchases() {
                           {[s.contact_person, s.phone].filter(Boolean).join(" · ") || "Belum ada kontak"}
                         </span>
                       </span>
-                      {st.debt > 0 && (
+                      {Number(st.debt) > 0 && (
                         <span className={cn("shrink-0 text-sm font-semibold tabular-nums", st.overdue && "text-destructive")}>
                           {formatCurrency(st.debt)}
                         </span>
@@ -680,6 +704,16 @@ function Purchases() {
               }
             />
           )}
+          {nextBefore && (
+            <div className="flex flex-col items-center gap-1.5">
+              <Button variant="outline" disabled={loadingOlder} onClick={() => void loadOlder()}>
+                {loadingOlder ? "Memuat..." : "Muat PO lebih lama"}
+              </Button>
+              <p className="text-xs text-muted-foreground">
+                PO yang masih berjalan atau belum lunas selalu tampil; yang sudah selesai dimuat bertahap.
+              </p>
+            </div>
+          )}
         </>
       )}
 
@@ -689,7 +723,7 @@ function Purchases() {
       {panel && !supplierForm && !pendingDelete && (
         <SupplierPanel
           supplier={panel}
-          orders={orders}
+          stats={statsOf(panel)}
           onEdit={() => setSupplierForm({ supplier: panel })}
           onDelete={() => setPendingDelete(panel)}
           onClose={() => setPanel(null)}

@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Modal } from "@/components/ui/modal";
 import { MoneyInput } from "@/components/ui/money-input";
 import { apiClient, ApiError } from "@/lib/api-client";
+import { todayIso } from "@/lib/dates";
 import { formatCurrency } from "@/lib/format";
 import { outstanding } from "@/lib/purchases";
 import { toast } from "@/lib/stores/toast-store";
@@ -36,6 +37,8 @@ export function PaymentModal({
   const [amount, setAmount] = useState(left);
   const [method, setMethod] = useState<Method>("transfer");
   const [notes, setNotes] = useState("");
+  const today = todayIso();
+  const [paidOn, setPaidOn] = useState(today);
   const [drawer, setDrawer] = useState<CashDrawerSession | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -70,6 +73,9 @@ export function PaymentModal({
     setError(null);
     if (!(amount > 0)) return setError("Isi nominal pembayaran.");
     if (amount > left) return setError(`Melebihi sisa tagihan ${formatCurrency(left)}.`);
+    // Ambil dari laci selalu tercatat hari ini (kas keluar terjadi sekarang).
+    const day = method === "drawer" ? today : paidOn;
+    if (!day || day > today) return setError("Tanggal bayar tidak boleh setelah hari ini.");
     if (method === "drawer" && !drawer) {
       return setError(`Tidak ada shift laci yang buka di ${order.outlet.name}. Buka shift dulu, atau pilih metode lain.`);
     }
@@ -80,6 +86,7 @@ export function PaymentModal({
         method: method === "drawer" ? "cash" : method,
         paid_from_drawer: method === "drawer",
         notes: notes.trim() || undefined,
+        paid_on: day !== today ? day : undefined,
       });
       toast.success(
         amount === left
@@ -154,6 +161,25 @@ export function PaymentModal({
             </p>
           )}
         </fieldset>
+
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="po-pay-date">Tanggal bayar</Label>
+          <Input
+            id="po-pay-date"
+            type="date"
+            max={today}
+            value={method === "drawer" ? today : paidOn}
+            disabled={method === "drawer"}
+            onChange={(e) => setPaidOn(e.target.value)}
+          />
+          <p className="text-xs text-muted-foreground">
+            {method === "drawer"
+              ? "Diambil dari laci sekarang — tanggalnya hari ini."
+              : paidOn !== today
+                ? "Pembayaran lampau dicatat pada tanggal ini (pukul 12.00)."
+                : "Ubah bila pembayarannya sudah terjadi di hari sebelumnya."}
+          </p>
+        </div>
 
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="po-pay-notes">Catatan (opsional)</Label>
@@ -262,6 +288,142 @@ export function ReasonDialog({
           </Button>
           <Button type="submit" variant={destructive ? "destructive" : "default"} disabled={busy}>
             {busy ? "Menyimpan..." : confirmLabel}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+type RefundMethod = "drawer" | "cash" | "transfer" | "other";
+
+/** Uang kembali dari supplier untuk PO yang lebih bayar (setelah retur / harga nota turun). */
+export function RefundModal({
+  order,
+  onSaved,
+  onClose,
+}: {
+  order: Pick<PurchaseOrder, "id" | "po_number" | "total_amount" | "amount_paid" | "outlet" | "supplier">;
+  onSaved: () => void;
+  onClose: () => void;
+}) {
+  const over = -outstanding(order);
+  const today = todayIso();
+  const [amount, setAmount] = useState(over);
+  const [method, setMethod] = useState<RefundMethod>("transfer");
+  const [paidOn, setPaidOn] = useState(today);
+  const [notes, setNotes] = useState("");
+  const [drawer, setDrawer] = useState<CashDrawerSession | null | undefined>(undefined);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    apiClient
+      .get<CashDrawerSession | null>(`/cashdrawer/current?outlet_id=${order.outlet.id}`)
+      .then((session) => setDrawer(session ?? null))
+      .catch(() => setDrawer(null));
+  }, [order.outlet.id]);
+
+  const options: Array<{ value: RefundMethod; label: string; hint: string }> = [
+    {
+      value: "drawer",
+      label: "Tunai ke laci",
+      hint:
+        drawer === undefined
+          ? "Memeriksa laci…"
+          : drawer
+            ? `Kas Masuk di laci ${order.outlet.name}`
+            : `Tidak ada shift buka di ${order.outlet.name}`,
+    },
+    { value: "cash", label: "Tunai lain", hint: "Tidak masuk laci kasir" },
+    { value: "transfer", label: "Transfer", hint: "Ke rekening usaha" },
+    { value: "other", label: "Lainnya", hint: "mis. potong tagihan PO lain" },
+  ];
+
+  async function submit() {
+    setError(null);
+    if (!(amount > 0)) return setError("Isi nominal yang dikembalikan.");
+    if (amount > over) return setError(`Melebihi kelebihan bayar ${formatCurrency(over)}.`);
+    const day = method === "drawer" ? today : paidOn;
+    if (!day || day > today) return setError("Tanggal tidak boleh setelah hari ini.");
+    if (method === "drawer" && !drawer) return setError(`Tidak ada shift laci yang buka di ${order.outlet.name}.`);
+    setSaving(true);
+    try {
+      await apiClient.post(`/procurement/purchase-orders/${order.id}/refunds`, {
+        amount,
+        method: method === "drawer" ? "cash" : method,
+        to_drawer: method === "drawer",
+        notes: notes.trim() || undefined,
+        paid_on: day !== today ? day : undefined,
+      });
+      toast.success(`Uang kembali ${formatCurrency(amount)} dari supplier dicatat.`);
+      onSaved();
+      onClose();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Gagal mencatat uang kembali.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={() => !saving && onClose()}
+      title="Catat uang kembali dari supplier"
+      description={`${order.po_number}${order.supplier ? ` · ${order.supplier.name}` : ""} · lebih bayar ${formatCurrency(over)}`}
+      className="sm:max-w-lg"
+    >
+      <form
+        noValidate
+        className="flex flex-col gap-4"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!saving) void submit();
+        }}
+      >
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="po-refund-amount">Nominal dikembalikan</Label>
+          <MoneyInput id="po-refund-amount" value={amount} onValueChange={setAmount} />
+        </div>
+        <fieldset className="flex flex-col gap-1.5">
+          <legend className="mb-1.5 text-sm font-medium">Diterima lewat</legend>
+          <ChoiceCards name="po-refund-method" label="Cara uang diterima" value={method} options={options} onChange={setMethod} />
+        </fieldset>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="po-refund-date">Tanggal</Label>
+            <Input
+              id="po-refund-date"
+              type="date"
+              max={today}
+              value={method === "drawer" ? today : paidOn}
+              disabled={method === "drawer"}
+              onChange={(e) => setPaidOn(e.target.value)}
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="po-refund-notes">Catatan (opsional)</Label>
+            <Input
+              id="po-refund-notes"
+              maxLength={255}
+              placeholder="mis. Retur kemasan rusak"
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+            />
+          </div>
+        </div>
+        {error && (
+          <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+            {error}
+          </p>
+        )}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
+            Batal
+          </Button>
+          <Button type="submit" disabled={saving}>
+            {saving ? "Menyimpan..." : "Simpan"}
           </Button>
         </div>
       </form>

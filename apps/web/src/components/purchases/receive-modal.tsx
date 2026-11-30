@@ -1,11 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { Camera, X } from "lucide-react";
+import { uploadPurchaseAttachment } from "@/components/purchases/attachments-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { MoneyInput } from "@/components/ui/money-input";
 import { apiClient, ApiError } from "@/lib/api-client";
+import { ACCEPTED_IMAGE_TYPES, resizeImage } from "@/lib/image-resize";
 import { formatCurrency } from "@/lib/format";
 import { addMoney, multiplyMoney } from "@/lib/money";
 import { costDiffPercent, lineName, lineRemaining, lineUnit } from "@/lib/purchases";
@@ -14,7 +17,9 @@ import { toast } from "@/lib/stores/toast-store";
 import { cn } from "@/lib/utils";
 import type { PurchaseOrder } from "@/lib/types";
 
-type Line = PurchaseOrder["items"][number];
+type FullLine = PurchaseOrder["items"][number];
+/** Kasir menerima PO tanpa harga beli (GET /procurement/incoming). */
+type Line = Pick<FullLine, "id" | "quantity_ordered" | "quantity_received" | "item" | "variant"> & { unit_cost?: string };
 
 interface Entry {
   quantity: string;
@@ -33,17 +38,21 @@ export function ReceiveModal({
   onSaved,
   onClose,
 }: {
-  order: Pick<PurchaseOrder, "id" | "po_number" | "items" | "outlet">;
-  onSaved: (updated: PurchaseOrder) => void;
+  order: Pick<PurchaseOrder, "id" | "po_number" | "outlet"> & { items: Line[] };
+  onSaved: (updated: { status: string }) => void;
   onClose: () => void;
 }) {
   const open = order.items.filter((line) => lineRemaining(line) > 0);
+  // Tanpa harga beli (kasir): harga nota tidak bisa diubah dan nilai tidak ditampilkan.
+  const showPrices = order.items.every((line) => line.unit_cost !== undefined);
   const fullEntries = () =>
     Object.fromEntries(open.map((line) => [line.id, { quantity: quantityToInput(lineRemaining(line)), cost: null }]));
   // Default: seluruh sisa diterima — kasus paling umum.
   const [entries, setEntries] = useState<Record<string, Entry>>(fullEntries);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [photo, setPhoto] = useState<Blob | null>(null);
+  const photoInput = useRef<HTMLInputElement>(null);
 
   const update = (id: string, patch: Partial<Entry>) => {
     setError(null);
@@ -74,7 +83,7 @@ export function ReceiveModal({
     if (receiving.length === 0) return setError("Masukkan jumlah barang yang diterima.");
     setSaving(true);
     try {
-      const updated = await apiClient.post<PurchaseOrder>(`/procurement/purchase-orders/${order.id}/receive`, {
+      const updated = await apiClient.post<{ status: string }>(`/procurement/purchase-orders/${order.id}/receive`, {
         items: receiving.map((line) => {
           const cost = entries[line.id]?.cost;
           return {
@@ -84,6 +93,14 @@ export function ReceiveModal({
           };
         }),
       });
+      if (photo) {
+        // Penerimaan sudah tersimpan; foto gagal tidak membatalkannya.
+        await uploadPurchaseAttachment(order.id, photo).catch((err) =>
+          toast.error(
+            `Penerimaan tersimpan, tapi foto nota gagal diunggah.${err instanceof ApiError ? ` ${err.message}` : ""} Tambahkan dari halaman detail PO.`,
+          ),
+        );
+      }
       toast.success(
         updated.status === "received"
           ? `${order.po_number} selesai diterima; stok dan HPP diperbarui.`
@@ -183,13 +200,13 @@ export function ReceiveModal({
                       </span>
                     )}
                     {bad && <span className="text-destructive">Maksimal {formatQuantity(remaining)} {unit}</span>}
-                    {entry?.cost === null || entry?.cost === undefined ? (
+                    {!showPrices ? null : entry?.cost === null || entry?.cost === undefined ? (
                       <button
                         type="button"
                         onClick={() => update(line.id, { cost: Number(line.unit_cost) })}
                         className="text-muted-foreground hover:text-foreground"
                       >
-                        Harga {formatCurrency(line.unit_cost)} ·{" "}
+                        Harga {formatCurrency(line.unit_cost ?? 0)} ·{" "}
                         <span className="font-medium text-primary">Harga di nota berbeda?</span>
                       </button>
                     ) : (
@@ -205,7 +222,7 @@ export function ReceiveModal({
                           onValueChange={(cost) => update(line.id, { cost })}
                         />
                         <span className={cn(diff ? "text-warning" : "text-muted-foreground")}>
-                          {diff ? `${diff > 0 ? "+" : ""}${diff}% dari PO (${formatCurrency(line.unit_cost)})` : `PO ${formatCurrency(line.unit_cost)}`}
+                          {diff ? `${diff > 0 ? "+" : ""}${diff}% dari PO (${formatCurrency(line.unit_cost ?? 0)})` : `PO ${formatCurrency(line.unit_cost ?? 0)}`}
                         </span>
                         <button
                           type="button"
@@ -229,6 +246,44 @@ export function ReceiveModal({
           )}
         </div>
 
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-t border-border px-5 py-3 text-sm">
+          <input
+            ref={photoInput}
+            type="file"
+            accept={ACCEPTED_IMAGE_TYPES}
+            className="sr-only"
+            tabIndex={-1}
+            aria-hidden
+            onChange={async (e) => {
+              const file = e.target.files?.[0];
+              if (file) {
+                try {
+                  setPhoto(await resizeImage(file, 1600));
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : "Gagal memproses foto.");
+                }
+              }
+              e.target.value = "";
+            }}
+          />
+          {photo ? (
+            <span className="flex items-center gap-2 text-muted-foreground">
+              <Camera aria-hidden className="h-4 w-4" /> Foto nota siap diunggah
+              <button
+                type="button"
+                aria-label="Batal lampirkan foto"
+                onClick={() => setPhoto(null)}
+                className="rounded p-1 hover:bg-muted hover:text-foreground"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </span>
+          ) : (
+            <Button type="button" size="sm" variant="ghost" onClick={() => photoInput.current?.click()}>
+              <Camera className="h-4 w-4" /> Lampirkan foto nota (opsional)
+            </Button>
+          )}
+        </div>
         <footer className="flex shrink-0 flex-col gap-3 border-t border-border bg-muted/30 px-5 py-3">
           {error && (
             <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
@@ -237,9 +292,9 @@ export function ReceiveModal({
           )}
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-sm">
-              <span className="font-semibold tabular-nums">{formatCurrency(value)}</span>{" "}
+              {showPrices && <span className="font-semibold tabular-nums">{formatCurrency(value)} · </span>}
               <span className="text-muted-foreground">
-                · {receiving.length} barang masuk stok ·{" "}
+                {receiving.length} barang masuk stok ·{" "}
                 {receiving.length === 0
                   ? "belum ada yang diisi"
                   : completes

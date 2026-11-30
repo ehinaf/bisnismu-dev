@@ -22,12 +22,14 @@ import {
   Users,
   Wallet,
   type LucideIcon,
+  PackageCheck,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getUser } from "@/lib/auth";
 import { useActiveOutlet, useOutletStore } from "@/lib/stores/outlet-store";
 import { useBusinessSettings } from "@/lib/stores/settings-store";
 import { useCashdrawer } from "@/lib/hooks/use-cashdrawer";
+import { PERMISSIONS, usePermissions } from "@/lib/hooks/use-permissions";
 import {
   CloseShiftDialog,
   OpenShiftDialog,
@@ -52,6 +54,8 @@ interface NavItem {
   features?: Array<"enable_bookings" | "enable_commission">;
   /** Kasir ikut memakai menu manajemen ini, bila fiturnya aktif. */
   cashier?: { label: string; feature: "enable_bookings"; group: NavGroupId };
+  /** Hanya untuk kasir/staf yang punya izin ini (manajemen memakai menu lengkapnya). */
+  staffPermission?: string;
   group: NavGroupId;
 }
 
@@ -74,6 +78,8 @@ const NAV_ITEMS: NavItem[] = [
   },
   { label: "Riwayat", href: "/history", icon: History, group: "sales" },
   { label: "Kas & Laci", href: "/cashdrawer", icon: Wallet, group: "sales" },
+  // Kasir ber-izin mencatat kiriman supplier; manajemen memakai menu Pembelian.
+  { label: "Terima Barang", href: "/receiving", icon: PackageCheck, staffPermission: PERMISSIONS.RECEIVE_PURCHASE, group: "sales" },
   {
     label: "Produk",
     href: "/catalog",
@@ -261,7 +267,9 @@ export function SidebarContent({
     return () => ro.disconnect();
   }, [measure, compact]);
 
+  const permissions = usePermissions();
   const items = NAV_ITEMS.flatMap((item) => {
+    if (item.staffPermission) return !canManage && permissions?.includes(item.staffPermission) ? [item] : [];
     if (!item.managementOnly || canManage) return [item];
     if (user?.role !== "cashier" || !item.cashier || !settings?.[item.cashier.feature]) return [];
     return [{ ...item, label: item.cashier.label, group: item.cashier.group }];

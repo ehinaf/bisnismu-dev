@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ChevronDown, Download } from "lucide-react";
 import { OverviewTab } from "@/components/reports/overview-tab";
+import { PayablesTab } from "@/components/reports/payables-tab";
 import { ProductsTab, TOP_ITEMS_LIMIT } from "@/components/reports/products-tab";
 import { ProfitTab } from "@/components/reports/profit-tab";
 import { SalesTab } from "@/components/reports/sales-tab";
@@ -33,8 +34,9 @@ const PRESETS = [
 ];
 
 const EXPORTS = [
-  { label: "Penjualan harian (CSV)", path: "daily-sales", filename: "laporan-penjualan" },
-  { label: "Pengeluaran (CSV)", path: "expenses", filename: "pengeluaran" },
+  { label: "Penjualan harian (CSV)", path: "/reports/daily-sales/export", filename: "laporan-penjualan" },
+  { label: "Pengeluaran (CSV)", path: "/reports/expenses/export", filename: "pengeluaran" },
+  { label: "Utang supplier (CSV)", path: "/procurement/payables/export", filename: "utang-supplier" },
 ];
 
 // useSearchParams butuh batas Suspense saat halaman dirender statis.
@@ -107,7 +109,7 @@ function Reports() {
     setExporting(true);
     try {
       const blob = await apiClient.download(
-        `/reports/${path}/export?outlet_id=${outlet.id}&from=${range.from}&to=${range.to}`,
+        `${path}?outlet_id=${outlet.id}&from=${range.from}&to=${range.to}`,
       );
       if (blob.size === 0) toast.info("Tidak ada data untuk diekspor pada rentang ini.");
       else saveBlob(blob, `${filename}-${range.from}_${range.to}.csv`);
@@ -145,9 +147,16 @@ function Reports() {
 
       <Tabs items={[...REPORT_TABS]} value={tab} onChange={openTab} />
 
-      {error && <ErrorBanner message={error} onRetry={() => void load()} />}
+      {error && tab !== "utang" && <ErrorBanner message={error} onRetry={() => void load()} />}
 
-      {loading ? (
+      {tab === "utang" ? (
+        // Utang supplier dimuat sendiri (endpoint pembelian), tidak menunggu laporan penjualan.
+        outlet && (
+          <div role="tabpanel">
+            <PayablesTab outletId={outlet.id} range={range} />
+          </div>
+        )
+      ) : loading ? (
         <SkeletonRegion label="Memuat laporan" className="flex flex-col gap-6">
           {tab === "ringkasan" && <SkeletonStatCards count={4} className="lg:grid-cols-4" />}
           <Skeleton className="h-80 rounded-2xl" />

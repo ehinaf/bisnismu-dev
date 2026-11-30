@@ -36,7 +36,16 @@ import { formatQuantity, parseQuantity, quantityToInput } from "@/lib/stock";
 import { useActiveOutlet } from "@/lib/stores/outlet-store";
 import { toast } from "@/lib/stores/toast-store";
 import { cn } from "@/lib/utils";
-import type { InventoryRow, ItemDetail, ItemVariant, Outlet, PurchaseOrder, PurchaseOrderDetail, Supplier } from "@/lib/types";
+import type {
+  InventoryRow,
+  ItemDetail,
+  ItemVariant,
+  Outlet,
+  PurchaseLastCost,
+  PurchaseOrder,
+  PurchaseOrderDetail,
+  Supplier,
+} from "@/lib/types";
 
 const TEXTAREA_CLASS =
   "min-h-[4.5rem] w-full resize-y rounded-md border border-input bg-card px-3 py-2 text-sm placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
@@ -76,7 +85,7 @@ export function PurchaseOrderEditor({ orderId }: { orderId?: string }) {
   const [outlets, setOutlets] = useState<Outlet[]>([]);
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
   const [items, setItems] = useState<ItemDetail[]>([]);
-  const [orders, setOrders] = useState<PurchaseOrder[]>([]);
+  const [costs, setCosts] = useState<PurchaseLastCost[]>([]);
   const [variants, setVariants] = useState<Record<string, ItemVariant[]>>({});
   const [rows, setRows] = useState<InventoryRow[]>([]);
   const [rowsLoading, setRowsLoading] = useState(false);
@@ -124,11 +133,11 @@ export function PurchaseOrderEditor({ orderId }: { orderId?: string }) {
     if (!ready) return;
     void (async () => {
       try {
-        const [supplierList, outletList, itemList, orderList, detail] = await Promise.all([
+        const [supplierList, outletList, itemList, costList, detail] = await Promise.all([
           apiClient.get<Supplier[]>("/procurement/suppliers"),
           apiClient.get<Outlet[]>("/tenant/outlets"),
           apiClient.get<ItemDetail[]>("/catalog/items"),
-          apiClient.get<PurchaseOrder[]>("/procurement/purchase-orders"),
+          apiClient.get<PurchaseLastCost[]>("/procurement/last-costs"),
           orderId ? apiClient.get<PurchaseOrderDetail>(`/procurement/purchase-orders/${orderId}`) : null,
         ]);
         if (detail && detail.status !== "draft") {
@@ -140,7 +149,7 @@ export function PurchaseOrderEditor({ orderId }: { orderId?: string }) {
         setSuppliers(supplierList);
         setOutlets(activeOutlets);
         setItems(itemList.filter((i) => i.track_stock));
-        setOrders(orderList);
+        setCosts(costList);
 
         const supplierParam = params.get("supplier");
         const start: FormState = detail
@@ -253,7 +262,7 @@ export function PurchaseOrderEditor({ orderId }: { orderId?: string }) {
         const key = { item_id: row.item_id, variant_id: row.variant_id ?? undefined };
         if (keys.has(draftKey(key))) return [];
         const catalog = catalogCost(row.item_id, key.variant_id, cache);
-        const last = lastCost(orders, key, f.supplierId || null, orderId);
+        const last = lastCost(costs, key, f.supplierId || null);
         lastKey = draftKey(key);
         return [
           {
@@ -465,7 +474,7 @@ export function PurchaseOrderEditor({ orderId }: { orderId?: string }) {
                     const costBad = showErrors && line.unit_cost <= 0;
                     const catalog = line.catalog_cost ?? catalogCost(line.item_id, line.variant_id);
                     const diff = costDiffPercent(line.unit_cost, catalog);
-                    const last = lastCost(orders, line, form.supplierId || null, orderId);
+                    const last = lastCost(costs, line, form.supplierId || null);
                     return (
                       <li
                         key={key}

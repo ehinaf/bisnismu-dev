@@ -4,7 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Check, MessageCircle, Pencil, Phone, PackageCheck, Wallet } from "lucide-react";
-import { PaymentModal, ReasonDialog } from "@/components/purchases/payment-modal";
+import { AttachmentsCard } from "@/components/purchases/attachments-card";
+import { PaymentModal, ReasonDialog, RefundModal } from "@/components/purchases/payment-modal";
+import { ReturnModal } from "@/components/purchases/return-modal";
 import { PurchaseOrderDocument } from "@/components/purchases/po-document";
 import { ReceiveModal } from "@/components/purchases/receive-modal";
 import { Badge } from "@/components/ui/badge";
@@ -29,6 +31,7 @@ import {
   dueLabel,
   lineName,
   lineRemaining,
+  lineReturnable,
   lineTotal,
   lineUnit,
   outstanding,
@@ -58,7 +61,7 @@ export default function PurchaseOrderPage() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [dialog, setDialog] = useState<
-    | { kind: "receive" | "pay" | "cancel" | "close" }
+    | { kind: "receive" | "pay" | "cancel" | "close" | "return" | "refund" }
     | { kind: "cancel-payment"; payment: PurchasePayment }
     | null
   >(null);
@@ -157,6 +160,9 @@ export default function PurchaseOrderPage() {
       ? [{ label: "Kirim ulang lewat WhatsApp", onSelect: () => window.open(whatsAppLink(message, phone), "_blank", "noopener") }]
       : []),
     ...(canCloseOrder(po) ? [{ label: "Tutup PO (sisa tidak datang)", onSelect: () => setDialog({ kind: "close" }) }] : []),
+    ...((po.status === "partially_received" || po.status === "received") && po.items.some((l) => lineReturnable(l) > 0)
+      ? [{ label: "Retur barang ke supplier", onSelect: () => setDialog({ kind: "return" }) }]
+      : []),
     ...(canCancelOrder(po)
       ? [
           {
@@ -239,8 +245,8 @@ export default function PurchaseOrderPage() {
         )}
         {pay === "overpaid" && (
           <p className="rounded-xl border border-warning/30 bg-warning/10 px-4 py-3 text-sm text-warning">
-            Lebih bayar {formatCurrency(-outstanding(po))} karena tagihan turun (harga nota lebih murah atau sisa tidak
-            datang). Minta supplier mengembalikan atau batalkan pembayaran yang salah.
+            Lebih bayar {formatCurrency(-outstanding(po))} karena tagihan turun (retur, harga nota lebih murah, atau sisa
+            tidak datang). Catat uang kembali saat supplier mengembalikannya, atau batalkan pembayaran yang salah.
           </p>
         )}
 
@@ -293,11 +299,22 @@ export default function PurchaseOrderPage() {
                   {po.payments.map((p) => (
                     <li key={p.id} className={cn("flex items-start gap-3 py-2.5 text-sm", p.deleted_at && "opacity-60")}>
                       <span className="min-w-0 flex-1">
-                        <span className={cn("block font-medium tabular-nums", p.deleted_at && "line-through")}>
-                          {formatCurrency(p.amount)}
+                        <span
+                          className={cn(
+                            "block font-medium tabular-nums",
+                            p.deleted_at && "line-through",
+                            Number(p.amount) < 0 && "text-success",
+                          )}
+                        >
+                          {Number(p.amount) < 0 ? `Uang kembali ${formatCurrency(-Number(p.amount))}` : formatCurrency(p.amount)}
                         </span>
                         <span className="block text-xs text-muted-foreground">
-                          {p.paid_from_drawer ? "Tunai dari laci" : PAYMENT_METHODS[p.method]} · {dateTime(p.paid_at)}
+                          {p.paid_from_drawer
+                            ? Number(p.amount) < 0
+                              ? "Tunai ke laci"
+                              : "Tunai dari laci"
+                            : PAYMENT_METHODS[p.method]}{" "}
+                          · {dateTime(p.paid_at)}
                           {p.creator && ` · ${p.creator.name}`}
                         </span>
                         {p.notes && <span className="block text-xs text-muted-foreground">{p.notes}</span>}
@@ -310,7 +327,7 @@ export default function PurchaseOrderPage() {
                           label={`Aksi pembayaran ${formatCurrency(p.amount)}`}
                           items={[
                             {
-                              label: "Batalkan pembayaran",
+                              label: Number(p.amount) < 0 ? "Batalkan catatan uang kembali" : "Batalkan pembayaran",
                               destructive: true,
                               onSelect: () => setDialog({ kind: "cancel-payment", payment: p }),
                             },
@@ -326,7 +343,16 @@ export default function PurchaseOrderPage() {
                   <Wallet className="h-4 w-4" /> Catat pembayaran
                 </Button>
               )}
+              {pay === "overpaid" && (
+                <Button className="mt-4 w-full" variant="outline" onClick={() => setDialog({ kind: "refund" })}>
+                  <Wallet className="h-4 w-4" /> Catat uang kembali
+                </Button>
+              )}
             </section>
+
+            {po.status !== "cancelled" || po.attachments.length > 0 ? (
+              <AttachmentsCard order={po} onChanged={() => void load()} className={cn(CARD, "p-4 sm:p-5")} />
+            ) : null}
 
             <section aria-labelledby="po-supplier-title" className={cn(CARD, "p-4 sm:p-5")}>
               <h2 id="po-supplier-title" className="text-base font-semibold">
@@ -416,6 +442,8 @@ export default function PurchaseOrderPage() {
         <ReceiveModal order={po} onSaved={() => void load()} onClose={() => setDialog(null)} />
       )}
       {dialog?.kind === "pay" && <PaymentModal order={po} onSaved={() => void load()} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "refund" && <RefundModal order={po} onSaved={() => void load()} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "return" && <ReturnModal order={po} onSaved={() => void load()} onClose={() => setDialog(null)} />}
       {dialog?.kind === "close" && (
         <ReasonDialog
           title="Tutup PO dengan sisa?"
@@ -433,10 +461,16 @@ export default function PurchaseOrderPage() {
       )}
       {dialog?.kind === "cancel-payment" && (
         <ReasonDialog
-          title="Batalkan pembayaran?"
-          description={`Pembayaran ${formatCurrency(dialog.payment.amount)} dihapus dari ${po.po_number} dan sisa tagihan bertambah lagi.${
-            dialog.payment.paid_from_drawer ? " Uangnya dikembalikan ke laci bila shift-nya masih buka." : ""
-          }`}
+          title={Number(dialog.payment.amount) < 0 ? "Batalkan catatan uang kembali?" : "Batalkan pembayaran?"}
+          description={
+            Number(dialog.payment.amount) < 0
+              ? `Catatan uang kembali ${formatCurrency(-Number(dialog.payment.amount))} dihapus dari ${po.po_number}.${
+                  dialog.payment.paid_from_drawer ? " Uangnya dikeluarkan lagi dari laci bila shift-nya masih buka." : ""
+                }`
+              : `Pembayaran ${formatCurrency(dialog.payment.amount)} dihapus dari ${po.po_number} dan sisa tagihan bertambah lagi.${
+                  dialog.payment.paid_from_drawer ? " Uangnya dikembalikan ke laci bila shift-nya masih buka." : ""
+                }`
+          }
           label="Alasan pembatalan"
           placeholder="mis. Salah nominal"
           confirmLabel="Batalkan pembayaran"
@@ -564,7 +598,10 @@ function LinesCard({ order }: { order: PurchaseOrderDetail }) {
           const complete = lineRemaining(line) === 0;
           const cut = short && !complete;
           // PO ditutup dengan sisa: yang ditagih hanya yang diterima.
-          const subtotal = cut ? multiplyMoney(line.unit_cost, line.quantity_received) : lineTotal(line);
+          const returnedQty = Number(line.quantity_returned ?? 0);
+          // Ditutup dengan sisa: hanya yang diterima ditagih; retur mengurangi.
+          const billedQty = (cut ? received : ordered) - returnedQty;
+          const subtotal = cut || returnedQty > 0 ? multiplyMoney(line.unit_cost, billedQty) : lineTotal(line);
           return (
             <li
               key={line.id}
@@ -587,6 +624,7 @@ function LinesCard({ order }: { order: PurchaseOrderDetail }) {
                   <span className={cn("text-xs tabular-nums", complete ? "text-success" : cut ? "text-info" : "text-muted-foreground")}>
                     {formatQuantity(received)}/{formatQuantity(ordered)}
                     {complete ? " lengkap" : cut ? " · ditutup" : ""}
+                    {returnedQty > 0 && <span className="text-destructive"> · {formatQuantity(returnedQty)} diretur</span>}
                   </span>
                 </span>
               )}
@@ -613,7 +651,7 @@ function ReceiptsCard({ order }: { order: PurchaseOrderDetail }) {
   return (
     <section aria-labelledby="po-receipts-title" className={cn(CARD, "p-4 sm:p-5")}>
       <h2 id="po-receipts-title" className="text-base font-semibold">
-        Riwayat penerimaan
+        {order.receipts.some((r) => r.kind === "return") ? "Riwayat penerimaan & retur" : "Riwayat penerimaan"}
       </h2>
       {order.receipts.length === 0 ? (
         <p className="mt-2 text-sm text-muted-foreground">
@@ -623,10 +661,14 @@ function ReceiptsCard({ order }: { order: PurchaseOrderDetail }) {
       ) : (
         <ol className="mt-3 flex flex-col gap-4">
           {order.receipts.map((receipt) => (
-            <li key={receipt.received_at} className="flex gap-3">
-              <span aria-hidden className="mt-1.5 h-2 w-2 shrink-0 rounded-full bg-primary" />
+            <li key={`${receipt.kind}-${receipt.received_at}`} className="flex gap-3">
+              <span
+                aria-hidden
+                className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", receipt.kind === "return" ? "bg-destructive" : "bg-primary")}
+              />
               <div className="min-w-0 flex-1">
                 <p className="text-sm font-medium">
+                  {receipt.kind === "return" && <span className="text-destructive">Retur · </span>}
                   {dateTime(receipt.received_at)}
                   {receipt.by && <span className="font-normal text-muted-foreground"> · {receipt.by.name}</span>}
                 </p>
@@ -643,6 +685,7 @@ function ReceiptsCard({ order }: { order: PurchaseOrderDetail }) {
                     );
                   })}
                 </ul>
+                {receipt.reason && <p className="mt-0.5 text-xs text-muted-foreground">Alasan: {receipt.reason}</p>}
               </div>
             </li>
           ))}

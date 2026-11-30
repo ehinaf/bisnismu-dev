@@ -9,6 +9,7 @@ import type {
   ItemDetail,
   ItemVariant,
   PurchaseOrder,
+  PurchaseLastCost,
   PurchaseOrderStatus,
   PurchasePaymentMethod,
 } from "@/lib/types";
@@ -46,10 +47,15 @@ export const canCloseOrder = (o: Pick<PurchaseOrder, "status">) => o.status === 
 const isPayable = (o: Pick<PurchaseOrder, "status">) =>
   o.status === "ordered" || o.status === "partially_received" || o.status === "received";
 
-export const lineName = (line: Line) => `${line.item.name}${line.variant ? ` · ${line.variant.name}` : ""}`;
-export const lineUnit = (line: Line) => line.item.unit?.symbol ?? "unit";
-export const lineRemaining = (line: Line) => Math.max(0, subtractMoney(line.quantity_ordered, line.quantity_received));
-export const completeLines = (o: Pick<PurchaseOrder, "items">) => o.items.filter((l) => lineRemaining(l) === 0).length;
+type NamedLine = Pick<Line, "item" | "variant">;
+export const lineName = (line: NamedLine) => `${line.item.name}${line.variant ? ` · ${line.variant.name}` : ""}`;
+export const lineUnit = (line: Pick<Line, "item">) => line.item.unit?.symbol ?? "unit";
+type QtyLine = Pick<Line, "quantity_ordered" | "quantity_received">;
+export const lineRemaining = (line: QtyLine) => Math.max(0, subtractMoney(line.quantity_ordered, line.quantity_received));
+/** Yang masih bisa diretur = diterima − sudah diretur. */
+export const lineReturnable = (line: Pick<Line, "quantity_received" | "quantity_returned">) =>
+  Math.max(0, subtractMoney(line.quantity_received, line.quantity_returned ?? 0));
+export const completeLines = (o: { items: QtyLine[] }) => o.items.filter((l) => lineRemaining(l) === 0).length;
 
 /** Sisa tagihan ke supplier; negatif = lebih bayar (mis. harga nota turun). */
 export const outstanding = (o: Pick<PurchaseOrder, "total_amount" | "amount_paid">) =>
@@ -163,32 +169,25 @@ export interface LastCost {
 }
 
 /**
- * Harga beli terakhir untuk barang ini dari PO yang sudah dipesan/diterima —
- * dari supplier yang sama bila ada, selain itu dari supplier mana pun.
+ * Harga beli terakhir untuk barang ini (dari GET /procurement/last-costs) —
+ * dari supplier yang sama bila ada, selain itu yang terbaru dari supplier mana pun.
  */
 export function lastCost(
-  orders: PurchaseOrder[],
+  rows: PurchaseLastCost[],
   key: Pick<DraftLine, "item_id" | "variant_id">,
   supplierId: string | null,
-  excludeId?: string,
 ): LastCost | null {
-  let any: LastCost | null = null;
-  for (const o of orders) {
-    if (o.id === excludeId || o.status === "draft" || o.status === "cancelled") continue;
-    const line = o.items.find((l) => l.item_id === key.item_id && (l.variant_id ?? undefined) === key.variant_id);
-    if (!line) continue;
-    const found = {
-      cost: Number(line.unit_cost),
-      po_number: o.po_number,
-      supplier: o.supplier?.name ?? null,
-      date: o.ordered_at ?? o.created_at,
-      sameSupplier: !!supplierId && o.supplier?.id === supplierId,
-    };
-    // Daftar PO terurut terbaru dulu: yang pertama ketemu = terbaru.
-    if (found.sameSupplier) return found;
-    any ??= found;
-  }
-  return any;
+  const matching = rows.filter((r) => r.item_id === key.item_id && (r.variant_id ?? undefined) === key.variant_id);
+  const same = supplierId ? matching.find((r) => r.supplier_id === supplierId) : undefined;
+  const pick = same ?? [...matching].sort((a, b) => b.date.localeCompare(a.date))[0];
+  if (!pick) return null;
+  return {
+    cost: Number(pick.unit_cost),
+    po_number: pick.po_number,
+    supplier: pick.supplier_name,
+    date: pick.date,
+    sameSupplier: !!same,
+  };
 }
 
 /** Selisih harga terhadap pembanding dalam persen (dibulatkan), null bila tidak ada pembanding. */
