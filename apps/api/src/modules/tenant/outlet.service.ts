@@ -58,7 +58,10 @@ export class OutletService {
 
   async update(business_id: string, id: string, dto: UpdateOutletDto) {
     await this.getOne(business_id, id);
-    if (dto.is_active === false) await this.assertNotLastActive(business_id, id);
+    if (dto.is_active === false) {
+      await this.assertNotLastActive(business_id, id);
+      await this.assertIdle(business_id, id);
+    }
     return this.prisma.outlet.update({
       where: { id },
       data: dto,
@@ -68,9 +71,25 @@ export class OutletService {
   async softDelete(business_id: string, id: string) {
     await this.getOne(business_id, id);
     await this.assertNotLastActive(business_id, id);
+    await this.assertIdle(business_id, id);
     return this.prisma.outlet.update({
       where: { id },
       data: { deleted_at: new Date(), is_active: false },
     });
+  }
+
+  /**
+   * Outlet nonaktif hilang dari pemilih outlet, jadi shift laci yang masih buka
+   * atau order yang masih ditahan di sana tidak bisa diselesaikan lagi.
+   */
+  private async assertIdle(business_id: string, id: string) {
+    const [drawers, openBills] = await Promise.all([
+      this.prisma.cashDrawerSession.count({ where: { outlet_id: id, status: "open", outlet: { business_id } } }),
+      this.prisma.transaction.count({ where: { business_id, outlet_id: id, status: "open" } }),
+    ]);
+    if (drawers > 0) throw new BadRequestException("Tutup dulu shift laci yang masih buka di outlet ini");
+    if (openBills > 0) {
+      throw new BadRequestException(`Masih ada ${openBills} order ditahan di outlet ini — bayar atau batalkan dulu`);
+    }
   }
 }

@@ -7,6 +7,8 @@ describe("OutletService", () => {
   let service: OutletService;
   let prisma: {
     outlet: { findMany: jest.Mock; findFirst: jest.Mock; create: jest.Mock; update: jest.Mock; count: jest.Mock };
+    cashDrawerSession: { count: jest.Mock };
+    transaction: { count: jest.Mock };
     $transaction: jest.Mock;
   };
 
@@ -19,6 +21,8 @@ describe("OutletService", () => {
         update: jest.fn(),
         count: jest.fn().mockResolvedValue(1),
       },
+      cashDrawerSession: { count: jest.fn().mockResolvedValue(0) },
+      transaction: { count: jest.fn().mockResolvedValue(0) },
       $transaction: jest.fn(),
     };
 
@@ -119,5 +123,18 @@ describe("OutletService", () => {
     prisma.outlet.findFirst.mockResolvedValue(null);
     await expect(service.softDelete("biz-1", "o-tidak-ada")).rejects.toThrow(NotFoundException);
     expect(prisma.outlet.update).not.toHaveBeenCalled();
+  });
+
+  it("update() menolak menonaktifkan outlet yang masih punya shift laci buka atau order ditahan", async () => {
+    prisma.outlet.findFirst.mockResolvedValue({ id: "o1", business_id: "biz-1" });
+    prisma.cashDrawerSession.count.mockResolvedValueOnce(1);
+    await expect(service.update("biz-1", "o1", { is_active: false })).rejects.toThrow(/shift laci/);
+    prisma.transaction.count.mockResolvedValueOnce(2);
+    await expect(service.update("biz-1", "o1", { is_active: false })).rejects.toThrow(/2 order ditahan/);
+    expect(prisma.transaction.count).toHaveBeenCalledWith({ where: { business_id: "biz-1", outlet_id: "o1", status: "open" } });
+    expect(prisma.outlet.update).not.toHaveBeenCalled();
+
+    await service.update("biz-1", "o1", { is_active: false });
+    expect(prisma.outlet.update).toHaveBeenCalledWith({ where: { id: "o1" }, data: { is_active: false } });
   });
 });
