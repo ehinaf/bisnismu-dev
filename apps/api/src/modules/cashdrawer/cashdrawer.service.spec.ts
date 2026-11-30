@@ -9,7 +9,7 @@ describe("CashdrawerService", () => {
   let prisma: {
     outlet: { findFirst: jest.Mock };
     cashDrawerSession: { findFirst: jest.Mock; create: jest.Mock; update: jest.Mock; findMany: jest.Mock };
-    cashDrawerMovement: { create: jest.Mock };
+    cashDrawerMovement: { create: jest.Mock; findFirst: jest.Mock; findMany: jest.Mock };
     payment: { aggregate: jest.Mock };
     transaction: { aggregate: jest.Mock };
     $queryRaw: jest.Mock;
@@ -20,7 +20,7 @@ describe("CashdrawerService", () => {
     prisma = {
       outlet: { findFirst: jest.fn().mockResolvedValue({ id: "outlet-1", business_id: "biz-1" }) },
       cashDrawerSession: { findFirst: jest.fn(), create: jest.fn(), update: jest.fn(), findMany: jest.fn() },
-      cashDrawerMovement: { create: jest.fn() },
+      cashDrawerMovement: { create: jest.fn(), findFirst: jest.fn(), findMany: jest.fn() },
       payment: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: null } }) },
       transaction: { aggregate: jest.fn().mockResolvedValue({ _sum: { change_due: null } }) },
       // Kunci baris (outlet / sesi) — default: baris ditemukan.
@@ -185,6 +185,58 @@ describe("CashdrawerService", () => {
           created_by: "user-1",
         },
       });
+    });
+  });
+
+  describe("kas dari pengeluaran", () => {
+    const entry = { business_id: "biz-1", userId: "user-1", expense_id: "exp-1", label: "Token listrik" };
+    const tx = () => prisma as unknown as Prisma.TransactionClient;
+    const created = () => prisma.cashDrawerMovement.create.mock.calls[0][0].data;
+    const paid = (amount: number) => ({ flow_type: "cash_out", amount: new Prisma.Decimal(amount) });
+
+    it("payExpense() mencatat kas keluar bertaut ke pengeluaran di laci yang terbuka", async () => {
+      prisma.cashDrawerSession.findFirst.mockResolvedValue({ id: "session-1" });
+      await service.payExpense(tx(), { ...entry, outlet_id: "outlet-1", amount: new Prisma.Decimal(50000) });
+
+      expect(prisma.$queryRaw).toHaveBeenCalled();
+      expect(created()).toMatchObject({
+        cash_drawer_session_id: "session-1",
+        flow_type: "cash_out",
+        expense_id: "exp-1",
+        reason: "Pengeluaran: Token listrik",
+      });
+    });
+
+    it("payExpense() menolak bila tidak ada laci terbuka, termasuk yang ditutup saat dikunci", async () => {
+      const pay = () => service.payExpense(tx(), { ...entry, outlet_id: "outlet-1", amount: new Prisma.Decimal(1) });
+      prisma.cashDrawerSession.findFirst.mockResolvedValue(null);
+      await expect(pay()).rejects.toThrow(BadRequestException);
+
+      prisma.cashDrawerSession.findFirst.mockResolvedValueOnce({ id: "session-1" }).mockResolvedValueOnce(null);
+      await expect(pay()).rejects.toThrow(BadRequestException);
+      expect(prisma.cashDrawerMovement.create).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      [30000, "cash_in", "20000", "Koreksi pengeluaran: Token listrik"],
+      [75000, "cash_out", "25000", "Koreksi pengeluaran: Token listrik"],
+      [0, "cash_in", "50000", "Batal pengeluaran: Token listrik"],
+    ])("correctExpense() ke %i menambah baris %s %s", async (target, flow, amount, reason) => {
+      prisma.cashDrawerMovement.findFirst.mockResolvedValue({ cash_drawer_session_id: "session-1" });
+      prisma.cashDrawerSession.findFirst.mockResolvedValue({ id: "session-1" });
+      prisma.cashDrawerMovement.findMany.mockResolvedValue([paid(50000)]);
+      await service.correctExpense(tx(), { ...entry, target: new Prisma.Decimal(target) });
+
+      expect(created()).toMatchObject({ flow_type: flow, reason });
+      expect(created().amount.toString()).toBe(amount);
+    });
+
+    it("correctExpense() tidak menyentuh shift yang sudah ditutup", async () => {
+      prisma.cashDrawerMovement.findFirst.mockResolvedValue({ cash_drawer_session_id: "session-1" });
+      prisma.cashDrawerSession.findFirst.mockResolvedValue(null);
+      await service.correctExpense(tx(), { ...entry, target: new Prisma.Decimal(0) });
+
+      expect(prisma.cashDrawerMovement.create).not.toHaveBeenCalled();
     });
   });
 });

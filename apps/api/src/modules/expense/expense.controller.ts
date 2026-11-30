@@ -1,4 +1,21 @@
-import { Body, Controller, Delete, Get, Ip, Param, Patch, Post, Query, UseGuards } from "@nestjs/common";
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Header,
+  Ip,
+  Param,
+  Patch,
+  Post,
+  Query,
+  StreamableFile,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors,
+} from "@nestjs/common";
+import { FileInterceptor } from "@nestjs/platform-express";
+import type { UploadedImage } from "../../common/utils/uploads";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { RolesGuard } from "../../common/guards/roles.guard";
 import { Roles } from "../../common/decorators/roles.decorator";
@@ -6,6 +23,7 @@ import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import type { JwtPayload } from "../../common/interfaces/jwt-payload.interface";
 import { ExpenseCategoryService } from "./expense-category.service";
 import { ExpenseService } from "./expense.service";
+import { ExpenseReceiptService, MAX_RECEIPT_BYTES } from "./expense-receipt.service";
 import { CreateExpenseCategoryDto } from "./dto/create-expense-category.dto";
 import { UpdateExpenseCategoryDto } from "./dto/update-expense-category.dto";
 import { CreateExpenseDto } from "./dto/create-expense.dto";
@@ -22,6 +40,7 @@ export class ExpenseController {
   constructor(
     private readonly categoryService: ExpenseCategoryService,
     private readonly expenseService: ExpenseService,
+    private readonly receiptService: ExpenseReceiptService,
   ) {}
 
   @Get("categories")
@@ -82,5 +101,37 @@ export class ExpenseController {
   @Delete(":id")
   remove(@CurrentUser() user: JwtPayload, @Param("id") id: string, @Ip() ip: string) {
     return this.expenseService.softDelete(user.business_id, id, { userId: user.sub, ip });
+  }
+
+  // Foto nota berisi data keuangan: hanya manajemen, dan tidak disajikan statis.
+  @UseGuards(RolesGuard)
+  @Roles("owner", "admin", "manager")
+  @Get(":id/receipt")
+  @Header("Cache-Control", "private, no-store")
+  @Header("X-Content-Type-Options", "nosniff")
+  async getReceipt(@CurrentUser() user: JwtPayload, @Param("id") id: string) {
+    const { buffer, contentType } = await this.receiptService.read(user.business_id, id);
+    return new StreamableFile(buffer, { type: contentType });
+  }
+
+  // Multipart field "file"; batas ukuran juga dipasang di multer.
+  @UseGuards(RolesGuard)
+  @Roles("owner", "admin", "manager")
+  @Post(":id/receipt")
+  @UseInterceptors(FileInterceptor("file", { limits: { fileSize: MAX_RECEIPT_BYTES, files: 1 } }))
+  uploadReceipt(
+    @CurrentUser() user: JwtPayload,
+    @Param("id") id: string,
+    @UploadedFile() file: UploadedImage | undefined,
+    @Ip() ip: string,
+  ) {
+    return this.receiptService.attach(user.business_id, id, file, { userId: user.sub, ip });
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles("owner", "admin", "manager")
+  @Delete(":id/receipt")
+  removeReceipt(@CurrentUser() user: JwtPayload, @Param("id") id: string, @Ip() ip: string) {
+    return this.receiptService.remove(user.business_id, id, { userId: user.sub, ip });
   }
 }

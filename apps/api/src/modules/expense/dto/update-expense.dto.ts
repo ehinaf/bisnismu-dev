@@ -22,8 +22,4 @@ export class UpdateExpenseDto {
   @IsOptional()
   @IsDateString()
   expense_date?: string;
-
-  @IsOptional()
-  @IsString()
-  receipt_url?: string;
 }

@@ -1063,11 +1063,14 @@ model CashDrawerMovement {
   amount                  Decimal        @db.Decimal(14, 2)
   reason                  String         @db.VarChar(150) // "Setor modal", "Prive", "Beli galon"
   created_by              String?        @db.Uuid
+  expense_id              String?        @db.Uuid // diisi bila kas keluar/koreksi berasal dari pengeluaran
   created_at              DateTime       @default(now()) @db.Timestamptz(6)
 
   cash_drawer_session CashDrawerSession @relation(fields: [cash_drawer_session_id], references: [id], onDelete: Cascade)
   creator             User?             @relation("CashDrawerMovementCreatedBy", fields: [created_by], references: [id])
+  expense             Expense?          @relation(fields: [expense_id], references: [id], onDelete: SetNull)
 
+  @@index([expense_id])
   @@map("cash_drawer_movements")
 }
 
@@ -1091,7 +1094,7 @@ model Expense {
   amount       Decimal   @db.Decimal(14, 2)
   description  String?
   expense_date DateTime  @default(now()) @db.Date
-  receipt_url  String? // foto nota
+  receipt_url  String? // foto nota: path di UPLOAD_DIR/.receipts, tidak disajikan publik
   created_by   String?   @db.Uuid
   created_at   DateTime  @default(now()) @db.Timestamptz(6)
   deleted_at   DateTime? @db.Timestamptz(6) // soft delete — laporan wajib menyaringnya
@@ -1100,6 +1103,8 @@ model Expense {
   outlet   Outlet?          @relation(fields: [outlet_id], references: [id])
   category ExpenseCategory? @relation(fields: [category_id], references: [id])
   creator  User?            @relation("ExpenseCreatedBy", fields: [created_by], references: [id])
+
+  cash_movements CashDrawerMovement[]
 
   @@index([business_id, expense_date])
   @@map("expenses")

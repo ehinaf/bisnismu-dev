@@ -3,7 +3,8 @@
 #   - terjadwal: setiap hari pukul $BACKUP_TIME (zona waktu $TZ)
 #   - manual:    docker compose run --rm backup now
 # File: $BACKUP_DIR/bisnismu-YYYYmmdd-HHMMSS.dump (format custom pg_dump)
-# + bisnismu-foto-YYYYmmdd-HHMMSS.tar.gz (foto produk dari volume uploads),
+# + bisnismu-foto-YYYYmmdd-HHMMSS.tar.gz (foto produk & nota pengeluaran dari
+#   volume uploads),
 # file lebih tua dari $BACKUP_RETENTION_DAYS hari dihapus.
 set -eu
 

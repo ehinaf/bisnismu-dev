@@ -6,6 +6,14 @@ import { OpenCashDrawerDto } from "./dto/open-cash-drawer.dto";
 import { CloseCashDrawerDto } from "./dto/close-cash-drawer.dto";
 import { CreateMovementDto } from "./dto/create-movement.dto";
 
+export interface ExpenseCashEntry {
+  business_id: string;
+  userId: string;
+  expense_id: string;
+  /** Keterangan singkat untuk daftar kas masuk/keluar. */
+  label: string;
+}
+
 @Injectable()
 export class CashdrawerService {
   constructor(private readonly prisma: PrismaService) {}
@@ -227,6 +235,83 @@ export class CashdrawerService {
           created_by: userId,
         },
       });
+    });
+  }
+
+  /**
+   * Kas keluar untuk pengeluaran yang dibayar dari laci shift terbuka. Dipanggil
+   * di dalam transaksi pengeluaran: keduanya tersimpan atau keduanya batal.
+   */
+  async payExpense(tx: Prisma.TransactionClient, entry: ExpenseCashEntry & { outlet_id: string; amount: Prisma.Decimal }) {
+    const candidate = await tx.cashDrawerSession.findFirst({
+      where: { outlet_id: entry.outlet_id, status: "open", outlet: { business_id: entry.business_id } },
+      select: { id: true },
+    });
+    const session = candidate && (await this.lockOpenSession(tx, entry.business_id, candidate.id));
+    if (!session) {
+      throw new BadRequestException(
+        "Tidak ada laci terbuka di outlet ini. Buka shift dulu, atau hilangkan centang dibayar dari laci.",
+      );
+    }
+    await this.createExpenseMovement(tx, session.id, entry, "cash_out", entry.amount, "Pengeluaran");
+  }
+
+  /**
+   * Samakan kas yang keluar dari laci dengan nominal pengeluaran (0 = dihapus)
+   * lewat baris koreksi — catatan kas lama tidak pernah diubah atau dibuang.
+   * Shift yang sudah ditutup tidak disentuh: saldonya sudah dihitung.
+   */
+  async correctExpense(tx: Prisma.TransactionClient, entry: ExpenseCashEntry & { target: Prisma.Decimal }) {
+    const first = await tx.cashDrawerMovement.findFirst({
+      where: { expense_id: entry.expense_id, cash_drawer_session: { outlet: { business_id: entry.business_id } } },
+      select: { cash_drawer_session_id: true },
+    });
+    if (!first) return;
+    const session = await this.lockOpenSession(tx, entry.business_id, first.cash_drawer_session_id);
+    if (!session) return;
+
+    // Dibaca setelah sesi dikunci supaya koreksi bersamaan tidak terhitung ganda.
+    const movements = await tx.cashDrawerMovement.findMany({ where: { expense_id: entry.expense_id } });
+    const { cashIn, cashOut } = this.movementTotals(movements);
+    const delta = entry.target.minus(cashOut.minus(cashIn));
+    if (delta.isZero()) return;
+    await this.createExpenseMovement(
+      tx,
+      session.id,
+      entry,
+      delta.isPositive() ? "cash_out" : "cash_in",
+      delta.abs(),
+      entry.target.isZero() ? "Batal pengeluaran" : "Koreksi pengeluaran",
+    );
+  }
+
+  /** Kunci sesi lalu pastikan masih terbuka; null bila sudah ditutup. */
+  private async lockOpenSession(tx: Prisma.TransactionClient, business_id: string, sessionId: string) {
+    await this.lockSession(tx, business_id, sessionId);
+    return tx.cashDrawerSession.findFirst({
+      where: { id: sessionId, status: "open", outlet: { business_id } },
+      select: { id: true },
+    });
+  }
+
+  private createExpenseMovement(
+    tx: Prisma.TransactionClient,
+    sessionId: string,
+    entry: ExpenseCashEntry,
+    flow_type: "cash_in" | "cash_out",
+    amount: Prisma.Decimal,
+    prefix: string,
+  ) {
+    return tx.cashDrawerMovement.create({
+      data: {
+        cash_drawer_session_id: sessionId,
+        flow_type,
+        amount,
+        // Kolom reason VarChar(150).
+        reason: `${prefix}: ${entry.label}`.slice(0, 150),
+        created_by: entry.userId,
+        expense_id: entry.expense_id,
+      },
     });
   }
 

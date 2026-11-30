@@ -677,6 +677,10 @@ CREATE TABLE expenses (
 );
 CREATE INDEX idx_expenses_business_date ON expenses(business_id, expense_date);
 
+-- Kas keluar (dan koreksinya) yang berasal dari pengeluaran "dibayar dari laci"
+ALTER TABLE cash_drawer_movements ADD COLUMN expense_id UUID REFERENCES expenses(id) ON DELETE SET NULL;
+CREATE INDEX idx_cash_movements_expense ON cash_drawer_movements(expense_id);
+
 CREATE TABLE shifts (
     id              UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     outlet_id       UUID NOT NULL REFERENCES outlets(id) ON DELETE CASCADE,

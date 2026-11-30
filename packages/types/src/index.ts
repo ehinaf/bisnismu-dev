@@ -726,6 +726,10 @@ export interface Expense {
   created_at: string;
   category: { name: string } | null;
   creator: { name: string } | null;
+  /** Foto diambil lewat GET /expenses/:id/receipt (perlu login). */
+  has_receipt: boolean;
+  /** null = tidak dibayar dari laci. `amount` = kas bersih yang keluar. */
+  drawer: { amount: string; shift_open: boolean } | null;
 }
 
 export type DiscountType = "percentage" | "fixed_amount";

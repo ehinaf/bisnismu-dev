@@ -19,6 +19,7 @@ async function bootstrap() {
   });
   app.use(cookieParser());
   // Foto produk. Nama berkas acak (UUID) & tidak pernah ditimpa → aman di-cache lama.
+  // `dotfiles: "deny"` juga menutup folder privat (.receipts) — nota hanya lewat API ber-login.
   app.useStaticAssets(uploadDir(), {
     prefix: UPLOAD_URL_PREFIX,
     index: false,

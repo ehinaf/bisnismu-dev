@@ -1,8 +1,9 @@
 import { Test } from "@nestjs/testing";
-import { NotFoundException } from "@nestjs/common";
+import { BadRequestException, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@bisnismu/db";
 import { ExpenseService } from "./expense.service";
 import { PrismaService } from "../../prisma/prisma.service";
+import { CashdrawerService } from "../cashdrawer/cashdrawer.service";
 
 describe("ExpenseService", () => {
   let service: ExpenseService;
@@ -14,7 +15,11 @@ describe("ExpenseService", () => {
     $transaction: jest.Mock;
   };
 
+  let cashdrawer: { payExpense: jest.Mock; correctExpense: jest.Mock };
   const actor = { userId: "user-1", ip: "127.0.0.1" };
+  const fromDrawer = [
+    { flow_type: "cash_out", amount: new Prisma.Decimal("50000"), cash_drawer_session: { status: "open" } },
+  ];
   const row = (over: Record<string, unknown> = {}) => ({
     id: "exp-1",
     business_id: "biz-1",
@@ -24,6 +29,8 @@ describe("ExpenseService", () => {
     amount: new Prisma.Decimal("50000"),
     expense_date: new Date("2026-10-23T00:00:00.000Z"),
     description: "Token",
+    receipt_url: null,
+    cash_movements: [],
     ...over,
   });
 
@@ -41,14 +48,19 @@ describe("ExpenseService", () => {
       auditLog: { create: jest.fn() },
       $transaction: jest.fn((run: (tx: unknown) => unknown) => run(prisma)),
     };
+    cashdrawer = { payExpense: jest.fn(), correctExpense: jest.fn() };
     const moduleRef = await Test.createTestingModule({
-      providers: [ExpenseService, { provide: PrismaService, useValue: prisma }],
+      providers: [
+        ExpenseService,
+        { provide: PrismaService, useValue: prisma },
+        { provide: CashdrawerService, useValue: cashdrawer },
+      ],
     }).compile();
     service = moduleRef.get(ExpenseService);
   });
 
   it("create() menyisipkan business_id dan created_by dari konteks, nominal sebagai Decimal", async () => {
-    prisma.expense.create.mockResolvedValue({});
+    prisma.expense.create.mockResolvedValue(row());
     await service.create("biz-1", "user-1", { amount: 50000.5, description: "Beli galon", expense_date: "2026-10-23" });
 
     const data = prisma.expense.create.mock.calls[0][0].data;
@@ -170,5 +182,60 @@ describe("ExpenseService", () => {
     prisma.expense.updateMany.mockResolvedValue({ count: 0 });
     await expect(service.softDelete("biz-1", "exp-1", actor)).rejects.toThrow(NotFoundException);
     expect(prisma.auditLog.create).not.toHaveBeenCalled();
+  });
+
+  it("create() dibayar dari laci mencatat kas keluar di transaksi yang sama", async () => {
+    prisma.expense.create.mockResolvedValue(row());
+    prisma.expense.findFirst.mockResolvedValue(row({ cash_movements: fromDrawer }));
+    const result = await service.create("biz-1", "user-1", {
+      amount: 50000,
+      outlet_id: "outlet-1",
+      paid_from_drawer: true,
+    });
+
+    expect(prisma.expense.create.mock.calls[0][0].data).not.toHaveProperty("paid_from_drawer");
+    expect(cashdrawer.payExpense).toHaveBeenCalledWith(
+      prisma,
+      expect.objectContaining({ business_id: "biz-1", outlet_id: "outlet-1", expense_id: "exp-1", label: "Token" }),
+    );
+    expect(result.drawer).toEqual({ amount: "50000.00", shift_open: true });
+  });
+
+  it("create() tanpa centang laci tidak menyentuh kas; dengan centang wajib ada outlet", async () => {
+    prisma.expense.create.mockResolvedValue(row());
+    await service.create("biz-1", "user-1", { amount: 50000, outlet_id: "outlet-1" });
+    expect(cashdrawer.payExpense).not.toHaveBeenCalled();
+
+    await expect(service.create("biz-1", "user-1", { amount: 1000, paid_from_drawer: true })).rejects.toThrow(
+      BadRequestException,
+    );
+    expect(prisma.expense.create).toHaveBeenCalledTimes(1);
+  });
+
+  it("update() menyamakan kas laci hanya bila nominal pengeluaran dari laci berubah", async () => {
+    prisma.expense.findFirst.mockResolvedValue(row({ cash_movements: fromDrawer }));
+    prisma.expense.update.mockResolvedValue(row({ description: "Baru", cash_movements: fromDrawer }));
+    await service.update("biz-1", "exp-1", { description: "Baru" }, actor);
+    expect(cashdrawer.correctExpense).not.toHaveBeenCalled();
+
+    prisma.expense.update.mockResolvedValue(row({ amount: new Prisma.Decimal("30000"), cash_movements: fromDrawer }));
+    await service.update("biz-1", "exp-1", { amount: 30000 }, actor);
+    expect(cashdrawer.correctExpense.mock.calls[0][1].target.toString()).toBe("30000");
+  });
+
+  it("softDelete() pengeluaran dari laci mengembalikan kasnya (target 0)", async () => {
+    prisma.expense.findFirst.mockResolvedValue(row({ cash_movements: fromDrawer }));
+    await service.softDelete("biz-1", "exp-1", actor);
+
+    expect(cashdrawer.correctExpense.mock.calls[0][1].target.toString()).toBe("0");
+  });
+
+  it("respons tidak membocorkan path nota", async () => {
+    prisma.expense.findFirst.mockResolvedValue(row({ receipt_url: ".receipts/biz-1/a.jpg" }));
+    const result = await service.getOne("biz-1", "exp-1");
+
+    expect(result).not.toHaveProperty("receipt_url");
+    expect(result).not.toHaveProperty("cash_movements");
+    expect(result).toMatchObject({ has_receipt: true, drawer: null });
   });
 });

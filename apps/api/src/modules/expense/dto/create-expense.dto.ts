@@ -1,4 +1,4 @@
-import { IsDateString, IsNumber, IsOptional, IsPositive, IsString, IsUUID } from "class-validator";
+import { IsBoolean, IsDateString, IsNumber, IsOptional, IsPositive, IsString, IsUUID } from "class-validator";
 
 export class CreateExpenseDto {
   @IsOptional()
@@ -21,7 +21,8 @@ export class CreateExpenseDto {
   @IsDateString()
   expense_date?: string;
 
+  /** true = sekaligus catat Kas Keluar di laci shift yang sedang terbuka. */
   @IsOptional()
-  @IsString()
-  receipt_url?: string;
+  @IsBoolean()
+  paid_from_drawer?: boolean;
 }
