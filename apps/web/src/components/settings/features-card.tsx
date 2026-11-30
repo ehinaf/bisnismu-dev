@@ -1,7 +1,7 @@
 "use client";
 
 import { SkeletonRegion, SkeletonRows } from "@/components/ui/skeleton";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select } from "@/components/ui/select";
 import { apiClient, ApiError } from "@/lib/api-client";
@@ -50,7 +50,14 @@ const FEATURES: Array<{ key: FeatureKey; label: string; hint: string }> = [
 export function FeaturesCard() {
   const settings = useSettingsStore((s) => s.settings);
   const setSettings = useSettingsStore((s) => s.setSettings);
+  const load = useSettingsStore((s) => s.load);
   const [saving, setSaving] = useState<SettingKey | null>(null);
+
+  // Ambil ulang saat halaman dibuka: salinan di store dimuat sekali di layout dan
+  // bisa tertinggal (diubah dari perangkat lain, atau server baru diperbarui).
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   async function save(key: SettingKey, patch: Partial<BusinessSettings>) {
     if (!settings) return;
@@ -107,7 +114,7 @@ export function FeaturesCard() {
                       />
                     </button>
                   </div>
-                  {f.key === "enable_kasbon" && on && (
+                  {f.key === "enable_kasbon" && on && typeof settings.kasbon_due_days === "number" && (
                     <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-dashed border-border px-4 py-3">
                       <label htmlFor="kasbon-due-days" className="min-w-0">
                         <span className="block text-sm font-medium">Jatuh tempo kasbon</span>
