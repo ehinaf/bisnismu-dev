@@ -254,4 +254,55 @@ describe("InventoryService", () => {
       expect(prisma.inventory.update).not.toHaveBeenCalled();
     });
   });
+
+  describe("movementHistory", () => {
+    function stubHistory() {
+      const stockMovement = {
+        findMany: jest.fn().mockResolvedValue([]),
+        count: jest.fn().mockResolvedValue(120),
+        groupBy: jest.fn().mockResolvedValue([{ created_by: "user-1" }, { created_by: null }]),
+      };
+      const business = { findUnique: jest.fn().mockResolvedValue({ timezone: "Asia/Jakarta" }) };
+      const user = { findMany: jest.fn().mockResolvedValue([{ id: "user-1", name: "Ani" }]) };
+      Object.assign(prisma, { stockMovement, business, user });
+      return { stockMovement, user };
+    }
+
+    it("membatasi ke outlet & business, memakai batas hari zona usaha, dan memaginasi", async () => {
+      const { stockMovement, user } = stubHistory();
+      const result = await service.movementHistory("biz-1", {
+        outlet_id: "outlet-1",
+        from: "2026-11-01",
+        to: "2026-11-02",
+        q: "kopi large",
+        user_id: "user-1",
+        page: 3,
+        page_size: 25,
+      });
+
+      const args = stockMovement.findMany.mock.calls[0][0];
+      expect(args.where.inventory.outlet_id).toBe("outlet-1");
+      expect(args.where.inventory.item).toEqual({ business_id: "biz-1" });
+      expect(args.where.inventory.AND).toHaveLength(2);
+      // 00.00 WIB 1 Nov sampai sebelum 00.00 WIB 3 Nov.
+      expect(args.where.created_at).toEqual({
+        gte: new Date("2026-10-31T17:00:00.000Z"),
+        lt: new Date("2026-11-02T17:00:00.000Z"),
+      });
+      expect(args.where.created_by).toBe("user-1");
+      expect(args).toMatchObject({ skip: 50, take: 25 });
+      // Pilihan petugas tidak ikut tersaring oleh petugas yang sedang dipilih.
+      expect(stockMovement.groupBy.mock.calls[0][0].where.created_by).toBeUndefined();
+      expect(user.findMany.mock.calls[0][0].where).toEqual({ id: { in: ["user-1"] }, business_id: "biz-1" });
+      expect(result).toMatchObject({ total: 120, page: 3, page_size: 25, actors: [{ id: "user-1", name: "Ani" }] });
+    });
+
+    it("menolak outlet milik tenant lain", async () => {
+      const { stockMovement } = stubHistory();
+      prisma.outlet.findFirst.mockResolvedValue(null);
+
+      await expect(service.movementHistory("biz-1", { outlet_id: "outlet-x" })).rejects.toThrow(NotFoundException);
+      expect(stockMovement.findMany).not.toHaveBeenCalled();
+    });
+  });
 });

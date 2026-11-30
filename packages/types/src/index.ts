@@ -514,6 +514,23 @@ export interface StockMovementRow {
   creator: { name: string } | null;
 }
 
+// GET /inventory/movements/history — satu halaman riwayat stok outlet.
+export interface StockHistoryPage {
+  rows: Array<
+    Omit<StockMovementRow, "inventory"> & {
+      inventory: {
+        item: { name: string; sku: string | null; unit: { symbol: string } | null };
+        variant: { name: string } | null;
+      };
+    }
+  >;
+  total: number;
+  page: number;
+  page_size: number;
+  /** Petugas yang punya pergerakan pada rentang & filter ini. */
+  actors: Array<{ id: string; name: string }>;
+}
+
 export type StockTransferStatus = "draft" | "sent" | "received" | "cancelled";
 
 export interface StockTransfer {

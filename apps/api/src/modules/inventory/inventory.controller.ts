@@ -12,6 +12,7 @@ import { StockOpnameService } from "./stock-opname.service";
 import { CreateStockOpnameDto } from "./dto/create-stock-opname.dto";
 import { UpdateStockOpnameDto } from "./dto/update-stock-opname.dto";
 import { AdjustInventoryDto } from "./dto/adjust-inventory.dto";
+import { MovementHistoryQueryDto } from "./dto/movement-history-query.dto";
 import { OutletQueryDto } from "./dto/outlet-query.dto";
 import { UpdateReorderLevelDto } from "./dto/update-reorder-level.dto";
 
@@ -37,6 +38,13 @@ export class InventoryController {
   @Get("movements")
   movements(@CurrentUser() user: JwtPayload, @Query() query: OutletQueryDto) {
     return this.inventoryService.movements(user.business_id, query.outlet_id, query.item_id);
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles("owner", "admin", "manager")
+  @Get("movements/history")
+  movementHistory(@CurrentUser() user: JwtPayload, @Query() query: MovementHistoryQueryDto) {
+    return this.inventoryService.movementHistory(user.business_id, query);
   }
 
   @UseGuards(RolesGuard)

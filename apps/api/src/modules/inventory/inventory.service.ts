@@ -2,7 +2,9 @@ import { BadRequestException, Injectable, NotFoundException } from "@nestjs/comm
 import { Prisma } from "@bisnismu/db";
 import { PrismaService } from "../../prisma/prisma.service";
 import { AUDIT_ACTIONS, writeAuditLog } from "../../common/audit/audit-log";
+import { nextDate, resolveTimeZone, zonedDayStart } from "../../common/utils/business-time";
 import { AdjustInventoryDto } from "./dto/adjust-inventory.dto";
+import { MovementHistoryQueryDto } from "./dto/movement-history-query.dto";
 import { UpdateReorderLevelDto } from "./dto/update-reorder-level.dto";
 
 interface InventoryLockRow {
@@ -104,6 +106,75 @@ export class InventoryService {
       orderBy: { created_at: "desc" },
       take: 200,
     });
+  }
+
+  /**
+   * Riwayat semua pergerakan satu outlet dengan filter & paginasi. `actors` =
+   * petugas yang punya pergerakan pada rentang & filter lain (untuk pilihan filter).
+   */
+  async movementHistory(business_id: string, query: MovementHistoryQueryDto) {
+    await this.assertOutletInBusiness(business_id, query.outlet_id);
+    const business = await this.prisma.business.findUnique({
+      where: { id: business_id },
+      select: { timezone: true },
+    });
+    const timeZone = resolveTimeZone(business?.timezone);
+    const page = query.page ?? 1;
+    const pageSize = query.page_size ?? 50;
+
+    // Tiap kata harus cocok di nama barang, SKU, atau nama varian ("kopi large").
+    const words = query.q?.trim().split(/\s+/).filter(Boolean) ?? [];
+    const base: Prisma.StockMovementWhereInput = {
+      inventory: {
+        outlet_id: query.outlet_id,
+        item: { business_id },
+        AND: words.map((word) => {
+          const contains = { contains: word, mode: "insensitive" as const };
+          return { OR: [{ item: { name: contains } }, { item: { sku: contains } }, { variant: { name: contains } }] };
+        }),
+      },
+      ...(query.from || query.to
+        ? {
+            created_at: {
+              ...(query.from ? { gte: zonedDayStart(query.from, timeZone) } : {}),
+              ...(query.to ? { lt: zonedDayStart(nextDate(query.to), timeZone) } : {}),
+            },
+          }
+        : {}),
+      ...(query.type ? { movement_type: query.type } : {}),
+    };
+    const where: Prisma.StockMovementWhereInput = { ...base, ...(query.user_id ? { created_by: query.user_id } : {}) };
+
+    const [rows, total, creators] = await Promise.all([
+      this.prisma.stockMovement.findMany({
+        where,
+        include: {
+          inventory: {
+            select: {
+              item: { select: { name: true, sku: true, unit: { select: { symbol: true } } } },
+              variant: { select: { name: true } },
+            },
+          },
+          creator: { select: { name: true } },
+        },
+        orderBy: [{ created_at: "desc" }, { id: "desc" }],
+        skip: (page - 1) * pageSize,
+        take: pageSize,
+      }),
+      this.prisma.stockMovement.count({ where }),
+      this.prisma.stockMovement.groupBy({ by: ["created_by"], where: base }),
+    ]);
+
+    const actorIds = creators.map((c) => c.created_by).filter((id): id is string => id !== null);
+    const actors = actorIds.length
+      ? await this.prisma.user.findMany({
+          where: { id: { in: actorIds }, business_id },
+          select: { id: true, name: true },
+          orderBy: { name: "asc" },
+        })
+      : [];
+
+    return { rows, total, page, page_size: pageSize, actors };
   }
 
   async adjust(business_id: string, userId: string, dto: AdjustInventoryDto, ip: string | null = null) {

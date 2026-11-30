@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeftRight, Boxes, CheckCircle2, Plus, RefreshCw, SearchX, Truck } from "lucide-react";
 import { StockAdjustDialog, type StockMode } from "@/components/stock/stock-adjust-dialog";
 import { StockHistoryModal } from "@/components/stock/stock-history-modal";
+import { StockMovementsPanel } from "@/components/stock/stock-movements-panel";
 import { AvatarBlock } from "@/components/ui/avatar-block";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -18,6 +19,7 @@ import { SearchInput } from "@/components/ui/search-input";
 import { Select } from "@/components/ui/select";
 import { SkeletonStatCards } from "@/components/ui/skeleton";
 import { StatCard } from "@/components/ui/stat-card";
+import { Tabs } from "@/components/ui/tabs";
 import { Tooltip } from "@/components/ui/tooltip";
 import { apiClient, ApiError } from "@/lib/api-client";
 import { useLowStockCount } from "@/lib/hooks/use-low-stock-count";
@@ -47,6 +49,7 @@ export default function StockPage() {
   const ready = useManagementGuard();
   const outlet = useActiveOutlet();
   const { refresh: refreshLowStock } = useLowStockCount();
+  const [tab, setTab] = useState("stock");
   const [rows, setRows] = useState<InventoryRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -241,153 +244,168 @@ export default function StockPage() {
         }
       />
 
-      {error && <ErrorBanner message={error} onRetry={() => void load()} />}
+      <Tabs
+        items={[
+          { value: "stock", label: "Stok" },
+          { value: "history", label: "Riwayat" },
+        ]}
+        value={tab}
+        onChange={setTab}
+      />
 
-      {loading ? (
-        <>
-          <SkeletonStatCards count={4} className="lg:grid-cols-4" />
-          <DataTableSkeleton label="Memuat stok" />
-        </>
-      ) : rows.length === 0 ? (
-        !error && (
-          <EmptyState
-            icon={Boxes}
-            title="Belum ada produk yang melacak stok"
-            description="Tambahkan produk di menu Produk dengan pilihan lacak stok aktif."
-            action={
-              <Link href="/catalog" className={cn(buttonVariants({ size: "sm" }), "rounded-lg")}>
-                Buka Produk
-              </Link>
-            }
-          />
-        )
+      {tab === "history" ? (
+        outlet && <StockMovementsPanel key={outlet.id} outletId={outlet.id} />
       ) : (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            <StatCard
-              label="Dilacak"
-              value={String(counts.all)}
-              hint="Produk & varian di outlet ini"
-              {...cardFilter("all")}
-            />
-            <StatCard
-              label="Stok aman"
-              value={String(counts.ok)}
-              hint="Di atas batas minimum"
-              {...cardFilter("ok")}
-            />
-            <StatCard
-              label="Menipis"
-              value={String(counts.low)}
-              hint={counts.low ? "Sudah menyentuh batas minimum" : "Tidak ada"}
-              {...cardFilter("low")}
-            />
-            <StatCard
-              {...cardFilter("out")}
-              label="Habis"
-              value={String(counts.out)}
-              hint={counts.out ? "Tidak bisa dijual di kasir" : "Tidak ada"}
-              accent={counts.out ? "negative" : undefined}
-            />
-          </div>
+          {error && <ErrorBanner message={error} onRetry={() => void load()} />}
 
-          <div className="flex flex-wrap items-center gap-3">
-            <SearchInput
-              value={query}
-              onChange={setQuery}
-              label="Cari produk"
-              placeholder="Cari nama, varian, atau SKU…"
-              className="w-full sm:w-auto sm:min-w-[16rem] sm:flex-1 xl:max-w-[26rem]"
-            />
-            <div className="flex w-full gap-2 sm:ml-auto sm:w-auto">
-              <Select
-                aria-label="Urutkan"
-                value={sort}
-                onChange={(e) => setSort(e.target.value as Sort)}
-                className="h-10 rounded-xl sm:w-52"
-              >
-                <option value="name">Nama A–Z</option>
-                <option value="qty_asc">Stok paling sedikit</option>
-                <option value="qty_desc">Stok paling banyak</option>
-                <option value="updated">Baru berubah</option>
-              </Select>
-              <Tooltip content="Muat ulang stok">
-                <Button
-                  variant="outline"
-                  size="icon"
-                  className="shrink-0 rounded-xl"
-                  aria-label="Muat ulang stok"
-                  disabled={refreshing}
-                  onClick={reloadStock}
-                >
-                  <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />
-                </Button>
-              </Tooltip>
-            </div>
-            <FilterChips
-              className="w-full"
-              label="Filter stok"
-              value={filter}
-              onChange={setFilter}
-              options={[
-                { value: "all", label: "Semua", count: counts.all },
-                { value: "restock", label: "Perlu restok", count: counts.restock },
-                { value: "low", label: "Menipis", count: counts.low },
-                { value: "out", label: "Habis", count: counts.out },
-                { value: "ok", label: "Aman", count: counts.ok },
-              ]}
-            />
-          </div>
-
-          {visible.length === 0 ? (
-            <EmptyState
-              icon={!query && filter !== "all" && filter !== "ok" ? CheckCircle2 : SearchX}
-              title={!query && filter === "restock" ? "Semua stok aman" : "Tidak ada stok yang cocok"}
-              description={
-                !query && filter === "restock"
-                  ? "Tidak ada produk yang menipis atau habis."
-                  : "Ubah kata kunci atau filter."
-              }
-              action={
-                <Button size="sm" variant="outline" onClick={resetFilters}>
-                  Reset filter
-                </Button>
-              }
-            />
+          {loading ? (
+            <>
+              <SkeletonStatCards count={4} className="lg:grid-cols-4" />
+              <DataTableSkeleton label="Memuat stok" />
+            </>
+          ) : rows.length === 0 ? (
+            !error && (
+              <EmptyState
+                icon={Boxes}
+                title="Belum ada produk yang melacak stok"
+                description="Tambahkan produk di menu Produk dengan pilihan lacak stok aktif."
+                action={
+                  <Link href="/catalog" className={cn(buttonVariants({ size: "sm" }), "rounded-lg")}>
+                    Buka Produk
+                  </Link>
+                }
+              />
+            )
           ) : (
-            <DataTable
-              label="Daftar stok"
-              columns={columns}
-              rows={visible}
-              rowKey={(r) => r.id}
-              rowLabel={rowName}
-              onRowClick={openAdjust}
-              actions={(r) => [
-                { label: "Barang masuk", onSelect: () => openAdjust(r, "in") },
-                ...(Number(r.quantity_on_hand) > 0
-                  ? [{ label: "Barang keluar", onSelect: () => openAdjust(r, "out") }]
-                  : []),
-                { label: "Hitung ulang", onSelect: () => openAdjust(r, "count") },
-                { label: "Riwayat stok", onSelect: () => setHistoryRow(r) },
-              ]}
-              mobile={(r) => (
-                <span className="flex items-center justify-between gap-3">
-                  {identity(r)}
-                  <span className="flex shrink-0 flex-col items-end gap-1 text-sm">
-                    {quantity(r)}
-                    {stockStatus(r) !== "ok" && statusMark(r)}
-                  </span>
-                </span>
-              )}
-              footer={
-                <ResultCount
-                  shown={visible.length}
-                  total={rows.length}
-                  noun="baris stok"
-                  onReset={filtered ? resetFilters : undefined}
+            <>
+              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <StatCard
+                  label="Dilacak"
+                  value={String(counts.all)}
+                  hint="Produk & varian di outlet ini"
+                  {...cardFilter("all")}
                 />
-              }
-            />
+                <StatCard
+                  label="Stok aman"
+                  value={String(counts.ok)}
+                  hint="Di atas batas minimum"
+                  {...cardFilter("ok")}
+                />
+                <StatCard
+                  label="Menipis"
+                  value={String(counts.low)}
+                  hint={counts.low ? "Sudah menyentuh batas minimum" : "Tidak ada"}
+                  {...cardFilter("low")}
+                />
+                <StatCard
+                  {...cardFilter("out")}
+                  label="Habis"
+                  value={String(counts.out)}
+                  hint={counts.out ? "Tidak bisa dijual di kasir" : "Tidak ada"}
+                  accent={counts.out ? "negative" : undefined}
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3">
+                <SearchInput
+                  value={query}
+                  onChange={setQuery}
+                  label="Cari produk"
+                  placeholder="Cari nama, varian, atau SKU…"
+                  className="w-full sm:w-auto sm:min-w-[16rem] sm:flex-1 xl:max-w-[26rem]"
+                />
+                <div className="flex w-full gap-2 sm:ml-auto sm:w-auto">
+                  <Select
+                    aria-label="Urutkan"
+                    value={sort}
+                    onChange={(e) => setSort(e.target.value as Sort)}
+                    className="h-10 rounded-xl sm:w-52"
+                  >
+                    <option value="name">Nama A–Z</option>
+                    <option value="qty_asc">Stok paling sedikit</option>
+                    <option value="qty_desc">Stok paling banyak</option>
+                    <option value="updated">Baru berubah</option>
+                  </Select>
+                  <Tooltip content="Muat ulang stok">
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      className="shrink-0 rounded-xl"
+                      aria-label="Muat ulang stok"
+                      disabled={refreshing}
+                      onClick={reloadStock}
+                    >
+                      <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />
+                    </Button>
+                  </Tooltip>
+                </div>
+                <FilterChips
+                  className="w-full"
+                  label="Filter stok"
+                  value={filter}
+                  onChange={setFilter}
+                  options={[
+                    { value: "all", label: "Semua", count: counts.all },
+                    { value: "restock", label: "Perlu restok", count: counts.restock },
+                    { value: "low", label: "Menipis", count: counts.low },
+                    { value: "out", label: "Habis", count: counts.out },
+                    { value: "ok", label: "Aman", count: counts.ok },
+                  ]}
+                />
+              </div>
+
+              {visible.length === 0 ? (
+                <EmptyState
+                  icon={!query && filter !== "all" && filter !== "ok" ? CheckCircle2 : SearchX}
+                  title={!query && filter === "restock" ? "Semua stok aman" : "Tidak ada stok yang cocok"}
+                  description={
+                    !query && filter === "restock"
+                      ? "Tidak ada produk yang menipis atau habis."
+                      : "Ubah kata kunci atau filter."
+                  }
+                  action={
+                    <Button size="sm" variant="outline" onClick={resetFilters}>
+                      Reset filter
+                    </Button>
+                  }
+                />
+              ) : (
+                <DataTable
+                  label="Daftar stok"
+                  columns={columns}
+                  rows={visible}
+                  rowKey={(r) => r.id}
+                  rowLabel={rowName}
+                  onRowClick={openAdjust}
+                  actions={(r) => [
+                    { label: "Barang masuk", onSelect: () => openAdjust(r, "in") },
+                    ...(Number(r.quantity_on_hand) > 0
+                      ? [{ label: "Barang keluar", onSelect: () => openAdjust(r, "out") }]
+                      : []),
+                    { label: "Hitung ulang", onSelect: () => openAdjust(r, "count") },
+                    { label: "Riwayat stok", onSelect: () => setHistoryRow(r) },
+                  ]}
+                  mobile={(r) => (
+                    <span className="flex items-center justify-between gap-3">
+                      {identity(r)}
+                      <span className="flex shrink-0 flex-col items-end gap-1 text-sm">
+                        {quantity(r)}
+                        {stockStatus(r) !== "ok" && statusMark(r)}
+                      </span>
+                    </span>
+                  )}
+                  footer={
+                    <ResultCount
+                      shown={visible.length}
+                      total={rows.length}
+                      noun="baris stok"
+                      onReset={filtered ? resetFilters : undefined}
+                    />
+                  }
+                />
+              )}
+            </>
           )}
         </>
       )}
