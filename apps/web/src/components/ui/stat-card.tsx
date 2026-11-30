@@ -6,6 +6,7 @@ export function StatCard({
   label,
   value,
   hint,
+  badge,
   accent,
   onClick,
   active = false,
@@ -14,6 +15,8 @@ export function StatCard({
   value: string;
   /** Konteks singkat, mis. "Rata-rata Rp 25.000 per transaksi". */
   hint?: string;
+  /** Penanda kecil di samping label, mis. perubahan terhadap periode sebelumnya. */
+  badge?: React.ReactNode;
   accent?: "positive" | "negative";
   /** Bila diisi, kartu menjadi tombol (mis. memfilter daftar di bawahnya). */
   onClick?: () => void;
@@ -30,7 +33,10 @@ export function StatCard({
         active && "border-primary ring-1 ring-primary hover:border-primary",
       )}
     >
-      <span className="text-[13px] font-medium text-muted-foreground">{label}</span>
+      <span className="flex flex-wrap items-center justify-between gap-x-2">
+        <span className="text-[13px] font-medium text-muted-foreground">{label}</span>
+        {badge}
+      </span>
       <span
         className={cn(
           "mt-1.5 block truncate text-xl font-semibold tracking-tight sm:text-2xl",

@@ -10,9 +10,13 @@ describe("ReportService", () => {
     outlet: { findFirst: jest.Mock };
     business: { findUnique: jest.Mock };
     v_daily_sales: { findMany: jest.Mock };
-    expense: { aggregate: jest.Mock; findMany: jest.Mock };
+    expense: { groupBy: jest.Mock; findMany: jest.Mock };
+    expenseCategory: { findMany: jest.Mock };
+    item: { findMany: jest.Mock };
+    transaction: { aggregate: jest.Mock };
     transactionItem: { groupBy: jest.Mock };
     payment: { groupBy: jest.Mock };
+    paymentChannel: { findMany: jest.Mock };
   };
 
   beforeEach(async () => {
@@ -20,9 +24,13 @@ describe("ReportService", () => {
       outlet: { findFirst: jest.fn().mockResolvedValue({ id: "outlet-1", business_id: "biz-1" }) },
       business: { findUnique: jest.fn().mockResolvedValue({ timezone: "Asia/Jakarta" }) },
       v_daily_sales: { findMany: jest.fn() },
-      expense: { aggregate: jest.fn(), findMany: jest.fn() },
+      expense: { groupBy: jest.fn().mockResolvedValue([]), findMany: jest.fn() },
+      expenseCategory: { findMany: jest.fn().mockResolvedValue([]) },
+      item: { findMany: jest.fn().mockResolvedValue([]) },
+      transaction: { aggregate: jest.fn().mockResolvedValue({ _sum: { change_due: null } }) },
       transactionItem: { groupBy: jest.fn() },
       payment: { groupBy: jest.fn() },
+      paymentChannel: { findMany: jest.fn().mockResolvedValue([]) },
     };
     const moduleRef = await Test.createTestingModule({
       providers: [ReportService, { provide: PrismaService, useValue: prisma }],
@@ -74,7 +82,11 @@ describe("ReportService", () => {
           gross_profit: new Prisma.Decimal(120000),
         },
       ]);
-      prisma.expense.aggregate.mockResolvedValue({ _sum: { amount: new Prisma.Decimal(100000) } });
+      prisma.expense.groupBy.mockResolvedValue([
+        { category_id: null, _sum: { amount: new Prisma.Decimal(25000) } },
+        { category_id: "cat-1", _sum: { amount: new Prisma.Decimal(75000) } },
+      ]);
+      prisma.expenseCategory.findMany.mockResolvedValue([{ id: "cat-1", name: "Listrik" }]);
 
       const result = await service.profitLoss("biz-1", { outlet_id: "outlet-1" });
 
@@ -83,6 +95,10 @@ describe("ReportService", () => {
       expect(result.gross_profit.toNumber()).toBe(320000);
       expect(result.total_expenses.toNumber()).toBe(100000);
       expect(result.net_profit.toNumber()).toBe(220000); // 320000 - 100000
+      expect(result.expenses_by_category.map((c) => [c.category_name, c.total_amount.toNumber()])).toEqual([
+        ["Listrik", 75000],
+        ["Tanpa kategori", 25000],
+      ]);
     });
 
     it("net_profit tetap benar walau tidak ada expense sama sekali", async () => {
@@ -95,8 +111,6 @@ describe("ReportService", () => {
           gross_profit: new Prisma.Decimal(50000),
         },
       ]);
-      prisma.expense.aggregate.mockResolvedValue({ _sum: { amount: null } });
-
       const result = await service.profitLoss("biz-1", { outlet_id: "outlet-1" });
 
       expect(result.net_profit.toNumber()).toBe(50000);
@@ -104,28 +118,46 @@ describe("ReportService", () => {
   });
 
   describe("topItems", () => {
-    it("memetakan hasil groupBy ke bentuk item_id/item_name/total_qty/total_revenue", async () => {
-      prisma.transactionItem.groupBy.mockResolvedValue([
-        {
-          item_id: "item-1",
-          item_name_snapshot: "Nasi Goreng",
-          _sum: { quantity: new Prisma.Decimal(10), subtotal: new Prisma.Decimal(200000) },
-        },
-      ]);
+    it("menyertakan satuan dan HPP (Σ modal saat terjual × qty) per produk", async () => {
+      prisma.transactionItem.groupBy
+        .mockResolvedValueOnce([
+          {
+            item_id: "item-1",
+            item_name_snapshot: "Nasi Goreng",
+            _sum: { quantity: new Prisma.Decimal(10), subtotal: new Prisma.Decimal(200000) },
+          },
+        ])
+        // Modal berubah di tengah periode → dua kelompok modal.
+        .mockResolvedValueOnce([
+          {
+            item_id: "item-1",
+            item_name_snapshot: "Nasi Goreng",
+            unit_cost_snapshot: new Prisma.Decimal(8000),
+            _sum: { quantity: new Prisma.Decimal(6) },
+          },
+          {
+            item_id: "item-1",
+            item_name_snapshot: "Nasi Goreng",
+            unit_cost_snapshot: new Prisma.Decimal(9000),
+            _sum: { quantity: new Prisma.Decimal(4) },
+          },
+        ]);
+      prisma.item.findMany.mockResolvedValue([{ id: "item-1", unit: { symbol: "porsi" } }]);
 
-      const result = await service.topItems("biz-1", { outlet_id: "outlet-1", limit: 5 });
+      const [row] = await service.topItems("biz-1", { outlet_id: "outlet-1", limit: 5 });
 
-      expect(result).toEqual([
-        {
-          item_id: "item-1",
-          item_name: "Nasi Goreng",
-          total_qty: expect.objectContaining({}),
-          total_revenue: expect.objectContaining({}),
-        },
-      ]);
-      expect(prisma.transactionItem.groupBy).toHaveBeenCalledWith(
+      expect(row.unit_symbol).toBe("porsi");
+      expect(row.total_cost.toNumber()).toBe(84000); // 6×8000 + 4×9000
+      expect(prisma.transactionItem.groupBy).toHaveBeenNthCalledWith(
+        1,
         expect.objectContaining({ take: 5, orderBy: { _sum: { subtotal: "desc" } } }),
       );
+      // Refund tanpa pengembalian stok tidak boleh mengurangi HPP.
+      expect(prisma.transactionItem.groupBy.mock.calls[1][0].where.OR).toEqual([
+        { refunded_item_id: null },
+        { notes: null },
+      ]);
+      expect(prisma.item.findMany.mock.calls[0][0].where.business_id).toBe("biz-1");
     });
 
     it("`to` mencakup SELURUH hari itu (jam dinding usaha) untuk kolom TIMESTAMPTZ (completed_at)", async () => {
@@ -154,6 +186,38 @@ describe("ReportService", () => {
       const completedAtFilter = prisma.payment.groupBy.mock.calls[0][0].where.transaction.completed_at;
       expect(completedAtFilter.gte.toISOString()).toBe("2026-06-30T16:00:00.000Z");
       expect(completedAtFilter.lt.toISOString()).toBe("2026-07-01T16:00:00.000Z");
+    });
+  });
+
+  describe("paymentMethods", () => {
+    const group = (channel: string, name: string, amount: number, is_receivable = false) => ({
+      payment_channel_id: channel,
+      channel_name_snapshot: name,
+      is_receivable,
+      _sum: { amount: new Prisma.Decimal(amount) },
+      _count: { _all: 2 },
+    });
+
+    it("tunai bersih setelah kembalian, kasbon baris sendiri, jumlah = total penjualan", async () => {
+      prisma.payment.groupBy.mockResolvedValue([
+        group("ch-cash", "Tunai", 150000),
+        group("ch-cash", "Tunai", 40000, true),
+        group("ch-qris", "QRIS", 60000),
+      ]);
+      prisma.paymentChannel.findMany.mockResolvedValue([
+        { id: "ch-cash", channel_type: "cash" },
+        { id: "ch-qris", channel_type: "qris" },
+      ]);
+      prisma.transaction.aggregate.mockResolvedValue({ _sum: { change_due: new Prisma.Decimal(100000) } });
+
+      const result = await service.paymentMethods("biz-1", { outlet_id: "outlet-1" });
+
+      expect(result.map((r) => [r.channel_name, r.channel_type, r.total_amount.toNumber()])).toEqual([
+        ["QRIS", "qris", 60000],
+        ["Tunai", "cash", 50000],
+        ["Kasbon", "receivable", 40000],
+      ]);
+      expect(prisma.transaction.aggregate.mock.calls[0][0].where.business_id).toBe("biz-1");
     });
   });
 });

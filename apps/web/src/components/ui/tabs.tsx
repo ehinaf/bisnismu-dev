@@ -37,7 +37,7 @@ export function Tabs({
               disabled={item.disabled}
               onClick={() => !item.disabled && onChange(item.value)}
               className={cn(
-                "relative shrink-0 whitespace-nowrap px-3 py-2.5 text-sm font-medium transition-colors",
+                "relative shrink-0 whitespace-nowrap px-2.5 py-2.5 text-sm font-medium transition-colors sm:px-3",
                 item.disabled
                   ? "cursor-not-allowed text-muted-foreground/40"
                   : active

@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from "react";
 import { MoreHorizontal } from "lucide-react";
+import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 export interface RowMenuItem {
@@ -13,7 +14,18 @@ export interface RowMenuItem {
 // Menu "⋯" per baris tabel (pola Stripe): aksi sekunder disembunyikan supaya
 // baris tidak penuh tombol. Keyboard: Enter/Spasi/↓ membuka, ↑↓ pindah,
 // Escape/Tab menutup dan fokus kembali ke tombol.
-export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] }) {
+export function RowMenu({
+  label,
+  items,
+  trigger,
+  disabled = false,
+}: {
+  label: string;
+  items: RowMenuItem[];
+  /** Isi tombol pengganti "⋯" — tombolnya jadi tombol biasa (mis. "Ekspor" di header halaman). */
+  trigger?: React.ReactNode;
+  disabled?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -55,7 +67,8 @@ export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] 
       <button
         ref={buttonRef}
         type="button"
-        aria-label={label}
+        aria-label={trigger ? undefined : label}
+        disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
@@ -66,13 +79,17 @@ export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] 
             setOpen(true);
           }
         }}
-        className={cn(
-          "flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
-          "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-          open && "bg-muted text-foreground",
-        )}
+        className={
+          trigger
+            ? buttonVariants({ variant: "outline" })
+            : cn(
+                "flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground",
+                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                open && "bg-muted text-foreground",
+              )
+        }
       >
-        <MoreHorizontal className="h-4 w-4" />
+        {trigger ?? <MoreHorizontal className="h-4 w-4" />}
       </button>
       {open && (
         <div
@@ -81,7 +98,11 @@ export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] 
           role="menu"
           aria-label={label}
           onKeyDown={onMenuKey}
-          className="dropdown-pop absolute right-0 top-full z-50 mt-1 min-w-[11rem] rounded-xl border border-border bg-card p-1 shadow-lg"
+          className={cn(
+            "dropdown-pop absolute top-full z-50 mt-1 rounded-xl border border-border bg-card p-1 shadow-lg",
+            // Tombol header ada di kiri pada ponsel, di kanan mulai sm.
+            trigger ? "left-0 min-w-[15rem] sm:left-auto sm:right-0" : "right-0 min-w-[11rem]",
+          )}
         >
           {items.map((item) => (
             <button

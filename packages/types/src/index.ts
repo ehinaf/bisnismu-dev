@@ -298,12 +298,18 @@ export interface DailySalesRow {
 export interface TopItemRow {
   item_id: string | null;
   item_name: string;
+  /** Satuan produk (kg, pcs); null bila produk tanpa satuan. */
+  unit_symbol: string | null;
   total_qty: string;
   total_revenue: string;
+  /** HPP saat terjual; "0" bila harga modal belum diisi. */
+  total_cost: string;
 }
 
 export interface PaymentMethodRow {
   channel_name: string;
+  /** Jenis kanal; "receivable" = kasbon (uangnya belum diterima). */
+  channel_type: string;
   transaction_count: number;
   total_amount: string;
 }
@@ -315,7 +321,14 @@ export interface ProfitLossSummary {
   total_taxes: string;
   gross_profit: string;
   total_expenses: string;
+  expenses_by_category: ExpenseByCategoryRow[];
   net_profit: string;
+}
+
+export interface ExpenseByCategoryRow {
+  category_id: string | null;
+  category_name: string;
+  total_amount: string;
 }
 
 export interface Customer {
