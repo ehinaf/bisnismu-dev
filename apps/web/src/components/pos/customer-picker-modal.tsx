@@ -17,6 +17,7 @@ import { Label } from "@/components/ui/label";
 import { Modal } from "@/components/ui/modal";
 import { initials } from "@/components/shell/sidebar";
 import { apiClient, ApiError } from "@/lib/api-client";
+import { phoneKey } from "@/lib/customers";
 import { useCartStore } from "@/lib/stores/cart-store";
 import { toast } from "@/lib/stores/toast-store";
 import { cn } from "@/lib/utils";
@@ -127,11 +128,8 @@ export function CustomerPickerModal({
       setFormError("Nama pelanggan wajib diisi.");
       return;
     }
-    const phoneDigits = phone.replace(/\D/g, "");
-    if (
-      phoneDigits &&
-      customers.some((c) => (c.phone ?? "").replace(/\D/g, "") === phoneDigits)
-    ) {
+    const key = phoneKey(phone);
+    if (key && customers.some((c) => phoneKey(c.phone) === key)) {
       setFormError(
         "Nomor HP ini sudah terdaftar — cari pelanggannya di daftar.",
       );

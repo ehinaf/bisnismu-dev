@@ -18,35 +18,50 @@ import { Select } from "@/components/ui/select";
 import { SkeletonStatCards } from "@/components/ui/skeleton";
 import { StatCard } from "@/components/ui/stat-card";
 import { apiClient, ApiError } from "@/lib/api-client";
+import { dateOf, daysSince, INACTIVE_DAYS, relativeDay } from "@/lib/customers";
 import { formatCurrency } from "@/lib/format";
 import { useManagementGuard } from "@/lib/hooks/use-management-guard";
 import { addMoney, decimal, roundRupiah } from "@/lib/money";
+import { receivableReminder } from "@/lib/receivables";
 import { toast } from "@/lib/stores/toast-store";
-import { toWhatsAppNumber } from "@/lib/whatsapp";
-import type { Customer } from "@/lib/types";
+import { cn } from "@/lib/utils";
+import { toWhatsAppNumber, whatsAppLink } from "@/lib/whatsapp";
+import type { Customer, CustomerListRow } from "@/lib/types";
 
-type Filter = "all" | "returning" | "credit" | "new";
-type Sort = "name" | "spent" | "visits" | "points";
+type Filter = "all" | "debt" | "overdue" | "inactive" | "credit";
+type Sort = "name" | "debt" | "recent" | "spent" | "visits" | "points";
 
 const customerName = (c: Customer) => c.name ?? c.phone ?? "(tanpa nama)";
+const hasDebt = (c: CustomerListRow) => Number(c.receivable_outstanding) > 0;
+const isOverdue = (c: CustomerListRow) => Number(c.receivable_overdue) > 0;
+const isInactive = (c: CustomerListRow) => !!c.last_visit_at && daysSince(c.last_visit_at) > INACTIVE_DAYS;
 
-function matches(c: Customer, filter: Filter) {
-  if (filter === "returning") return c.visit_count >= 2;
+function matches(c: CustomerListRow, filter: Filter) {
+  if (filter === "debt") return hasDebt(c);
+  if (filter === "overdue") return isOverdue(c);
+  if (filter === "inactive") return isInactive(c);
   if (filter === "credit") return Number(c.credit_limit) > 0;
-  if (filter === "new") return c.visit_count === 0;
   return true;
+}
+
+/** Keterangan di bawah sisa kasbon: lewat tempo, jatuh tempo, atau umur kasbon tertua. */
+function debtNote(c: CustomerListRow) {
+  if (isOverdue(c)) return `Lewat tempo ${formatCurrency(c.receivable_overdue)}`;
+  if (c.receivable_next_due_date) return `Jatuh tempo ${dateOf(c.receivable_next_due_date)}`;
+  const days = c.receivable_oldest_at ? daysSince(c.receivable_oldest_at) : 0;
+  return days > 0 ? `Sejak ${days} hari lalu` : "Sejak hari ini";
 }
 
 export default function CustomersPage() {
   const router = useRouter();
   const ready = useManagementGuard();
 
-  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [customers, setCustomers] = useState<CustomerListRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const [editor, setEditor] = useState<{ customer: Customer | null } | null>(null);
-  const [pendingDelete, setPendingDelete] = useState<Customer | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<CustomerListRow | null>(null);
   const [deleting, setDeleting] = useState(false);
 
   const [query, setQuery] = useState("");
@@ -56,7 +71,7 @@ export default function CustomersPage() {
   const load = useCallback(async () => {
     setError(null);
     try {
-      setCustomers(await apiClient.get<Customer[]>("/customers"));
+      setCustomers(await apiClient.get<CustomerListRow[]>("/customers"));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal memuat pelanggan.");
     } finally {
@@ -90,12 +105,12 @@ export default function CustomersPage() {
     const buyers = customers.filter((c) => c.visit_count > 0).length;
     return {
       spent,
-      buyers,
       averageSpent: buyers ? roundRupiah(decimal(spent).dividedBy(buyers)) : 0,
-      returning: customers.filter((c) => matches(c, "returning")).length,
-      points: customers.reduce((sum, c) => sum + c.loyalty_points, 0),
-      withCredit: customers.filter((c) => matches(c, "credit")).length,
-      creditTotal: addMoney(...customers.map((c) => c.credit_limit)),
+      recent: customers.filter((c) => c.last_visit_at && daysSince(c.last_visit_at) <= INACTIVE_DAYS).length,
+      debt: addMoney(...customers.map((c) => c.receivable_outstanding)),
+      debtors: customers.filter(hasDebt).length,
+      overdue: addMoney(...customers.map((c) => c.receivable_overdue)),
+      overdueDebtors: customers.filter(isOverdue).length,
     };
   }, [customers]);
 
@@ -107,11 +122,19 @@ export default function CustomersPage() {
     // Daftar dari server sudah urut nama.
     if (sort === "name") return filtered;
     return [...filtered].sort((a, b) => {
+      if (sort === "debt") return decimal(b.receivable_outstanding).comparedTo(a.receivable_outstanding);
+      if (sort === "recent") return (b.last_visit_at ?? "").localeCompare(a.last_visit_at ?? "");
       if (sort === "spent") return decimal(b.total_spent).comparedTo(a.total_spent);
       if (sort === "visits") return b.visit_count - a.visit_count;
       return b.loyalty_points - a.loyalty_points;
     });
   }, [customers, query, filter, sort]);
+
+  // Memilih filter utang langsung mengurutkan dari yang terbesar.
+  function applyFilter(next: Filter) {
+    setFilter(next);
+    if (next === "debt" || next === "overdue") setSort("debt");
+  }
 
   const filtered = query.trim() !== "" || filter !== "all";
   function resetFilters() {
@@ -119,7 +142,7 @@ export default function CustomersPage() {
     setFilter("all");
   }
 
-  const identity = (c: Customer) => (
+  const identity = (c: CustomerListRow) => (
     <span className="flex min-w-0 items-center gap-3">
       <AvatarBlock name={customerName(c)} seed={c.id} round />
       <span className="min-w-0">
@@ -131,39 +154,49 @@ export default function CustomersPage() {
     </span>
   );
 
-  const columns: Array<Column<Customer>> = [
+  const none = <span className="text-muted-foreground">—</span>;
+
+  // `short` (daftar HP): tanpa nominal lewat tempo supaya nama tidak terpotong.
+  const debt = (c: CustomerListRow, short = false) => (
+    <span className="block">
+      <span className="block font-semibold">{formatCurrency(c.receivable_outstanding)}</span>
+      <span className={cn("block text-xs", isOverdue(c) ? "font-medium text-destructive" : "text-muted-foreground")}>
+        {short && isOverdue(c) ? "Lewat tempo" : debtNote(c)}
+      </span>
+    </span>
+  );
+
+  const columns: Array<Column<CustomerListRow>> = [
     { key: "name", header: "Pelanggan", cell: identity },
-    { key: "visits", header: "Kunjungan", align: "right", from: "lg", cell: (c) => `${c.visit_count}×` },
+    {
+      key: "last",
+      header: "Terakhir datang",
+      from: "lg",
+      cell: (c) => (c.last_visit_at ? relativeDay(c.last_visit_at) : none),
+    },
+    { key: "visits", header: "Kunjungan", align: "right", from: "xl", cell: (c) => `${c.visit_count}×` },
     {
       key: "points",
       header: "Poin",
       align: "right",
-      from: "lg",
+      from: "2xl",
       cell: (c) => c.loyalty_points.toLocaleString("id-ID"),
     },
-    {
-      key: "credit",
-      header: "Limit kasbon",
-      align: "right",
-      from: "xl",
-      cell: (c) =>
-        Number(c.credit_limit) > 0 ? formatCurrency(c.credit_limit) : <span className="text-muted-foreground">—</span>,
-    },
-    {
-      key: "spent",
-      header: "Total belanja",
-      align: "right",
-      cell: (c) => <span className="font-semibold">{formatCurrency(c.total_spent)}</span>,
-    },
+    { key: "debt", header: "Sisa kasbon", align: "right", cell: (c) => (hasDebt(c) ? debt(c) : none) },
+    { key: "spent", header: "Total belanja", align: "right", cell: (c) => formatCurrency(c.total_spent) },
   ];
 
-  function rowActions(c: Customer) {
+  function rowActions(c: CustomerListRow) {
     const wa = toWhatsAppNumber(c.phone);
+    const chat = hasDebt(c)
+      ? {
+          label: "Ingatkan kasbon",
+          url: whatsAppLink(receivableReminder(c.name, c.receivable_outstanding), c.phone),
+        }
+      : { label: "Chat WhatsApp", url: `https://wa.me/${wa}` };
     return [
-      { label: "Detail & kasbon", onSelect: () => router.push(`/customers/${c.id}`) },
-      ...(wa
-        ? [{ label: "Chat WhatsApp", onSelect: () => window.open(`https://wa.me/${wa}`, "_blank", "noopener") }]
-        : []),
+      { label: "Detail & riwayat", onSelect: () => router.push(`/customers/${c.id}`) },
+      ...(wa ? [{ label: chat.label, onSelect: () => window.open(chat.url, "_blank", "noopener") }] : []),
       { label: "Ubah", onSelect: () => openForm(c) },
       { label: "Hapus", onSelect: () => setPendingDelete(c), destructive: true },
     ];
@@ -209,20 +242,31 @@ export default function CustomersPage() {
             <StatCard
               label="Pelanggan"
               value={customers.length.toLocaleString("id-ID")}
-              hint={`${stats.returning} sudah belanja lebih dari sekali`}
+              hint={`${stats.recent} datang dalam ${INACTIVE_DAYS} hari terakhir`}
+            />
+            <StatCard
+              label="Kasbon belum lunas"
+              value={formatCurrency(stats.debt)}
+              hint={stats.debtors ? `${stats.debtors} pelanggan masih berutang` : "Tidak ada yang berutang"}
+              onClick={() => applyFilter(filter === "debt" ? "all" : "debt")}
+              active={filter === "debt"}
+            />
+            <StatCard
+              label="Lewat jatuh tempo"
+              value={formatCurrency(stats.overdue)}
+              hint={stats.overdueDebtors ? `${stats.overdueDebtors} pelanggan perlu diingatkan` : "Tidak ada"}
+              accent={stats.overdueDebtors ? "negative" : undefined}
+              onClick={() => applyFilter(filter === "overdue" ? "all" : "overdue")}
+              active={filter === "overdue"}
             />
             <StatCard
               label="Total belanja"
               value={formatCurrency(stats.spent)}
               hint={
-                stats.buyers ? `Rata-rata ${formatCurrency(stats.averageSpent)} per pelanggan` : "Belum ada belanja"
+                stats.averageSpent
+                  ? `Rata-rata ${formatCurrency(stats.averageSpent)} per pelanggan`
+                  : "Belum ada belanja"
               }
-            />
-            <StatCard label="Poin beredar" value={stats.points.toLocaleString("id-ID")} hint="Belum ditukar" />
-            <StatCard
-              label="Boleh kasbon"
-              value={String(stats.withCredit)}
-              hint={stats.withCredit ? `Total limit ${formatCurrency(stats.creditTotal)}` : "Belum ada limit diberikan"}
             />
           </div>
 
@@ -241,6 +285,8 @@ export default function CustomersPage() {
               className="h-10 rounded-xl sm:ml-auto sm:w-52"
             >
               <option value="name">Nama A–Z</option>
+              <option value="debt">Kasbon terbesar</option>
+              <option value="recent">Terakhir datang</option>
               <option value="spent">Belanja terbanyak</option>
               <option value="visits">Paling sering datang</option>
               <option value="points">Poin terbanyak</option>
@@ -249,13 +295,14 @@ export default function CustomersPage() {
               className="w-full"
               label="Filter pelanggan"
               value={filter}
-              onChange={setFilter}
+              onChange={applyFilter}
               options={(
                 [
                   ["all", "Semua"],
-                  ["returning", "Langganan"],
+                  ["debt", "Punya kasbon"],
+                  ["overdue", "Lewat tempo"],
+                  ["inactive", "Lama tidak datang"],
                   ["credit", "Boleh kasbon"],
-                  ["new", "Belum belanja"],
                 ] as const
               ).map(([value, label]) => ({
                 value,
@@ -288,7 +335,13 @@ export default function CustomersPage() {
               mobile={(c) => (
                 <span className="flex items-center justify-between gap-3">
                   {identity(c)}
-                  <span className="shrink-0 text-sm font-semibold tabular-nums">{formatCurrency(c.total_spent)}</span>
+                  <span className="shrink-0 text-right text-sm tabular-nums">
+                    {hasDebt(c) ? (
+                      debt(c, true)
+                    ) : (
+                      <span className="font-semibold">{formatCurrency(c.total_spent)}</span>
+                    )}
+                  </span>
                 </span>
               )}
               footer={
@@ -309,13 +362,25 @@ export default function CustomersPage() {
       )}
 
       <ConfirmDialog
-        open={!!pendingDelete}
+        open={!!pendingDelete && !hasDebt(pendingDelete)}
         title="Hapus pelanggan?"
         description={`"${pendingDelete ? customerName(pendingDelete) : ""}" akan dihapus dari daftar pelanggan.`}
         confirmLabel="Hapus"
         destructive
         busy={deleting}
         onConfirm={() => void handleDelete()}
+        onClose={() => setPendingDelete(null)}
+      />
+      <ConfirmDialog
+        open={!!pendingDelete && hasDebt(pendingDelete)}
+        title="Kasbon belum lunas"
+        description={
+          pendingDelete
+            ? `${customerName(pendingDelete)} masih punya kasbon ${formatCurrency(pendingDelete.receivable_outstanding)}. Lunasi dulu sebelum menghapus pelanggan ini.`
+            : ""
+        }
+        confirmLabel="Lihat kasbon"
+        onConfirm={() => pendingDelete && router.push(`/customers/${pendingDelete.id}`)}
         onClose={() => setPendingDelete(null)}
       />
     </Page>

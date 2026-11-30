@@ -15,7 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Badge, type BadgeProps } from "@/components/ui/badge";
+import { Badge } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
 import { Kbd } from "@/components/ui/kbd";
 import { Page } from "@/components/ui/page";
@@ -28,25 +28,12 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { apiClient, ApiError } from "@/lib/api-client";
 import { localIsoDate, todayIso } from "@/lib/dates";
 import { formatCurrency } from "@/lib/format";
+import { TRANSACTION_STATUS_LABEL, TRANSACTION_STATUS_VARIANT } from "@/lib/transaction-status";
 import { shortOrderNumber } from "@/lib/held-orders";
 import { addMoney } from "@/lib/money";
 import { useActiveOutlet } from "@/lib/stores/outlet-store";
 import { cn } from "@/lib/utils";
 import type { TransactionHistoryRow, TransactionStatus } from "@/lib/types";
-
-const STATUS_LABEL: Partial<Record<TransactionStatus, string>> = {
-  completed: "Selesai",
-  void: "Dibatalkan",
-  refunded: "Direfund",
-  partially_refunded: "Refund sebagian",
-};
-
-const STATUS_VARIANT: Partial<Record<TransactionStatus, BadgeProps["variant"]>> = {
-  completed: "success",
-  void: "danger",
-  refunded: "warning",
-  partially_refunded: "warning",
-};
 
 // Sama dengan laporan: penjualan yang (sebagian) di-refund tetap dihitung,
 // transaksi refund (total negatif) mengurangi → total bersih hari itu.
@@ -515,9 +502,9 @@ function HistoryRow({ row: r }: { row: TransactionHistoryRow }) {
       Struk refund
     </Badge>
   ) : (
-    <Badge variant={STATUS_VARIANT[r.status] ?? "muted"}>
+    <Badge variant={TRANSACTION_STATUS_VARIANT[r.status] ?? "muted"}>
       <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-current" />
-      {STATUS_LABEL[r.status] ?? r.status}
+      {TRANSACTION_STATUS_LABEL[r.status] ?? r.status}
     </Badge>
   );
   const sub = isRefund && r.reference_transaction ? `Untuk ${r.reference_transaction.transaction_number}` : null;

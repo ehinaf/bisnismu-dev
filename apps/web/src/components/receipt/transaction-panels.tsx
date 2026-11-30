@@ -2,33 +2,20 @@
 
 import Link from "next/link";
 import { NotebookPen, Wallet } from "lucide-react";
-import { Badge, type BadgeProps } from "@/components/ui/badge";
+import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { CHANNEL_ICONS } from "@/lib/payment-channels";
 import { formatCurrency } from "@/lib/format";
 import { formatQuantity } from "@/lib/stock";
 import { addMoney } from "@/lib/money";
+import { TRANSACTION_STATUS_LABEL, TRANSACTION_STATUS_VARIANT } from "@/lib/transaction-status";
 import { cn } from "@/lib/utils";
-import type { TransactionDetail, TransactionStatus } from "@/lib/types";
-
-const STATUS_LABEL: Partial<Record<TransactionStatus, string>> = {
-  completed: "Selesai",
-  void: "Dibatalkan",
-  refunded: "Direfund",
-  partially_refunded: "Refund sebagian",
-};
-
-const STATUS_VARIANT: Partial<Record<TransactionStatus, BadgeProps["variant"]>> = {
-  completed: "success",
-  void: "danger",
-  refunded: "warning",
-  partially_refunded: "warning",
-};
+import type { TransactionDetail } from "@/lib/types";
 
 export function TransactionStatusBadge({ transaction }: { transaction: TransactionDetail }) {
   const isRefund = transaction.transaction_type === "refund";
-  const variant = isRefund ? "info" : (STATUS_VARIANT[transaction.status] ?? "muted");
-  const label = isRefund ? "Struk refund" : (STATUS_LABEL[transaction.status] ?? transaction.status);
+  const variant = isRefund ? "info" : (TRANSACTION_STATUS_VARIANT[transaction.status] ?? "muted");
+  const label = isRefund ? "Struk refund" : (TRANSACTION_STATUS_LABEL[transaction.status] ?? transaction.status);
   return (
     <Badge variant={variant}>
       <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-current" />
