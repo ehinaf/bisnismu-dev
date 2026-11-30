@@ -1,0 +1,336 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Plus } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Modal } from "@/components/ui/modal";
+import { MoneyInput } from "@/components/ui/money-input";
+import { apiClient, ApiError } from "@/lib/api-client";
+import { daysAgoIso, todayIso } from "@/lib/dates";
+import { CATEGORY_TEMPLATES, findCategoryByName, orderByUsage, recentEntries } from "@/lib/expenses";
+import { formatCurrency } from "@/lib/format";
+import { toast } from "@/lib/stores/toast-store";
+import { cn } from "@/lib/utils";
+import type { Expense, ExpenseCategory } from "@/lib/types";
+
+export interface ExpenseDraft {
+  /** null = catatan baru. */
+  id: string | null;
+  expense_date: string;
+  /** "" = tanpa kategori. */
+  category_id: string;
+  amount: number;
+  description: string;
+  creator?: string;
+}
+
+const chip = (active: boolean) =>
+  cn(
+    "inline-flex min-h-9 items-center gap-1 rounded-full border px-3.5 text-sm font-medium transition-colors",
+    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+    active
+      ? "border-primary bg-primary text-primary-foreground"
+      : "border-border bg-card text-muted-foreground hover:border-primary/40 hover:text-foreground",
+  );
+
+export function ExpenseFormModal({
+  draft,
+  outlet,
+  categories,
+  history,
+  onCategoryCreated,
+  onSaved,
+  onClose,
+}: {
+  draft: ExpenseDraft;
+  outlet: { id: string; name: string };
+  categories: ExpenseCategory[];
+  /** Catatan terakhir outlet ini — untuk urutan kategori & isian cepat. */
+  history: Expense[];
+  onCategoryCreated: (category: ExpenseCategory) => void;
+  onSaved: (expense: Expense) => void;
+  onClose: () => void;
+}) {
+  const editing = draft.id !== null;
+  const [amount, setAmount] = useState(draft.amount);
+  const [date, setDate] = useState(draft.expense_date);
+  const [categoryId, setCategoryId] = useState(draft.category_id);
+  // null = kolom kategori baru tertutup.
+  const [newCategory, setNewCategory] = useState<string | null>(null);
+  const [description, setDescription] = useState(draft.description);
+  const [errors, setErrors] = useState<{ amount?: string; date?: string; category?: string; form?: string }>({});
+  const [saving, setSaving] = useState<"close" | "again" | null>(null);
+  const amountRef = useRef<HTMLInputElement>(null);
+  const newCategoryRef = useRef<HTMLInputElement>(null);
+
+  // Urutan chip dikunci saat modal dibuka supaya tidak melompat setelah simpan.
+  const [usage] = useState(() => history);
+  const ordered = orderByUsage(categories, usage);
+  const suggestions = !editing && categoryId ? recentEntries(history, categoryId) : [];
+  const dateShortcuts = [
+    { label: "Hari ini", value: todayIso() },
+    { label: "Kemarin", value: daysAgoIso(1) },
+  ];
+
+  // requestAnimationFrame: autoFocus hilang di StrictMode (modal memfokus panel).
+  const focusAmount = () => requestAnimationFrame(() => amountRef.current?.focus());
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => amountRef.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  function pickCategory(id: string) {
+    setCategoryId(categoryId === id ? "" : id);
+    setNewCategory(null);
+    setErrors((prev) => ({ ...prev, category: undefined }));
+  }
+
+  function openNewCategory(name: string) {
+    setCategoryId("");
+    setNewCategory(name);
+    requestAnimationFrame(() => newCategoryRef.current?.focus());
+  }
+
+  async function save(again: boolean) {
+    const next: typeof errors = {};
+    if (amount <= 0) next.amount = "Nominal harus lebih dari 0.";
+    if (!date) next.date = "Tanggal wajib diisi.";
+    else if (date > todayIso()) next.date = "Tanggal tidak boleh di masa depan.";
+    if (newCategory !== null && !newCategory.trim()) next.category = "Isi nama kategori baru.";
+    setErrors(next);
+    if (next.amount) amountRef.current?.focus();
+    if (Object.keys(next).length > 0) return;
+
+    setSaving(again ? "again" : "close");
+    try {
+      let category = categoryId;
+      if (newCategory !== null) {
+        let target = findCategoryByName(categories, newCategory);
+        if (!target) {
+          target = await apiClient.post<ExpenseCategory>("/expenses/categories", { name: newCategory.trim() });
+          onCategoryCreated(target);
+        }
+        // Simpan ulang setelah gagal tidak membuat kategori kembar.
+        category = target.id;
+        setCategoryId(target.id);
+        setNewCategory(null);
+      }
+      const fields = { amount, expense_date: date, description: description.trim() };
+      const saved = editing
+        ? // null & "" dikirim apa adanya supaya kategori/keterangan bisa dikosongkan.
+          await apiClient.patch<Expense>(`/expenses/${draft.id}`, { ...fields, category_id: category || null })
+        : await apiClient.post<Expense>("/expenses", {
+            ...fields,
+            outlet_id: outlet.id,
+            category_id: category || undefined,
+          });
+      onSaved(saved);
+      if (!again) return onClose();
+      // Tanggal dipertahankan: biasanya mencatat beberapa nota dari hari yang sama.
+      setAmount(0);
+      setDescription("");
+      setCategoryId("");
+      focusAmount();
+    } catch (err) {
+      const message = err instanceof ApiError ? err.message : "Gagal menyimpan pengeluaran.";
+      setErrors({ form: message });
+      toast.error(message);
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={editing ? "Ubah Pengeluaran" : "Catat Pengeluaran"}
+      description={draft.creator ? `${outlet.name} · dicatat oleh ${draft.creator}` : outlet.name}
+      className="sm:max-w-lg"
+      bodyClassName="p-0"
+    >
+      <form
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!saving) void save(false);
+        }}
+      >
+        <div className="flex flex-col gap-4 p-5">
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="expense-amount">Nominal</Label>
+            <div className="relative">
+              <span
+                aria-hidden
+                className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-lg font-semibold text-muted-foreground"
+              >
+                Rp
+              </span>
+              <MoneyInput
+                ref={amountRef}
+                id="expense-amount"
+                placeholder="0"
+                aria-invalid={!!errors.amount}
+                className={cn("h-14 pl-12 text-2xl font-semibold", errors.amount && "border-destructive")}
+                value={amount}
+                onValueChange={(value) => {
+                  setAmount(value);
+                  setErrors((prev) => ({ ...prev, amount: undefined }));
+                }}
+              />
+            </div>
+            <FieldError message={errors.amount} />
+          </div>
+
+          <fieldset className="flex flex-col gap-1.5">
+            <legend className="mb-1.5 text-sm font-medium">Kategori</legend>
+            <div className="flex flex-wrap gap-1.5">
+              {ordered.map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  aria-pressed={categoryId === c.id}
+                  onClick={() => pickCategory(c.id)}
+                  className={chip(categoryId === c.id)}
+                >
+                  {c.name}
+                </button>
+              ))}
+              {categories.length === 0 &&
+                CATEGORY_TEMPLATES.map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    aria-pressed={newCategory === name}
+                    onClick={() => openNewCategory(name)}
+                    className={chip(newCategory === name)}
+                  >
+                    {name}
+                  </button>
+                ))}
+              <button
+                type="button"
+                aria-expanded={newCategory !== null}
+                onClick={() => (newCategory === null ? openNewCategory("") : setNewCategory(null))}
+                className={cn(chip(false), "border-dashed")}
+              >
+                <Plus aria-hidden className="h-3.5 w-3.5" /> Kategori baru
+              </button>
+            </div>
+            {newCategory !== null ? (
+              <Input
+                ref={newCategoryRef}
+                aria-label="Nama kategori baru"
+                placeholder="Nama kategori baru"
+                maxLength={100}
+                value={newCategory}
+                onChange={(e) => {
+                  setNewCategory(e.target.value);
+                  setErrors((prev) => ({ ...prev, category: undefined }));
+                }}
+              />
+            ) : (
+              !categoryId && (
+                <p className="text-xs text-muted-foreground">Belum dipilih — disimpan sebagai Tanpa kategori.</p>
+              )
+            )}
+            <FieldError message={errors.category} />
+          </fieldset>
+
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="expense-description">Keterangan (opsional)</Label>
+            <Input
+              id="expense-description"
+              placeholder="mis. Token listrik November"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+            {suggestions.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="text-xs text-muted-foreground">Pernah dicatat:</span>
+                {suggestions.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => {
+                      setDescription(s.description ?? "");
+                      // Nominal yang sudah diketik tidak ditimpa.
+                      if (amount <= 0) setAmount(Number(s.amount));
+                      setErrors((prev) => ({ ...prev, amount: undefined }));
+                    }}
+                    className="rounded-lg border border-border px-2 py-1 text-left text-xs transition-colors hover:border-primary/40 hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {s.description} <span className="text-muted-foreground">· {formatCurrency(s.amount)}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="expense-date">Tanggal</Label>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {dateShortcuts.map((d) => (
+                <button
+                  key={d.label}
+                  type="button"
+                  aria-pressed={date === d.value}
+                  onClick={() => {
+                    setDate(d.value);
+                    setErrors((prev) => ({ ...prev, date: undefined }));
+                  }}
+                  className={chip(date === d.value)}
+                >
+                  {d.label}
+                </button>
+              ))}
+              <Input
+                id="expense-date"
+                type="date"
+                value={date}
+                max={todayIso()}
+                onChange={(e) => {
+                  setDate(e.target.value);
+                  setErrors((prev) => ({ ...prev, date: undefined }));
+                }}
+                className="w-44"
+              />
+            </div>
+            <FieldError message={errors.date} />
+          </div>
+
+          <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
+            Dibayar pakai uang laci? Catat juga sebagai Kas Keluar di menu Kas & Laci supaya saldo laci cocok saat
+            tutup shift.
+          </p>
+          <FieldError message={errors.form} />
+        </div>
+
+        <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-2 border-t border-border bg-card px-5 py-3">
+          <Button type="button" variant="ghost" onClick={onClose} className="mr-auto">
+            Batal
+          </Button>
+          {!editing && (
+            <Button type="button" variant="outline" disabled={saving !== null} onClick={() => void save(true)}>
+              {saving === "again" ? "Menyimpan..." : "Simpan & catat lagi"}
+            </Button>
+          )}
+          <Button type="submit" disabled={saving !== null}>
+            {saving === "close" ? "Menyimpan..." : "Simpan"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function FieldError({ message }: { message?: string }) {
+  if (!message) return null;
+  return (
+    <p role="alert" className="text-sm text-destructive">
+      {message}
+    </p>
+  );
+}
