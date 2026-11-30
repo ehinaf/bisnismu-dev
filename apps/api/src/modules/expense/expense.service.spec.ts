@@ -31,6 +31,7 @@ describe("ExpenseService", () => {
     description: "Token",
     receipt_url: null,
     cash_movements: [],
+    _count: { commission_entries: 0 },
     ...over,
   });
 
@@ -104,6 +105,26 @@ describe("ExpenseService", () => {
   it("getOne() melempar NotFoundException jika tidak ditemukan", async () => {
     prisma.expense.findFirst.mockResolvedValue(null);
     await expect(service.getOne("biz-1", "exp-x")).rejects.toThrow(NotFoundException);
+  });
+
+  it("pengeluaran pembayaran komisi tidak bisa diubah nominalnya, dipindah outlet, atau dihapus", async () => {
+    prisma.expense.findFirst.mockResolvedValue(row({ _count: { commission_entries: 3 } }));
+
+    await expect(service.update("biz-1", "exp-1", { amount: 1000 }, actor)).rejects.toThrow(BadRequestException);
+    await expect(service.update("biz-1", "exp-1", { outlet_id: "outlet-2" }, actor)).rejects.toThrow(BadRequestException);
+    await expect(service.softDelete("biz-1", "exp-1", actor)).rejects.toThrow(BadRequestException);
+    expect(prisma.expense.update).not.toHaveBeenCalled();
+    expect(prisma.expense.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("keterangan pengeluaran komisi tetap bisa diubah", async () => {
+    const commission = row({ _count: { commission_entries: 3 } });
+    prisma.expense.findFirst.mockResolvedValue(commission);
+    prisma.expense.update.mockResolvedValue({ ...commission, description: "Komisi November" });
+
+    const result = await service.update("biz-1", "exp-1", { amount: 50000, description: "Komisi November" }, actor);
+
+    expect(result.is_commission).toBe(true);
   });
 
   it("update() menolak jika expense milik business lain atau sudah dihapus", async () => {

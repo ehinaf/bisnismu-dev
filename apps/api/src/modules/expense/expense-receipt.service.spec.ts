@@ -17,6 +17,7 @@ const row = (receipt_url: string | null = null) => ({
   description: null,
   receipt_url,
   cash_movements: [],
+  _count: { commission_entries: 0 },
 });
 
 describe("ExpenseReceiptService", () => {

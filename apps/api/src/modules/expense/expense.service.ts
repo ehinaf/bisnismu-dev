@@ -20,6 +20,7 @@ const WITH_RELATIONS = {
   cash_movements: {
     select: { flow_type: true, amount: true, cash_drawer_session: { select: { status: true } } },
   },
+  _count: { select: { commission_entries: true } },
 } satisfies Prisma.ExpenseInclude;
 
 export type ExpenseRecord = Prisma.ExpenseGetPayload<{ include: typeof WITH_RELATIONS }>;
@@ -28,7 +29,7 @@ export type ExpenseRecord = Prisma.ExpenseGetPayload<{ include: typeof WITH_RELA
  * Bentuk yang dikirim ke klien: path berkas nota diganti penanda, dan baris kas
  * laci diringkas jadi jumlah bersih yang keluar.
  */
-export function toResponse({ receipt_url, cash_movements, ...expense }: ExpenseRecord) {
+export function toResponse({ receipt_url, cash_movements, _count, ...expense }: ExpenseRecord) {
   const net = cash_movements.reduce(
     (sum, m) => (m.flow_type === "cash_out" ? sum.plus(m.amount) : sum.minus(m.amount)),
     new Prisma.Decimal(0),
@@ -36,6 +37,8 @@ export function toResponse({ receipt_url, cash_movements, ...expense }: ExpenseR
   return {
     ...expense,
     has_receipt: !!receipt_url,
+    // Pembayaran komisi: nominal & outletnya terikat pada catatan komisi.
+    is_commission: _count.commission_entries > 0,
     // Koreksi selalu masuk ke shift asal, jadi status baris pertama mewakili semuanya.
     drawer: cash_movements.length
       ? { amount: net.toFixed(2), shift_open: cash_movements[0].cash_drawer_session.status === "open" }
@@ -55,6 +58,8 @@ export const snapshot = (e: ExpenseRecord) => ({
 });
 
 const cashLabel = (e: ExpenseRecord) => e.description || e.category?.name || "tanpa keterangan";
+
+const COMMISSION_LOCKED = "Pengeluaran ini berasal dari pembayaran komisi — nominal dan outletnya tidak bisa diubah atau dihapus.";
 
 @Injectable()
 export class ExpenseService {
@@ -113,41 +118,56 @@ export class ExpenseService {
   }
 
   async create(business_id: string, userId: string, dto: CreateExpenseDto) {
+    return this.prisma.$transaction((tx) => this.createInTransaction(tx, business_id, userId, dto));
+  }
+
+  /** Dipakai juga modul lain (komisi) supaya pengeluaran & kas laci ikut atomik dengan aksinya. */
+  async createInTransaction(
+    tx: Prisma.TransactionClient,
+    business_id: string,
+    userId: string,
+    dto: Omit<CreateExpenseDto, "amount"> & { amount: number | Prisma.Decimal },
+  ) {
     const { paid_from_drawer, ...fields } = dto;
     const { outlet_id } = fields;
     if (paid_from_drawer && !outlet_id) throw new BadRequestException("Pilih outlet untuk pembayaran dari laci.");
 
-    return this.prisma.$transaction(async (tx) => {
-      await this.assertRefs(business_id, fields, tx);
-      const expense = await tx.expense.create({
-        // Nominal dari JSON lewat string → Decimal, tidak pernah disimpan sebagai float.
-        data: {
-          ...fields,
-          description: toDescription(fields.description),
-          amount: new Prisma.Decimal(String(fields.amount)),
-          expense_date: toDate(fields.expense_date),
-          business_id,
-          created_by: userId,
-        },
-        include: WITH_RELATIONS,
-      });
-      if (!paid_from_drawer || !outlet_id) return toResponse(expense);
-
-      await this.cashdrawer.payExpense(tx, {
+    await this.assertRefs(business_id, fields, tx);
+    const expense = await tx.expense.create({
+      // Nominal dari JSON lewat string → Decimal, tidak pernah disimpan sebagai float.
+      data: {
+        ...fields,
+        description: toDescription(fields.description),
+        amount: new Prisma.Decimal(String(fields.amount)),
+        expense_date: toDate(fields.expense_date),
         business_id,
-        outlet_id,
-        userId,
-        expense_id: expense.id,
-        amount: expense.amount,
-        label: cashLabel(expense),
-      });
-      return toResponse(await this.findRecord(business_id, expense.id, tx));
+        created_by: userId,
+      },
+      include: WITH_RELATIONS,
     });
+    if (!paid_from_drawer || !outlet_id) return toResponse(expense);
+
+    await this.cashdrawer.payExpense(tx, {
+      business_id,
+      outlet_id,
+      userId,
+      expense_id: expense.id,
+      amount: expense.amount,
+      label: cashLabel(expense),
+    });
+    return toResponse(await this.findRecord(business_id, expense.id, tx));
   }
 
   update(business_id: string, id: string, dto: UpdateExpenseDto, actor: AuditActor) {
     return this.prisma.$transaction(async (tx) => {
       const before = await this.findRecord(business_id, id, tx);
+      if (
+        before._count.commission_entries > 0 &&
+        ((dto.amount !== undefined && !before.amount.equals(String(dto.amount))) ||
+          (dto.outlet_id !== undefined && dto.outlet_id !== before.outlet_id))
+      ) {
+        throw new BadRequestException(COMMISSION_LOCKED);
+      }
       await this.assertRefs(business_id, dto, tx);
       let expense = await tx.expense.update({
         where: { id, deleted_at: null },
@@ -191,6 +211,7 @@ export class ExpenseService {
   softDelete(business_id: string, id: string, actor: AuditActor) {
     return this.prisma.$transaction(async (tx) => {
       const before = await this.findRecord(business_id, id, tx);
+      if (before._count.commission_entries > 0) throw new BadRequestException(COMMISSION_LOCKED);
       // Syarat deleted_at null: dua penghapusan bersamaan hanya menghasilkan satu jejak.
       const { count } = await tx.expense.updateMany({
         where: { id, business_id, deleted_at: null },

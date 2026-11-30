@@ -1,4 +1,4 @@
-import { IsNumber, IsPositive, IsUUID } from "class-validator";
+import { IsBoolean, IsNumber, IsOptional, IsPositive, IsUUID } from "class-validator";
 
 export class PayCommissionDto {
   @IsUUID()
@@ -8,4 +8,13 @@ export class PayCommissionDto {
   @IsNumber({ maxDecimalPlaces: 2 })
   @IsPositive()
   amount!: number;
+
+  /** Outlet yang membayar — tempat pengeluarannya dicatat. */
+  @IsUUID()
+  outlet_id!: string;
+
+  /** true = sekaligus catat Kas Keluar di laci shift yang sedang terbuka. */
+  @IsOptional()
+  @IsBoolean()
+  paid_from_drawer?: boolean;
 }

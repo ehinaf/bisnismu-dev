@@ -12,6 +12,8 @@ import { CashdrawerService } from "../cashdrawer/cashdrawer.service";
 import { CustomerService } from "../customer/customer.service";
 import { ReportService } from "../report/report.service";
 import { CommissionService } from "../commission/commission.service";
+import { ExpenseService } from "../expense/expense.service";
+import { BookingService } from "../booking/booking.service";
 import { StockOpnameService } from "../inventory/stock-opname.service";
 import { StockTransferService } from "../inventory/stock-transfer.service";
 import { ProcurementService } from "../procurement/procurement.service";
@@ -1383,13 +1385,17 @@ describe("SalesService (integration)", () => {
         })),
       });
 
-      const row = (await new CommissionService(prisma).summary(businessId, staff.id))[0];
+      const row = (await newCommissionService().summary(businessId, staff.id))[0];
 
       expect([row.earned, row.paid, row.balance, row.payable].map((v) => v.toNumber())).toEqual([600000, 100000, 600000, 500000]);
     });
   });
 
   // ── Komisi dibayar, booking, transfer, opname ───────────────────────
+
+  const newCommissionService = () => new CommissionService(prisma, new ExpenseService(prisma, drawer));
+  const payCommission = (staffId: string, amount: number, paid_from_drawer?: boolean) =>
+    newCommissionService().markPaid(businessId, actor(), { user_id: staffId, amount, outlet_id: outletId, paid_from_drawer });
 
   async function newStaff(name: string) {
     return prisma.user.create({
@@ -1431,24 +1437,95 @@ describe("SalesService (integration)", () => {
 
   it("refund setelah komisi dibayar menjadi potongan yang dipotong dari pembayaran berikutnya", async () => {
     await withFeatures({ enable_commission: true }, async () => {
-      const commissions = new CommissionService(prisma);
+      const commissions = newCommissionService();
       const staff = await newStaff("Barber Potongan");
       const summary = async () => (await commissions.summary(businessId, staff.id))[0];
       const first = await sellService("Jasa Dibayar", staff.id, 1);
-      await commissions.markPaid(businessId, actor(), staff.id, 20000);
+      await payCommission(staff.id, 20000);
       await refundOne(first.sale.id, first.line, "Komplain");
 
       expect((await summary()).payable.toNumber()).toBe(-20000);
-      await expect(commissions.markPaid(businessId, actor(), staff.id, 20000)).rejects.toThrow(/Potongan/);
+      await expect(payCommission(staff.id, 20000)).rejects.toThrow(/Potongan/);
 
       await sellService("Jasa Berikutnya", staff.id, 3);
-      await expect(commissions.markPaid(businessId, actor(), staff.id, 60000)).rejects.toThrow(/berubah/);
-      const paid = await commissions.markPaid(businessId, actor(), staff.id, 40000);
+      await expect(payCommission(staff.id, 60000)).rejects.toThrow(/berubah/);
+      const paid = await payCommission(staff.id, 40000);
 
       expect(paid.amount.toNumber()).toBe(40000);
       const after = await summary();
       expect([after.paid.toNumber(), after.payable.toNumber()]).toEqual([60000, 0]);
+
+      const history = await commissions.payments(businessId, staff.id);
+      expect(history.map((p) => [p.amount.toNumber(), p.jobs, p.deductions.toNumber()])).toEqual([
+        [40000, 1, 20000],
+        [20000, 1, 0],
+      ]);
     });
+  });
+
+  it("membayar komisi mencatat pengeluaran yang terkunci, tampil di riwayat", async () => {
+    await withFeatures({ enable_commission: true }, async () => {
+      const expenses = new ExpenseService(prisma, drawer);
+      const staff = await newStaff("Barber Pengeluaran");
+      await sellService("Jasa Pengeluaran", staff.id, 2);
+
+      const paid = await payCommission(staff.id, 40000);
+
+      const expense = await expenses.getOne(businessId, paid.expense_id);
+      expect(expense).toMatchObject({ outlet_id: outletId, is_commission: true, category: { name: "Komisi staf" } });
+      expect(expense.amount.toNumber()).toBe(40000);
+      await expect(expenses.softDelete(businessId, expense.id, actor())).rejects.toThrow(/komisi/);
+      const [payment] = await newCommissionService().payments(businessId, staff.id);
+      expect(payment.expense).toMatchObject({ id: expense.id, from_drawer: false });
+    });
+  });
+
+  it("komisi dibayar dari laci: kas keluar tercatat; tanpa laci terbuka tidak ada yang berubah", async () => {
+    await withFeatures({ enable_commission: true }, async () => {
+      const staff = await newStaff("Barber Laci");
+      await sellService("Jasa Laci", staff.id, 1);
+      const open = await prisma.cashDrawerSession.findFirst({ where: { outlet_id: outletId, status: "open" } });
+      if (open) await drawer.close(businessId, open.id, cashierId, { closing_balance: 0 });
+
+      await expect(payCommission(staff.id, 20000, true)).rejects.toThrow(/laci/);
+      expect(await prisma.commissionEntry.count({ where: { user_id: staff.id, is_paid: true } })).toBe(0);
+      expect(await prisma.expense.count({ where: { business_id: businessId, description: { contains: "Barber Laci" } } })).toBe(0);
+
+      await drawer.open(businessId, cashierId, { outlet_id: outletId, opening_balance: 100000 });
+      const paid = await payCommission(staff.id, 20000, true);
+
+      const movements = await prisma.cashDrawerMovement.findMany({ where: { expense_id: paid.expense_id } });
+      expect(movements.map((m) => [m.flow_type, m.amount.toNumber()])).toEqual([["cash_out", 20000]]);
+      const [payment] = await newCommissionService().payments(businessId, staff.id);
+      expect(payment.expense?.from_drawer).toBe(true);
+    });
+  });
+
+  it("booking: daftar & ringkasan memisahkan yang berjalan, terlambat, dan belum dibayar", async () => {
+    const bookings = new BookingService(prisma);
+    const outlet = await prisma.outlet.create({ data: { business_id: businessId, name: `Outlet Jadwal ${randomUUID().slice(0, 6)}` } });
+    const hour = 60 * 60 * 1000;
+    const make = (status: "pending" | "confirmed" | "completed" | "cancelled", offset: number) =>
+      prisma.booking.create({
+        data: { business_id: businessId, outlet_id: outlet.id, booking_number: `BKG-${randomUUID().slice(0, 8)}`, status, scheduled_at: new Date(Date.now() + offset) },
+      });
+    const late = await make("confirmed", -2 * hour);
+    const upcoming = await make("pending", 2 * hour);
+    const unpaid = await make("completed", -26 * hour);
+    const cancelled = await make("cancelled", -50 * hour);
+
+    const list = await bookings.list(businessId, outlet.id);
+    expect(list.map((b) => b.id)).toEqual([cancelled.id, unpaid.id, late.id, upcoming.id]);
+    const filtered = await bookings.list(businessId, outlet.id, new Date(Date.now()).toISOString());
+    expect(filtered.map((b) => b.id)).toEqual([upcoming.id]);
+
+    const summary = await bookings.summary(
+      businessId,
+      outlet.id,
+      new Date(Date.now() - 3 * hour).toISOString(),
+      new Date(Date.now() + 3 * hour).toISOString(),
+    );
+    expect(summary).toEqual({ today: 2, pending: 1, late: 1, unpaid: 1 });
   });
 
   it("booking: dibayar lewat dua baris karyawan, tidak bisa dibayar dua kali, bisa dibayar lagi setelah void", async () => {

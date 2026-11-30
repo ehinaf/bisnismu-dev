@@ -865,6 +865,10 @@ CREATE TABLE commission_entries (
 );
 CREATE INDEX idx_commission_user ON commission_entries(user_id, is_paid);
 
+-- Pembayaran komisi dicatat sebagai pengeluaran
+ALTER TABLE commission_entries ADD COLUMN payout_expense_id UUID REFERENCES expenses(id) ON DELETE SET NULL;
+CREATE INDEX idx_commission_payout_expense ON commission_entries(payout_expense_id);
+
 -- =====================================================================
 -- 16. AUDIT LOG & NOMOR URUT DOKUMEN
 -- =====================================================================

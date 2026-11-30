@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Ip, Post, Query, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Ip, Param, ParseUUIDPipe, Post, Query, UseGuards } from "@nestjs/common";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { RolesGuard } from "../../common/guards/roles.guard";
 import { Roles } from "../../common/decorators/roles.decorator";
@@ -17,12 +17,25 @@ export class CommissionController {
 
   @Get()
   list(@CurrentUser() user: JwtPayload, @Query() query: CommissionQueryDto) {
-    return this.commissionService.list(user.business_id, query.from, query.to, this.visibleStaff(user, query.staff_id), query.status === "unpaid");
+    return this.commissionService.list(user.business_id, { ...query, staff_id: this.visibleStaff(user, query.staff_id) });
   }
 
   @Get("summary")
-  summary(@CurrentUser() user: JwtPayload, @Query("staff_id") staffId?: string) {
-    return this.commissionService.summary(user.business_id, this.visibleStaff(user, staffId));
+  summary(@CurrentUser() user: JwtPayload, @Query() query: CommissionQueryDto) {
+    return this.commissionService.summary(user.business_id, this.visibleStaff(user, query.staff_id), query.from, query.to);
+  }
+
+  @Get("payments")
+  payments(@CurrentUser() user: JwtPayload, @Query() query: CommissionQueryDto) {
+    return this.commissionService.payments(user.business_id, this.visibleStaff(user, query.staff_id), query.from, query.to);
+  }
+
+  /** Rincian yang akan dibayar, ditampilkan sebelum menekan "Bayar". */
+  @UseGuards(RolesGuard)
+  @Roles(...MANAGEMENT_ROLES)
+  @Get("pay-preview/:userId")
+  payPreview(@CurrentUser() user: JwtPayload, @Param("userId", ParseUUIDPipe) userId: string) {
+    return this.commissionService.payPreview(user.business_id, userId);
   }
 
   /** Selain manajemen, tiap karyawan hanya boleh melihat komisinya sendiri. */
@@ -34,6 +47,6 @@ export class CommissionController {
   @Roles(...MANAGEMENT_ROLES)
   @Post("pay")
   markPaid(@CurrentUser() user: JwtPayload, @Body() dto: PayCommissionDto, @Ip() ip: string) {
-    return this.commissionService.markPaid(user.business_id, { userId: user.sub, ip }, dto.user_id, dto.amount);
+    return this.commissionService.markPaid(user.business_id, { userId: user.sub, ip }, dto);
   }
 }

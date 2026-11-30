@@ -1104,7 +1104,8 @@ model Expense {
   category ExpenseCategory? @relation(fields: [category_id], references: [id])
   creator  User?            @relation("ExpenseCreatedBy", fields: [created_by], references: [id])
 
-  cash_movements CashDrawerMovement[]
+  cash_movements     CashDrawerMovement[]
+  commission_entries CommissionEntry[] // terisi bila pengeluaran ini pembayaran komisi
 
   @@index([business_id, expense_date])
   @@map("expenses")
@@ -1381,13 +1382,16 @@ model CommissionEntry {
   amount              Decimal   @db.Decimal(14, 2)
   is_paid             Boolean   @default(false)
   paid_at             DateTime? @db.Timestamptz(6)
+  payout_expense_id   String?   @db.Uuid // pengeluaran yang mencatat pembayaran komisi ini
   created_at          DateTime  @default(now()) @db.Timestamptz(6)
 
   business         Business        @relation(fields: [business_id], references: [id], onDelete: Cascade)
   user             User            @relation(fields: [user_id], references: [id])
   transaction_item TransactionItem @relation(fields: [transaction_item_id], references: [id], onDelete: Cascade)
+  payout_expense   Expense?        @relation(fields: [payout_expense_id], references: [id], onDelete: SetNull)
 
   @@index([user_id, is_paid])
+  @@index([payout_expense_id])
   @@map("commission_entries")
 }
 

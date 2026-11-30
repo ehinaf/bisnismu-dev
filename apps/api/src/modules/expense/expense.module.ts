@@ -9,5 +9,6 @@ import { CashdrawerModule } from "../cashdrawer/cashdrawer.module";
   imports: [CashdrawerModule],
   controllers: [ExpenseController],
   providers: [ExpenseCategoryService, ExpenseService, ExpenseReceiptService],
+  exports: [ExpenseService],
 })
 export class ExpenseModule {}
