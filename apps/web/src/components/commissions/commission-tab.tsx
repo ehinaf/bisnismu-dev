@@ -280,7 +280,16 @@ export function CommissionTab({ outlet }: { outlet: { id: string; name: string }
       {paying && outlet && (
         <CommissionPayModal staff={paying} outlet={outlet} onPaid={() => void load()} onClose={() => setPaying(null)} />
       )}
-      {slip && <CommissionSlipModal record={slip} onClose={() => setSlip(null)} />}
+      {slip && (
+        <CommissionSlipModal
+          record={slip}
+          onClose={() => setSlip(null)}
+          onCancelled={() => {
+            setSlip(null);
+            void load();
+          }}
+        />
+      )}
     </div>
   );
 }

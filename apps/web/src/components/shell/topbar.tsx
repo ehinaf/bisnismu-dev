@@ -91,7 +91,8 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
 
       <div className="flex-1" />
 
-      <div className="flex items-center gap-1 lg:gap-2">
+      {/* min-w-0: nama outlet yang panjang terpotong, bukan mendorong avatar keluar layar. */}
+      <div className="flex min-w-0 items-center gap-1 lg:gap-2">
         <OutletPill />
         <LiveClock />
         <ThemeToggle className="lg:h-10 lg:w-10 lg:rounded-full lg:border lg:border-border lg:bg-card lg:shadow-sm" />
@@ -118,14 +119,18 @@ function LiveClock() {
     month: "long",
     year: "numeric",
   });
+  // Laptop 1024–1279px: konten di samping sidebar sempit, tanggal dipendekkan.
+  const shortDate = now.toLocaleDateString("id-ID", { day: "numeric", month: "short" });
   const time = now.toLocaleTimeString("id-ID", {
     hour: "2-digit",
     minute: "2-digit",
   });
   return (
-    <p className={cn(PILL, "hidden whitespace-nowrap font-medium lg:flex")}>
+    <p className={cn(PILL, "hidden shrink-0 whitespace-nowrap font-medium lg:flex")}>
       <CalendarDays className="h-4 w-4 text-primary" />
-      {date} <span className="text-muted-foreground">•</span> {time}
+      <span className="xl:hidden">{shortDate}</span>
+      <span className="hidden xl:inline">{date}</span>{" "}
+      <span className="text-muted-foreground">•</span> {time}
     </p>
   );
 }
@@ -200,7 +205,7 @@ function OutletPill() {
   }
 
   return (
-    <div ref={wrapRef} className="relative hidden md:block">
+    <div ref={wrapRef} className="relative hidden min-w-0 md:block">
       <button
         ref={buttonRef}
         type="button"
@@ -217,7 +222,7 @@ function OutletPill() {
         }}
         className={cn(
           PILL,
-          "max-w-[15rem] gap-2.5 pl-1.5 pr-3 transition-colors hover:border-primary/40",
+          "w-full max-w-[15rem] gap-2.5 pl-1.5 pr-3 transition-colors hover:border-primary/40",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           open && "border-primary/50 ring-2 ring-primary/15",
         )}

@@ -8,6 +8,7 @@ import { Modal } from "@/components/ui/modal";
 import { MoneyInput } from "@/components/ui/money-input";
 import { DiscountLines } from "@/components/pos/discount-lines";
 import { MethodTile, QuickCash } from "@/components/pos/payment-panel";
+import { StaffAssignmentNotice } from "@/components/pos/unassigned-staff-notice";
 import { VoucherModal } from "@/components/pos/voucher-modal";
 import { VoucherRow } from "@/components/pos/voucher-row";
 import { apiClient, ApiError } from "@/lib/api-client";
@@ -47,6 +48,7 @@ export function BillPaymentModal({
   title,
   channels,
   kasbonEnabled,
+  commissionableItemIds,
   onPaid,
 }: {
   open: boolean;
@@ -56,6 +58,8 @@ export function BillPaymentModal({
   title: string;
   channels: PaymentChannel[];
   kasbonEnabled: boolean;
+  /** Item katalog berkomisi — barisnya perlu pengerja. */
+  commissionableItemIds: ReadonlySet<string>;
   onPaid: (transactionId: string, action: BillPayAction) => void;
 }) {
   const customer = bill.customer ?? null;
@@ -66,11 +70,14 @@ export function BillPaymentModal({
   const [points, setPoints] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Pengerja yang dipilih sekarang untuk baris yang ditahan tanpa pengerja.
+  const [staff, setStaff] = useState<Record<string, string | null>>({});
 
   // Modal dibuka ulang = mulai bersih (nominal lama bisa salah bila bill berubah).
   useEffect(() => {
     if (!open) return;
     setPayments([]);
+    setStaff({});
     setError(null);
     setVoucherOpen(false);
   }, [open]);
@@ -157,6 +164,15 @@ export function BillPaymentModal({
     } else add(kasbonChannel, remaining, true);
   }
 
+  const staffLines = bill.items
+    .filter((item) => !item.served_by && !!item.item_id && commissionableItemIds.has(item.item_id))
+    .map((item) => ({
+      key: item.id,
+      name: item.item_name_snapshot,
+      detail: itemOptionsLabel(item),
+      served_by: staff[item.id] ?? null,
+    }));
+
   function handleQuickCash(amount: number) {
     if (cashPayment) update(cashPayment.key, amount);
     else if (cashChannel) add(cashChannel, amount);
@@ -173,6 +189,7 @@ export function BillPaymentModal({
         payments: payments
           .filter((p) => p.amount > 0)
           .map((p) => ({ payment_channel_id: p.payment_channel_id, amount: p.amount, is_receivable: p.is_receivable })),
+        item_staff: staffLines.flatMap((line) => (line.served_by ? [{ item_id: line.key, staff_id: line.served_by }] : [])),
       });
       onPaid(result.transaction.id, action);
     } catch (err) {
@@ -298,6 +315,11 @@ export function BillPaymentModal({
                 </div>
                 <p className="text-3xl font-bold tracking-tight text-primary tabular-nums">{formatCurrency(total)}</p>
               </div>
+
+              <StaffAssignmentNotice
+                lines={staffLines}
+                onChange={(key, staffId) => setStaff((current) => ({ ...current, [key]: staffId }))}
+              />
 
               {/* Voucher & poin — dihitung saat order ditutup */}
               <div className="flex flex-col gap-2">

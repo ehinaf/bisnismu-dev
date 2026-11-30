@@ -48,6 +48,10 @@ export default function TableBillPage({ params }: { params: Promise<{ tableId: s
     () => new Map(catalogItems.map((i) => [i.id, { categoryId: i.category_id, imageUrl: i.image_url }])),
     [catalogItems],
   );
+  const commissionableItemIds = useMemo(
+    () => new Set(catalogItems.filter(isCommissionable).map((item) => item.id)),
+    [catalogItems],
+  );
   const [channels, setChannels] = useState<PaymentChannel[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const settings = useBusinessSettings();
@@ -330,6 +334,7 @@ export default function TableBillPage({ params }: { params: Promise<{ tableId: s
             title={orderLabel}
             channels={channels}
             kasbonEnabled={!!settings?.enable_kasbon}
+            commissionableItemIds={commissionableItemIds}
             onPaid={(transactionId, action) => {
               void refreshOpenOrders();
               const extra = action === "print" ? "&print=1" : action === "wa" ? "&share=wa" : "";

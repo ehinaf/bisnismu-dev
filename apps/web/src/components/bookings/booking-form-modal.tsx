@@ -26,6 +26,14 @@ const UNIT_MINUTES: Record<DurationUnit, number> = { minute: 1, hour: 60, day: 1
 /** Layanan terpanjang yang masih diperiksa bentrok ke belakang (hari). */
 const CONFLICT_LOOKBACK_DAYS = 14;
 
+/** Item katalog, atau item lama dari booking bila sudah tidak ada di katalog. */
+interface ServiceInfo {
+  name: string;
+  base_price: string;
+  duration_minutes?: number | null;
+  variant_count?: number;
+}
+
 interface ServiceLine {
   item_id: string;
   variant_id: string;
@@ -52,6 +60,9 @@ function initialSchedule(booking?: Booking) {
   return { date: localIsoDate(d), time: `${pad(d.getHours())}:${pad(d.getMinutes())}` };
 }
 
+const toItems = (lines: ServiceLine[]) =>
+  lines.map((l) => ({ item_id: l.item_id, variant_id: l.variant_id || undefined, quantity: l.quantity }));
+
 const chip = (active: boolean) =>
   cn(
     "inline-flex h-9 items-center rounded-full border px-3.5 text-sm font-medium transition-colors",
@@ -69,7 +80,7 @@ export function BookingFormModal({
   onSaved,
   onClose,
 }: {
-  /** Terisi = ubah / jadwal ulang booking ini (layanannya tidak bisa diganti). */
+  /** Terisi = ubah / jadwal ulang booking ini. */
   booking?: Booking;
   outlet: { id: string; name: string };
   services: CatalogItem[];
@@ -85,8 +96,13 @@ export function BookingFormModal({
       : null,
     staffId: booking?.assigned_to ?? "",
     notes: booking?.notes ?? "",
+    lines: (booking?.items ?? []).map((line) => ({
+      item_id: line.item_id,
+      variant_id: line.variant_id ?? "",
+      quantity: Number(line.quantity),
+    })),
   }));
-  const [lines, setLines] = useState<ServiceLine[]>([]);
+  const [lines, setLines] = useState<ServiceLine[]>(initial.lines);
   const [variants, setVariants] = useState<Record<string, Variants>>({});
   const [date, setDate] = useState(initial.date);
   const [time, setTime] = useState(initial.time);
@@ -102,7 +118,10 @@ export function BookingFormModal({
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const requested = useRef(new Set<string>());
 
-  const serviceOf = (id: string) => services.find((s) => s.id === id);
+  // Layanan lama yang sudah dinonaktifkan tetap tampil dari data booking-nya.
+  const serviceOf = (id: string): ServiceInfo | undefined =>
+    services.find((s) => s.id === id) ?? booking?.items.find((line) => line.item_id === id)?.item;
+  const linesChanged = JSON.stringify(lines) !== JSON.stringify(initial.lines);
   const autoMinutes = catalogDuration(lines.map((l) => serviceOf(l.item_id)?.duration_minutes));
   const duration = manual ?? splitDuration(autoMinutes);
   const minutes = Math.round(Number(duration.value.replace(",", ".")) * UNIT_MINUTES[duration.unit]);
@@ -115,7 +134,10 @@ export function BookingFormModal({
     0,
     ...lines.map((l) => {
       const variant = variants[l.item_id]?.find((v) => v.id === l.variant_id);
-      return multiplyMoney(addMoney(serviceOf(l.item_id)?.base_price ?? 0, variant?.price_adjustment ?? 0), l.quantity);
+      const adjustment =
+        variant?.price_adjustment ??
+        booking?.items.find((line) => line.variant_id && line.variant_id === l.variant_id)?.variant?.price_adjustment;
+      return multiplyMoney(addMoney(serviceOf(l.item_id)?.base_price ?? 0, adjustment ?? 0), l.quantity);
     }),
   );
 
@@ -156,6 +178,12 @@ export function BookingFormModal({
       });
   }
 
+  // Varian layanan yang sudah ada di booking perlu dimuat supaya pilihannya tampil.
+  useEffect(() => {
+    for (const line of initial.lines) if (line.variant_id) loadVariants(line.item_id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   function addService(itemId: string) {
     if (!itemId) return;
     const item = serviceOf(itemId);
@@ -173,7 +201,7 @@ export function BookingFormModal({
     setLines((all) => all.map((l, i) => (i === index ? { ...l, ...patch } : l)));
 
   const dirty =
-    lines.length > 0 ||
+    (editing ? linesChanged : lines.length > 0) ||
     date !== initial.date ||
     time !== initial.time ||
     staffId !== initial.staffId ||
@@ -184,12 +212,10 @@ export function BookingFormModal({
   const requestClose = () => (dirty ? setConfirmDiscard(true) : onClose());
 
   function validate() {
-    if (!editing) {
-      if (lines.length === 0) return "Tambahkan minimal satu layanan.";
-      for (const line of lines) {
-        const item = serviceOf(line.item_id);
-        if (item?.variant_count && !line.variant_id) return `Pilih varian untuk ${item.name}.`;
-      }
+    if (lines.length === 0) return "Tambahkan minimal satu layanan.";
+    for (const line of lines) {
+      const item = serviceOf(line.item_id);
+      if (item?.variant_count && !line.variant_id) return `Pilih varian untuk ${item.name}.`;
     }
     if (!start) return "Isi tanggal dan jam.";
     if (!validMinutes) return "Durasi harus lebih dari 0.";
@@ -210,6 +236,7 @@ export function BookingFormModal({
           ...(staffId !== initial.staffId ? { assigned_to: staffId || null } : {}),
           ...(customer?.id !== initial.customer?.id ? { customer_id: customer?.id ?? null } : {}),
           ...(notes !== initial.notes ? { notes: notes.trim() || null } : {}),
+          ...(linesChanged ? { items: toItems(lines) } : {}),
         };
         if (Object.keys(changes).length > 0) {
           await apiClient.patch(`/bookings/${booking.id}`, changes);
@@ -224,7 +251,7 @@ export function BookingFormModal({
           scheduled_at: start.toISOString(),
           duration_minutes: minutes,
           notes: notes.trim() || undefined,
-          items: lines.map((l) => ({ item_id: l.item_id, variant_id: l.variant_id || undefined, quantity: l.quantity })),
+          items: toItems(lines),
         });
         toast.success("Booking dibuat.");
         onSaved();
@@ -263,28 +290,7 @@ export function BookingFormModal({
             <div className="flex min-w-0 flex-col gap-5">
               <div className="flex flex-col gap-2">
                 <Label htmlFor="booking-service">Layanan</Label>
-                {booking ? (
-                  <>
-                    <ul className="divide-y divide-border rounded-xl border border-border">
-                      {booking.items.map((line) => (
-                        <li key={line.id} className="flex justify-between gap-3 px-3 py-2 text-sm">
-                          <span className="min-w-0">
-                            {line.item.name}
-                            {line.variant && ` · ${line.variant.name}`}
-                          </span>
-                          <span className="shrink-0 tabular-nums text-muted-foreground">
-                            × {Number(line.quantity).toLocaleString("id-ID")}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                    <p className="text-xs text-muted-foreground">
-                      Untuk mengganti layanan, batalkan booking ini lalu buat yang baru. Tambahan bisa dimasukkan saat
-                      membayar di kasir.
-                    </p>
-                  </>
-                ) : (
-                  <>
+                <>
                     {lines.length > 0 && (
                       <ul className="flex flex-col gap-2">
                         {lines.map((line, index) => {
@@ -358,8 +364,12 @@ export function BookingFormModal({
                         Belum ada produk berjenis Jasa. Minta pemilik atau manajer menambahkannya di menu Produk.
                       </p>
                     )}
-                  </>
-                )}
+                    {editing && linesChanged && (
+                      <p className="text-xs text-muted-foreground">
+                        Layanan diganti saat disimpan. Pengerja tiap layanan tetap dipilih saat membayar di kasir.
+                      </p>
+                    )}
+                </>
               </div>
 
               <div className="flex flex-col gap-2">
@@ -449,7 +459,7 @@ export function BookingFormModal({
                             })
                       }.`
                     : "Isi jadwal untuk melihat perkiraan selesai."}
-                  {!editing && manual && (
+                  {manual && (!editing || (autoMinutes > 0 && autoMinutes !== minutes)) && (
                     <button
                       type="button"
                       onClick={() => setManual(null)}
@@ -504,7 +514,7 @@ export function BookingFormModal({
               </p>
             )}
             <div className="flex flex-wrap items-center justify-end gap-2">
-              {!editing && lines.length > 0 && (
+              {lines.length > 0 && (
                 <p className="mr-auto text-sm text-muted-foreground">
                   Perkiraan <span className="font-semibold tabular-nums text-foreground">{formatCurrency(estimate)}</span>
                 </p>
