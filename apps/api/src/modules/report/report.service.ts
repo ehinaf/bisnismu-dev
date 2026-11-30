@@ -223,7 +223,7 @@ export class ReportService {
   private async expensesByCategory(business_id: string, where: Prisma.ExpenseWhereInput) {
     const groups = await this.prisma.expense.groupBy({
       by: ["category_id"],
-      where: { ...where, business_id },
+      where: { ...where, business_id, deleted_at: null },
       _sum: { amount: true },
     });
     const categories = await this.prisma.expenseCategory.findMany({
@@ -262,6 +262,7 @@ export class ReportService {
     const expenses = await this.prisma.expense.findMany({
       where: {
         business_id,
+        deleted_at: null,
         outlet_id: query.outlet_id,
         ...(expenseDate ? { expense_date: expenseDate } : {}),
       },

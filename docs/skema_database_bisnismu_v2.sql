@@ -672,7 +672,8 @@ CREATE TABLE expenses (
     expense_date    DATE NOT NULL DEFAULT CURRENT_DATE,
     receipt_url     TEXT,                        -- foto nota
     created_by      UUID REFERENCES users(id),
-    created_at      TIMESTAMPTZ DEFAULT now()
+    created_at      TIMESTAMPTZ DEFAULT now(),
+    deleted_at      TIMESTAMPTZ                  -- soft delete
 );
 CREATE INDEX idx_expenses_business_date ON expenses(business_id, expense_date);
 

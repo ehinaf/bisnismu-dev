@@ -1094,6 +1094,7 @@ model Expense {
   receipt_url  String? // foto nota
   created_by   String?   @db.Uuid
   created_at   DateTime  @default(now()) @db.Timestamptz(6)
+  deleted_at   DateTime? @db.Timestamptz(6) // soft delete — laporan wajib menyaringnya
 
   business Business         @relation(fields: [business_id], references: [id], onDelete: Cascade)
   outlet   Outlet?          @relation(fields: [outlet_id], references: [id])

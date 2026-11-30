@@ -95,6 +95,8 @@ describe("ReportService", () => {
       expect(result.gross_profit.toNumber()).toBe(320000);
       expect(result.total_expenses.toNumber()).toBe(100000);
       expect(result.net_profit.toNumber()).toBe(220000); // 320000 - 100000
+      // Pengeluaran terhapus tidak boleh ikut mengurangi laba.
+      expect(prisma.expense.groupBy.mock.calls[0][0].where).toMatchObject({ business_id: "biz-1", deleted_at: null });
       expect(result.expenses_by_category.map((c) => [c.category_name, c.total_amount.toNumber()])).toEqual([
         ["Listrik", 75000],
         ["Tanpa kategori", 25000],
