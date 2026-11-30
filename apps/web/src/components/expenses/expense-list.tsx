@@ -65,15 +65,18 @@ export function ExpenseList({
   footer,
   onEdit,
   onRepeat,
+  onDelete,
 }: {
   expenses: Expense[];
   footer: React.ReactNode;
   onEdit: (expense: Expense) => void;
   onRepeat: (expense: Expense) => void;
+  onDelete: (expense: Expense) => void;
 }) {
   const actions = (e: Expense): RowMenuItem[] => [
     { label: "Ubah", onSelect: () => onEdit(e) },
     { label: "Catat lagi", onSelect: () => onRepeat(e) },
+    { label: "Hapus", destructive: true, onSelect: () => onDelete(e) },
   ];
 
   return (

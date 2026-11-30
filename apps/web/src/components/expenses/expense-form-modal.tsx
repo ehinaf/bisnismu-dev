@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Plus } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -42,6 +42,7 @@ export function ExpenseFormModal({
   history,
   onCategoryCreated,
   onSaved,
+  onDelete,
   onClose,
 }: {
   draft: ExpenseDraft;
@@ -51,6 +52,8 @@ export function ExpenseFormModal({
   history: Expense[];
   onCategoryCreated: (category: ExpenseCategory) => void;
   onSaved: (expense: Expense) => void;
+  /** Hanya untuk catatan lama; induk yang meminta konfirmasi. */
+  onDelete: () => void;
   onClose: () => void;
 }) {
   const editing = draft.id !== null;
@@ -309,7 +312,17 @@ export function ExpenseFormModal({
         </div>
 
         <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-2 border-t border-border bg-card px-5 py-3">
-          <Button type="button" variant="ghost" onClick={onClose} className="mr-auto">
+          {editing && (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={onDelete}
+              className="mr-auto text-destructive hover:bg-destructive/10 hover:text-destructive"
+            >
+              <Trash2 aria-hidden className="h-4 w-4" /> Hapus
+            </Button>
+          )}
+          <Button type="button" variant="ghost" onClick={onClose} className={editing ? undefined : "mr-auto"}>
             Batal
           </Button>
           {!editing && (

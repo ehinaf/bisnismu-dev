@@ -8,6 +8,7 @@ import { ExpenseFormModal, type ExpenseDraft } from "@/components/expenses/expen
 import { ExpenseList } from "@/components/expenses/expense-list";
 import { DeltaBadge } from "@/components/reports/delta-badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/confirm-dialog";
 import { DataTableSkeleton, ResultCount } from "@/components/ui/data-table";
 import { DATE_PRESETS, DateRangeFilter, rangeDays, rangeLabel, type DateRange } from "@/components/ui/date-range";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -26,6 +27,7 @@ import {
   categoryKey,
   categoryName,
   expenseDay,
+  expenseTitle,
   sortExpenses,
   summarizeByCategory,
   type ExpenseSort,
@@ -65,6 +67,8 @@ export default function ExpensesPage() {
   const [error, setError] = useState<string | null>(null);
   const [draft, setDraft] = useState<ExpenseDraft | null>(null);
   const [managing, setManaging] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<Expense | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
@@ -177,6 +181,24 @@ export default function ExpensesPage() {
       }`,
     );
     void load();
+  }
+
+  async function handleDelete() {
+    if (!pendingDelete) return;
+    setDeleting(true);
+    try {
+      await apiClient.delete(`/expenses/${pendingDelete.id}`);
+      toast.success(`Pengeluaran ${formatCurrency(pendingDelete.amount)} dihapus.`);
+      setPendingDelete(null);
+      setDraft(null);
+      // Kategori yang jadi kosong hilang dari filter — jangan biarkan daftar tersaring ke sana.
+      setCategory("all");
+      void load();
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Gagal menghapus pengeluaran.");
+    } finally {
+      setDeleting(false);
+    }
   }
 
   async function handleExport() {
@@ -347,6 +369,7 @@ export default function ExpensesPage() {
                   expenses={visible}
                   onEdit={openEdit}
                   onRepeat={openRepeat}
+                  onDelete={setPendingDelete}
                   footer={
                     <>
                       <ResultCount
@@ -386,9 +409,25 @@ export default function ExpensesPage() {
           history={history}
           onCategoryCreated={upsertCategory}
           onSaved={handleSaved}
+          onDelete={() => setPendingDelete(expenses.find((e) => e.id === draft.id) ?? null)}
           onClose={() => setDraft(null)}
         />
       )}
+      {/* Dirender setelah form supaya tampil di atasnya. */}
+      <ConfirmDialog
+        open={pendingDelete !== null}
+        title="Hapus pengeluaran?"
+        description={
+          pendingDelete
+            ? `"${expenseTitle(pendingDelete)}" sebesar ${formatCurrency(pendingDelete.amount)} tidak lagi dihitung di daftar dan laporan. Kas Keluar di laci, kalau ada, tidak ikut terhapus.`
+            : ""
+        }
+        confirmLabel="Hapus"
+        destructive
+        busy={deleting}
+        onConfirm={() => void handleDelete()}
+        onClose={() => setPendingDelete(null)}
+      />
       {managing && (
         <CategoryManagerModal
           categories={categories}
