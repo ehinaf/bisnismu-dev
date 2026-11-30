@@ -1698,7 +1698,7 @@ describe("SalesService (integration)", () => {
   });
 
   it("HPP penjualan memakai HPP rata-rata outlet setelah penerimaan PO; stok lama dinilai HPP katalog", async () => {
-    const procurement = new ProcurementService(prisma);
+    const procurement = new ProcurementService(prisma, drawer);
     const outlet = await prisma.outlet.create({ data: { business_id: businessId, name: "Outlet HPP" } });
     const item = await createItemWithStock("Item HPP", 10, 30000, outlet.id); // HPP katalog 6.000
     const sell = () =>
@@ -1717,6 +1717,92 @@ describe("SalesService (integration)", () => {
     // (9 × 6.000 + 9 × 18.000) / 18 = 12.000
     const sale = await sell();
     expect([sale.total_cost.toNumber(), sale.items[0].unit_cost_snapshot.toNumber()]).toEqual([12000, 12000]);
+  });
+
+  it("PO: ubah draf, harga nota beda, tutup dengan sisa, bayar dari laci lalu batal", async () => {
+    const procurement = new ProcurementService(prisma, drawer);
+    const outlet = await prisma.outlet.create({ data: { business_id: businessId, name: "Outlet PO Bayar" } });
+    const a = await createItemWithStock("Item PO A", 0, 10000, outlet.id);
+    const b = await createItemWithStock("Item PO B", 0, 10000, outlet.id);
+    const supplier = await prisma.supplier.create({ data: { business_id: businessId, name: "Supplier Uji" } });
+
+    const draft = await procurement.createPurchaseOrder(businessId, actor(), {
+      outlet_id: outlet.id,
+      items: [{ item_id: a.id, quantity_ordered: 10, unit_cost: 5000 }],
+    });
+    // Draf diubah: supplier, catatan, barang diganti dua baris.
+    const edited = await procurement.updatePurchaseOrder(businessId, actor(), draft.id, {
+      supplier_id: supplier.id,
+      notes: "Kirim pagi",
+      items: [
+        { item_id: a.id, quantity_ordered: 10, unit_cost: 5000 },
+        { item_id: b.id, quantity_ordered: 4, unit_cost: 2500 },
+      ],
+    });
+    expect([edited.total_amount.toNumber(), edited.items.length, edited.supplier?.id, edited.notes]).toEqual([60000, 2, supplier.id, "Kirim pagi"]);
+    await expect(procurement.payPurchaseOrder(businessId, actor(), draft.id, { amount: 1000, method: "cash" })).rejects.toThrow(/dipesan/);
+
+    const ordered = await procurement.orderPurchaseOrder(businessId, actor(), draft.id);
+    expect(ordered.ordered_at).toBeInstanceOf(Date);
+    await expect(procurement.updatePurchaseOrder(businessId, actor(), draft.id, { notes: "x" })).rejects.toThrow(ConflictException);
+
+    // A datang 6 dengan harga nota 5.500 → sisa 4 juga 5.500; B belum datang.
+    const lineA = ordered.items.find((l) => l.item_id === a.id)!;
+    const lineB = ordered.items.find((l) => l.item_id === b.id)!;
+    const partial = await procurement.receivePurchaseOrder(businessId, actor(), draft.id, {
+      items: [{ id: lineA.id, quantity: 6, unit_cost: 5500 }],
+    });
+    // 6×5.500 + 4×5.500 + 4×2.500 = 65.000
+    expect([partial.status, partial.total_amount.toNumber()]).toEqual(["partially_received", 65000]);
+    const inventoryA = await prisma.inventory.findFirstOrThrow({ where: { outlet_id: outlet.id, item_id: a.id } });
+    expect(inventoryA.avg_cost.toNumber()).toBe(5500);
+
+    // Sisa tidak datang → tutup: total = yang diterima saja (6×5.500).
+    const closed = await procurement.closePurchaseOrder(businessId, actor(), draft.id, { reason: "Supplier kehabisan" });
+    expect([closed.status, closed.total_amount.toNumber()]).toEqual(["received", 33000]);
+    const detail = await procurement.getPurchaseOrder(businessId, draft.id);
+    expect(detail.close_reason).toBe("Supplier kehabisan");
+    expect(detail.receipts).toHaveLength(1);
+    expect(detail.receipts[0].lines).toEqual([{ purchase_order_item_id: lineA.id, quantity: "6", unit_cost: "5500" }]);
+    expect(lineB.id).toBeTruthy();
+
+    // Bayar dari laci → Kas Keluar; lebih dari sisa ditolak; batal → Kas Masuk.
+    await expect(
+      procurement.payPurchaseOrder(businessId, actor(), draft.id, { amount: 10000, method: "cash", paid_from_drawer: true }),
+    ).rejects.toThrow(/laci terbuka/);
+    const shift = await drawer.open(businessId, cashierId, { outlet_id: outlet.id, opening_balance: 50000 });
+    const paid = await procurement.payPurchaseOrder(businessId, actor(), draft.id, {
+      amount: 20000,
+      method: "cash",
+      paid_from_drawer: true,
+    });
+    expect(paid.amount_paid.toNumber()).toBe(20000);
+    await expect(procurement.payPurchaseOrder(businessId, actor(), draft.id, { amount: 13001, method: "transfer" })).rejects.toThrow(/melebihi/);
+    await expect(procurement.payPurchaseOrder(businessId, actor(), draft.id, { amount: 5000, method: "transfer", paid_from_drawer: true })).rejects.toThrow(BadRequestException);
+    expect((await drawer.getOne(businessId, shift.id)).summary.cash_out).toBe("20000.00");
+
+    const payment = (await procurement.getPurchaseOrder(businessId, draft.id)).payments[0];
+    const after = await procurement.cancelPurchasePayment(businessId, actor(), draft.id, payment.id, { reason: "Salah nominal" });
+    expect(after.amount_paid.toNumber()).toBe(0);
+    const summary = (await drawer.getOne(businessId, shift.id)).summary;
+    expect([summary.cash_in, summary.cash_out]).toEqual(["20000.00", "20000.00"]);
+    await expect(procurement.cancelPurchasePayment(businessId, actor(), draft.id, payment.id, { reason: "Lagi" })).rejects.toThrow(NotFoundException);
+    const audit = await prisma.auditLog.findMany({ where: { entity_id: draft.id }, select: { action: true } });
+    expect(audit.map((r) => r.action)).toEqual(
+      expect.arrayContaining(["update_purchase_order", "receive_purchase_order", "close_purchase_order", "pay_purchase_order", "cancel_purchase_payment"]),
+    );
+  });
+
+  it("PO yang sudah dibayar tidak bisa dibatalkan", async () => {
+    const procurement = new ProcurementService(prisma, drawer);
+    const item = await createItemWithStock("Item PO Batal", 0);
+    const order = await procurement.createPurchaseOrder(businessId, actor(), {
+      outlet_id: outletId,
+      items: [{ item_id: item.id, quantity_ordered: 2, unit_cost: 1000 }],
+    });
+    await procurement.orderPurchaseOrder(businessId, actor(), order.id);
+    await procurement.payPurchaseOrder(businessId, actor(), order.id, { amount: 500, method: "transfer" });
+    await expect(procurement.cancelPurchaseOrder(businessId, actor(), order.id)).rejects.toThrow(/dibayar/);
   });
 
   it("booking pada order ditahan: tidak bisa dibayar dua jalur, selesai saat ditutup, lepas saat dibatalkan", async () => {

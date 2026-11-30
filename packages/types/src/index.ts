@@ -654,12 +654,17 @@ export interface PurchaseOrder {
   id: string;
   po_number: string;
   status: PurchaseOrderStatus;
+  /** Tagihan: barang diterima (harga nota) + sisa yang ditunggu. Decimal string. */
   total_amount: string;
+  amount_paid: string;
+  /** Jatuh tempo pembayaran ke supplier (YYYY-MM-DD…). */
   due_date: string | null;
+  notes: string | null;
   created_at: string;
+  ordered_at: string | null;
   received_at: string | null;
   outlet: { id: string; name: string };
-  supplier: { id: string; name: string } | null;
+  supplier: { id: string; name: string; phone: string | null; contact_person: string | null } | null;
   items: Array<{
     id: string;
     item_id: string;
@@ -670,6 +675,36 @@ export interface PurchaseOrder {
     item: { id: string; name: string; unit: { symbol: string } | null };
     variant: { id: string; name: string } | null;
   }>;
+}
+
+export type PurchasePaymentMethod = "cash" | "transfer" | "other";
+
+export interface PurchasePayment {
+  id: string;
+  amount: string;
+  method: PurchasePaymentMethod;
+  paid_from_drawer: boolean;
+  notes: string | null;
+  paid_at: string;
+  deleted_at: string | null;
+  cancel_reason: string | null;
+  creator: { id: string; name: string } | null;
+}
+
+/** GET /procurement/purchase-orders/:id */
+export interface PurchaseOrderDetail extends Omit<PurchaseOrder, "supplier"> {
+  supplier: (Supplier & { id: string }) | null;
+  creator: { id: string; name: string } | null;
+  /** Termasuk yang dibatalkan (deleted_at terisi). */
+  payments: PurchasePayment[];
+  /** Terbaru dulu. */
+  receipts: Array<{
+    received_at: string;
+    by: { id: string; name: string } | null;
+    lines: Array<{ purchase_order_item_id: string | null; quantity: string; unit_cost: string | null }>;
+  }>;
+  /** Alasan saat PO ditutup dengan sisa yang tidak datang. */
+  close_reason: string | null;
 }
 
 export type BookingStatus = "pending" | "confirmed" | "in_progress" | "completed" | "cancelled" | "no_show";

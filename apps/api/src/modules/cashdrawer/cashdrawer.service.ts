@@ -14,6 +14,14 @@ export interface ExpenseCashEntry {
   label: string;
 }
 
+export interface PurchaseCashEntry {
+  business_id: string;
+  userId: string;
+  purchase_payment_id: string;
+  /** Keterangan singkat untuk daftar kas masuk/keluar, mis. "PO-… · Supplier". */
+  label: string;
+}
+
 @Injectable()
 export class CashdrawerService {
   constructor(private readonly prisma: PrismaService) {}
@@ -283,6 +291,63 @@ export class CashdrawerService {
       delta.abs(),
       entry.target.isZero() ? "Batal pengeluaran" : "Koreksi pengeluaran",
     );
+  }
+
+  /**
+   * Kas keluar untuk pembayaran supplier dari laci shift terbuka di outlet PO.
+   * Dipanggil di dalam transaksi pembayaran: keduanya tersimpan atau keduanya batal.
+   */
+  async payPurchase(tx: Prisma.TransactionClient, entry: PurchaseCashEntry & { outlet_id: string; amount: Prisma.Decimal }) {
+    const candidate = await tx.cashDrawerSession.findFirst({
+      where: { outlet_id: entry.outlet_id, status: "open", outlet: { business_id: entry.business_id } },
+      select: { id: true },
+    });
+    const session = candidate && (await this.lockOpenSession(tx, entry.business_id, candidate.id));
+    if (!session) {
+      throw new BadRequestException(
+        "Tidak ada laci terbuka di outlet PO ini. Buka shift dulu, atau catat pembayaran tanpa mengambil dari laci.",
+      );
+    }
+    await tx.cashDrawerMovement.create({
+      data: {
+        cash_drawer_session_id: session.id,
+        flow_type: "cash_out",
+        amount: entry.amount,
+        reason: `Bayar supplier: ${entry.label}`.slice(0, 150),
+        created_by: entry.userId,
+        purchase_payment_id: entry.purchase_payment_id,
+      },
+    });
+  }
+
+  /**
+   * Pembayaran supplier dibatalkan: kembalikan kas ke laci lewat baris Kas Masuk
+   * bila shift-nya masih terbuka. Shift yang sudah ditutup tidak disentuh.
+   * @returns true bila kas dikembalikan ke laci.
+   */
+  async refundPurchase(tx: Prisma.TransactionClient, entry: PurchaseCashEntry): Promise<boolean> {
+    const first = await tx.cashDrawerMovement.findFirst({
+      where: { purchase_payment_id: entry.purchase_payment_id, cash_drawer_session: { outlet: { business_id: entry.business_id } } },
+      select: { cash_drawer_session_id: true },
+    });
+    if (!first) return false;
+    const session = await this.lockOpenSession(tx, entry.business_id, first.cash_drawer_session_id);
+    if (!session) return false;
+    const movements = await tx.cashDrawerMovement.findMany({ where: { purchase_payment_id: entry.purchase_payment_id } });
+    const { cashIn, cashOut } = this.movementTotals(movements);
+    const net = cashOut.minus(cashIn);
+    if (!net.isPositive()) return false;
+    await tx.cashDrawerMovement.create({
+      data: {
+        cash_drawer_session_id: session.id,
+        flow_type: "cash_in",
+        amount: net,
+        reason: `Batal bayar supplier: ${entry.label}`.slice(0, 150),
+        created_by: entry.userId,
+        purchase_payment_id: entry.purchase_payment_id,
+      },
+    });
+    return true;
   }
 
   /** Kunci sesi lalu pastikan masih terbuka; null bila sudah ditutup. */

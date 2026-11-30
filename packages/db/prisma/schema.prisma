@@ -51,6 +51,7 @@ model Business {
   stock_transfers      StockTransfer[]
   suppliers            Supplier[]
   purchase_orders      PurchaseOrder[]
+  purchase_payments    PurchaseOrderPayment[]
   customers            Customer[]
   loyalty_program      LoyaltyProgram?
   customer_receivables CustomerReceivable[]
@@ -136,6 +137,7 @@ model User {
   stock_transfers_created       StockTransfer[]      @relation("StockTransferCreatedBy")
   stock_opnames_created         StockOpname[]        @relation("StockOpnameCreatedBy")
   purchase_orders_created       PurchaseOrder[]      @relation("PurchaseOrderCreatedBy")
+  purchase_payments_created     PurchaseOrderPayment[] @relation("PurchasePaymentCreatedBy")
   receivable_payments           ReceivablePayment[]  @relation("ReceivablePaymentReceivedBy")
   cash_drawer_sessions_opened   CashDrawerSession[]  @relation("CashDrawerSessionOpenedBy")
   cash_drawer_sessions_closed   CashDrawerSession[]  @relation("CashDrawerSessionClosedBy")
@@ -749,9 +751,11 @@ model PurchaseOrder {
   status       po_status @default(draft)
   total_amount Decimal   @default(0) @db.Decimal(14, 2)
   amount_paid  Decimal   @default(0) @db.Decimal(14, 2) // mendukung utang ke supplier
-  due_date     DateTime? @db.Date
+  due_date     DateTime? @db.Date // jatuh tempo pembayaran ke supplier
+  notes        String?   @db.VarChar(500) // catatan untuk supplier, ikut di pesan/cetak PO
   created_by   String?   @db.Uuid
   created_at   DateTime  @default(now()) @db.Timestamptz(6)
+  ordered_at   DateTime? @db.Timestamptz(6) // saat ditandai dipesan
   received_at  DateTime? @db.Timestamptz(6)
 
   business Business  @relation(fields: [business_id], references: [id], onDelete: Cascade)
@@ -759,7 +763,8 @@ model PurchaseOrder {
   supplier Supplier? @relation(fields: [supplier_id], references: [id])
   creator  User?     @relation("PurchaseOrderCreatedBy", fields: [created_by], references: [id])
 
-  items PurchaseOrderItem[]
+  items    PurchaseOrderItem[]
+  payments PurchaseOrderPayment[]
 
   @@map("purchase_orders")
 }
@@ -778,6 +783,33 @@ model PurchaseOrderItem {
   variant        ItemVariant?  @relation(fields: [variant_id], references: [id])
 
   @@map("purchase_order_items")
+}
+
+/// Pembayaran ke supplier untuk satu PO (utang dagang). Bukan pengeluaran:
+/// nilai barang masuk ke HPP saat terjual. Batal = soft delete + alasan.
+model PurchaseOrderPayment {
+  id                String    @id @default(uuid()) @db.Uuid
+  business_id       String    @db.Uuid
+  purchase_order_id String    @db.Uuid
+  amount            Decimal   @db.Decimal(14, 2)
+  method            String    @db.VarChar(20) // cash | transfer | other
+  paid_from_drawer  Boolean   @default(false)
+  notes             String?   @db.VarChar(255)
+  paid_at           DateTime  @default(now()) @db.Timestamptz(6)
+  created_by        String?   @db.Uuid
+  created_at        DateTime  @default(now()) @db.Timestamptz(6)
+  deleted_at        DateTime? @db.Timestamptz(6)
+  cancel_reason     String?   @db.VarChar(255)
+
+  business       Business      @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  purchase_order PurchaseOrder @relation(fields: [purchase_order_id], references: [id], onDelete: Cascade)
+  creator        User?         @relation("PurchasePaymentCreatedBy", fields: [created_by], references: [id])
+
+  cash_movements CashDrawerMovement[]
+
+  @@index([purchase_order_id])
+  @@index([business_id, paid_at])
+  @@map("purchase_order_payments")
 }
 
 // =====================================================================
@@ -1064,13 +1096,16 @@ model CashDrawerMovement {
   reason                  String         @db.VarChar(150) // "Setor modal", "Prive", "Beli galon"
   created_by              String?        @db.Uuid
   expense_id              String?        @db.Uuid // diisi bila kas keluar/koreksi berasal dari pengeluaran
+  purchase_payment_id     String?        @db.Uuid // diisi bila kas keluar/koreksi berasal dari bayar supplier
   created_at              DateTime       @default(now()) @db.Timestamptz(6)
 
   cash_drawer_session CashDrawerSession @relation(fields: [cash_drawer_session_id], references: [id], onDelete: Cascade)
   creator             User?             @relation("CashDrawerMovementCreatedBy", fields: [created_by], references: [id])
   expense             Expense?          @relation(fields: [expense_id], references: [id], onDelete: SetNull)
+  purchase_payment    PurchaseOrderPayment? @relation(fields: [purchase_payment_id], references: [id], onDelete: SetNull)
 
   @@index([expense_id])
+  @@index([purchase_payment_id])
   @@map("cash_drawer_movements")
 }
 

@@ -2,11 +2,13 @@ import { BadRequestException, ConflictException, NotFoundException } from "@nest
 import { Prisma } from "@bisnismu/db";
 import { ProcurementService } from "./procurement.service";
 import { PrismaService } from "../../prisma/prisma.service";
+import { CashdrawerService } from "../cashdrawer/cashdrawer.service";
 
 describe("ProcurementService", () => {
   let service: ProcurementService;
   let prisma: any;
   let tx: any;
+  let cashdrawer: any;
   const actor = { userId: "user-1", ip: "127.0.0.1" };
 
   beforeEach(() => {
@@ -17,7 +19,9 @@ describe("ProcurementService", () => {
         update: jest.fn().mockResolvedValue({}),
       },
       inventory: { update: jest.fn().mockResolvedValue({}) },
-      stockMovement: { create: jest.fn().mockResolvedValue({}) },
+      stockMovement: { create: jest.fn().mockResolvedValue({}), findMany: jest.fn().mockResolvedValue([]) },
+      purchaseOrderPayment: { create: jest.fn().mockResolvedValue({ id: "pay-1" }), findFirst: jest.fn(), update: jest.fn() },
+      supplier: { findFirst: jest.fn().mockResolvedValue(null) },
       auditLog: { create: jest.fn().mockResolvedValue({}) },
       $queryRaw: jest.fn(),
     };
@@ -29,7 +33,8 @@ describe("ProcurementService", () => {
       itemVariant: { findMany: jest.fn().mockResolvedValue([]) },
       $transaction: jest.fn((callback: (client: typeof tx) => unknown) => callback(tx)),
     };
-    service = new ProcurementService(prisma as PrismaService);
+    cashdrawer = { payPurchase: jest.fn(), refundPurchase: jest.fn().mockResolvedValue(true) };
+    service = new ProcurementService(prisma as PrismaService, cashdrawer as CashdrawerService);
   });
 
   it("menghitung total PO di server menggunakan Decimal", async () => {
@@ -64,7 +69,7 @@ describe("ProcurementService", () => {
 
     await service.orderPurchaseOrder("biz", actor, "po-1");
 
-    expect(tx.purchaseOrder.update).toHaveBeenCalledWith({ where: { id: "po-1" }, data: { status: "ordered" } });
+    expect(tx.purchaseOrder.update).toHaveBeenCalledWith({ where: { id: "po-1" }, data: { status: "ordered", ordered_at: expect.any(Date) } });
   });
 
   it("menolak transisi order yang diulang", async () => {
@@ -75,7 +80,7 @@ describe("ProcurementService", () => {
 
   it("menerima sebagian, update inventory/average cost, dan catat purchase_in", async () => {
     tx.$queryRaw
-      .mockResolvedValueOnce([{ id: "po-1", status: "ordered", outlet_id: "outlet-1", po_number: "PO-1" }])
+      .mockResolvedValueOnce([{ id: "po-1", status: "ordered", outlet_id: "outlet-1", po_number: "PO-1", total_amount: new Prisma.Decimal(50), amount_paid: new Prisma.Decimal(0) }])
       .mockResolvedValueOnce([{ id: "inventory-1", quantity_on_hand: new Prisma.Decimal(5), avg_cost: new Prisma.Decimal(4) }]);
 
     await service.receivePurchaseOrder("biz", actor, "po-1", { items: [{ id: "line-1", quantity: 3 }] });
@@ -83,7 +88,7 @@ describe("ProcurementService", () => {
     expect(tx.inventory.update).toHaveBeenCalledWith({ where: { id: "inventory-1" }, data: { quantity_on_hand: new Prisma.Decimal(8), avg_cost: new Prisma.Decimal("4.38") } });
     expect(tx.purchaseOrderItem.update).toHaveBeenCalledWith({ where: { id: "line-1" }, data: { quantity_received: new Prisma.Decimal(3) } });
     expect(tx.stockMovement.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ movement_type: "purchase_in", quantity: new Prisma.Decimal(3), reference_id: "po-1" }) }));
-    expect(tx.purchaseOrder.update).toHaveBeenCalledWith({ where: { id: "po-1" }, data: { status: "partially_received" } });
+    expect(tx.purchaseOrder.update).toHaveBeenCalledWith({ where: { id: "po-1" }, data: { status: "partially_received", total_amount: new Prisma.Decimal(50) } });
   });
 
   it("menolak penerimaan melebihi jumlah yang dipesan", async () => {
@@ -91,5 +96,72 @@ describe("ProcurementService", () => {
 
     await expect(service.receivePurchaseOrder("biz", actor, "po-1", { items: [{ id: "line-1", quantity: 11 }] })).rejects.toThrow(BadRequestException);
     expect(tx.inventory.update).not.toHaveBeenCalled();
+  });
+
+  const lockedPo = (patch: Record<string, unknown> = {}) => [
+    { id: "po-1", status: "ordered", outlet_id: "outlet-1", po_number: "PO-1", supplier_id: null, total_amount: new Prisma.Decimal(100), amount_paid: new Prisma.Decimal(40), ...patch },
+  ];
+
+  it("harga nota berbeda memperbarui HPP baris dan tercatat di audit", async () => {
+    tx.$queryRaw
+      .mockResolvedValueOnce(lockedPo())
+      .mockResolvedValueOnce([{ id: "inventory-1", quantity_on_hand: new Prisma.Decimal(0), avg_cost: new Prisma.Decimal(0) }]);
+
+    await service.receivePurchaseOrder("biz", actor, "po-1", { items: [{ id: "line-1", quantity: 2, unit_cost: 6 }] });
+
+    expect(tx.purchaseOrderItem.update).toHaveBeenCalledWith({ where: { id: "line-1" }, data: { quantity_received: new Prisma.Decimal(2), unit_cost: new Prisma.Decimal(6) } });
+    expect(tx.stockMovement.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ unit_cost: new Prisma.Decimal(6) }) }));
+    const audit = tx.auditLog.create.mock.calls[0][0].data;
+    expect(audit.new_value.cost_changes).toEqual([{ id: "line-1", from: "5", to: "6" }]);
+  });
+
+  it("menolak pembayaran melebihi sisa tagihan", async () => {
+    tx.$queryRaw.mockResolvedValueOnce(lockedPo());
+
+    await expect(service.payPurchaseOrder("biz", actor, "po-1", { amount: 60.01, method: "transfer" })).rejects.toThrow(/melebihi/);
+    expect(tx.purchaseOrderPayment.create).not.toHaveBeenCalled();
+  });
+
+  it("bayar tunai dari laci mencatat kas keluar di outlet PO", async () => {
+    tx.$queryRaw.mockResolvedValueOnce(lockedPo());
+
+    await service.payPurchaseOrder("biz", actor, "po-1", { amount: 60, method: "cash", paid_from_drawer: true });
+
+    expect(tx.purchaseOrder.update).toHaveBeenCalledWith({ where: { id: "po-1" }, data: { amount_paid: new Prisma.Decimal(100) } });
+    expect(cashdrawer.payPurchase).toHaveBeenCalledWith(tx, expect.objectContaining({ outlet_id: "outlet-1", purchase_payment_id: "pay-1", amount: new Prisma.Decimal(60) }));
+  });
+
+  it("hanya tunai yang boleh diambil dari laci", async () => {
+    await expect(service.payPurchaseOrder("biz", actor, "po-1", { amount: 10, method: "transfer", paid_from_drawer: true })).rejects.toThrow(BadRequestException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("batal pembayaran mengurangi amount_paid dan mengembalikan kas laci", async () => {
+    tx.$queryRaw.mockResolvedValueOnce(lockedPo());
+    tx.purchaseOrderPayment.findFirst.mockResolvedValue({ id: "pay-1", amount: new Prisma.Decimal(40), method: "cash", paid_at: new Date(), paid_from_drawer: true });
+
+    await service.cancelPurchasePayment("biz", actor, "po-1", "pay-1", { reason: "Salah input" });
+
+    expect(tx.purchaseOrderPayment.update).toHaveBeenCalledWith({ where: { id: "pay-1" }, data: { deleted_at: expect.any(Date), cancel_reason: "Salah input" } });
+    expect(tx.purchaseOrder.update).toHaveBeenCalledWith({ where: { id: "po-1" }, data: { amount_paid: new Prisma.Decimal(0) } });
+    expect(cashdrawer.refundPurchase).toHaveBeenCalled();
+  });
+
+  it("menolak membatalkan PO yang sudah dibayar", async () => {
+    tx.$queryRaw.mockResolvedValueOnce(lockedPo());
+
+    await expect(service.cancelPurchaseOrder("biz", actor, "po-1")).rejects.toThrow(/dibayar/);
+  });
+
+  it("hanya PO draft yang bisa diubah", async () => {
+    tx.$queryRaw.mockResolvedValueOnce(lockedPo());
+
+    await expect(service.updatePurchaseOrder("biz", actor, "po-1", { notes: "x" })).rejects.toThrow(ConflictException);
+  });
+
+  it("tutup PO hanya untuk yang diterima sebagian", async () => {
+    tx.$queryRaw.mockResolvedValueOnce(lockedPo({ status: "ordered" }));
+
+    await expect(service.closePurchaseOrder("biz", actor, "po-1", { reason: "Habis" })).rejects.toThrow(ConflictException);
   });
 });

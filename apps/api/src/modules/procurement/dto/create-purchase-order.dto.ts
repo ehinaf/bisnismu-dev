@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { ArrayMinSize, ArrayUnique, IsArray, IsDateString, IsNumber, IsOptional, IsPositive, IsUUID, ValidateNested } from "class-validator";
+import { ArrayMaxSize, ArrayMinSize, ArrayUnique, IsArray, IsDateString, IsNumber, IsOptional, IsPositive, IsString, IsUUID, MaxLength, ValidateNested } from "class-validator";
 
 export class PurchaseOrderLineDto {
   @IsUUID()
@@ -9,11 +9,11 @@ export class PurchaseOrderLineDto {
   @IsUUID()
   variant_id?: string;
 
-  @IsNumber()
+  @IsNumber({ maxDecimalPlaces: 3 })
   @IsPositive()
   quantity_ordered!: number;
 
-  @IsNumber()
+  @IsNumber({ maxDecimalPlaces: 2 })
   @IsPositive()
   unit_cost!: number;
 }
@@ -26,12 +26,20 @@ export class CreatePurchaseOrderDto {
   @IsUUID()
   supplier_id?: string;
 
+  /** Jatuh tempo pembayaran ke supplier. */
   @IsOptional()
   @IsDateString()
   due_date?: string;
 
+  /** Catatan untuk supplier, ikut di pesan WhatsApp & cetak PO. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(500)
+  notes?: string;
+
   @IsArray()
   @ArrayMinSize(1)
+  @ArrayMaxSize(300)
   @ArrayUnique((line: PurchaseOrderLineDto) => `${line.item_id}:${line.variant_id ?? ""}`)
   @ValidateNested({ each: true })
   @Type(() => PurchaseOrderLineDto)
