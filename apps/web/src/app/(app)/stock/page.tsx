@@ -30,6 +30,9 @@ import { useActiveOutlet } from "@/lib/stores/outlet-store";
 import { cn } from "@/lib/utils";
 import type { InventoryRow } from "@/lib/types";
 
+/** Batas barang yang dibawa ke penyesuaian massal / pembelian (sama dengan batas server). */
+const MAX_SELECTION = 200;
+
 type Filter = "all" | "restock" | "low" | "out" | "ok";
 type Sort = "name" | "qty_asc" | "qty_desc" | "updated";
 
@@ -117,7 +120,11 @@ export default function StockPage() {
 
   // Pilihan bertahan walau filter diganti; yang dihitung hanya baris yang masih ada.
   const checkedRows = rows.filter((r) => checked.has(r.id));
-  const checkedParam = checkedRows.map((r) => r.id).join(",");
+  const checkedParam = checkedRows
+    .slice(0, MAX_SELECTION)
+    .map((r) => r.id)
+    .join(",");
+  const restockFilter = filter === "restock" || filter === "low" || filter === "out";
 
   const filtered = query.trim() !== "" || filter !== "all";
   function resetFilters() {
@@ -368,6 +375,23 @@ export default function StockPage() {
                 />
               </div>
 
+              {restockFilter && visible.length > 0 && checkedRows.length === 0 && (
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3 text-sm">
+                  <p className="text-muted-foreground">
+                    Centang barang yang mau dibeli, atau buat pembelian untuk semua yang tampil.
+                  </p>
+                  <Link
+                    href={`/purchases?restock=${visible
+                      .slice(0, MAX_SELECTION)
+                      .map((r) => r.id)
+                      .join(",")}`}
+                    className={cn(buttonVariants({ size: "sm", variant: "outline" }), "rounded-lg")}
+                  >
+                    <Truck className="h-4 w-4" /> Buat pembelian ({Math.min(visible.length, MAX_SELECTION)})
+                  </Link>
+                </div>
+              )}
+
               {visible.length === 0 ? (
                 <EmptyState
                   icon={!query && filter !== "all" && filter !== "ok" ? CheckCircle2 : SearchX}
@@ -432,10 +456,17 @@ export default function StockPage() {
         >
           <p className="mr-auto text-sm font-medium tabular-nums" aria-live="polite">
             {checkedRows.length} barang dipilih
+            {checkedRows.length > MAX_SELECTION && ` (hanya ${MAX_SELECTION} pertama yang dibawa)`}
           </p>
           <Button variant="ghost" size="sm" onClick={() => setChecked(new Set())}>
             Batal pilih
           </Button>
+          <Link
+            href={`/purchases?restock=${checkedParam}`}
+            className={cn(buttonVariants({ size: "sm", variant: "outline" }), "rounded-lg")}
+          >
+            <Truck className="h-4 w-4" /> Buat pembelian
+          </Link>
           <Link href={`/stock/bulk?rows=${checkedParam}`} className={cn(buttonVariants({ size: "sm" }), "rounded-lg")}>
             <ListChecks className="h-4 w-4" /> Sesuaikan stok
           </Link>

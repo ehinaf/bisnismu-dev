@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { PackagePlus, Plus, SearchX, Truck } from "lucide-react";
 import { PurchaseOrderDetailModal } from "@/components/purchases/po-detail-modal";
 import { PurchaseOrderFormModal } from "@/components/purchases/po-form-modal";
@@ -24,10 +25,19 @@ import { apiClient, ApiError } from "@/lib/api-client";
 import { formatCurrency } from "@/lib/format";
 import { useManagementGuard } from "@/lib/hooks/use-management-guard";
 import { addMoney } from "@/lib/money";
-import { canCancelOrder, canReceiveOrder, completeLines, lineName, PO_STATUS, shortDateTime } from "@/lib/purchases";
+import {
+  canCancelOrder,
+  canReceiveOrder,
+  completeLines,
+  lineName,
+  PO_STATUS,
+  restockLines,
+  shortDateTime,
+  type DraftLine,
+} from "@/lib/purchases";
 import { useActiveOutlet } from "@/lib/stores/outlet-store";
 import { toast } from "@/lib/stores/toast-store";
-import type { ItemDetail, Outlet, PurchaseOrder, Supplier } from "@/lib/types";
+import type { InventoryRow, ItemDetail, ItemVariant, Outlet, PurchaseOrder, Supplier } from "@/lib/types";
 
 type Filter = "all" | "draft" | "incoming" | "received" | "cancelled";
 
@@ -37,8 +47,23 @@ function matches(order: PurchaseOrder, filter: Filter) {
   return order.status === filter;
 }
 
+// useSearchParams butuh batas Suspense saat halaman dirender statis.
 export default function PurchasesPage() {
+  return (
+    <Suspense fallback={null}>
+      <Purchases />
+    </Suspense>
+  );
+}
+
+function Purchases() {
   const ready = useManagementGuard();
+  const router = useRouter();
+  const params = useSearchParams();
+  /** id baris stok yang mau direstok (dari halaman Stok). */
+  const restockParam = params.get("restock");
+  const handledRestock = useRef<string | null>(null);
+  const [prefill, setPrefill] = useState<DraftLine[] | null>(null);
   const activeOutlet = useActiveOutlet();
   const [tab, setTab] = useState("orders");
   const [suppliers, setSuppliers] = useState<Supplier[]>([]);
@@ -83,6 +108,36 @@ export default function PurchasesPage() {
   useEffect(() => {
     if (ready) void load();
   }, [ready, load]);
+
+  // Buka formulir PO terisi sesudah katalog & outlet aktif tersedia.
+  useEffect(() => {
+    if (!restockParam || loading || error || !activeOutlet) return;
+    if (handledRestock.current === restockParam) return;
+    handledRestock.current = restockParam;
+    void (async () => {
+      try {
+        const ids = new Set(restockParam.split(","));
+        const rows = (await apiClient.get<InventoryRow[]>(`/inventory?outlet_id=${activeOutlet.id}`)).filter((r) =>
+          ids.has(r.id),
+        );
+        const withVariants = [...new Set(rows.filter((r) => r.variant_id).map((r) => r.item_id))];
+        const variants = await Promise.all(
+          withVariants.map((id) => apiClient.get<ItemVariant[]>(`/catalog/items/${id}/variants`)),
+        );
+        const lines = restockLines(rows, items, variants.flat());
+        if (lines.length === 0) {
+          toast.error("Barang terpilih tidak ditemukan di outlet ini.");
+        } else {
+          setPrefill(lines);
+          setCreating(true);
+        }
+      } catch (err) {
+        toast.error(err instanceof ApiError ? err.message : "Gagal menyiapkan usulan restok.");
+      } finally {
+        router.replace("/purchases", { scroll: false });
+      }
+    })();
+  }, [restockParam, loading, error, activeOutlet, items, router]);
 
   async function mutateOrder(order: PurchaseOrder, action: "order" | "cancel") {
     setBusy(true);
@@ -458,8 +513,15 @@ export default function PurchasesPage() {
           suppliers={suppliers}
           items={items}
           defaultOutletId={activeOutlet?.id ?? ""}
-          onSaved={() => void load()}
-          onClose={() => setCreating(false)}
+          initialLines={prefill ?? undefined}
+          onSaved={() => {
+            setTab("orders");
+            void load();
+          }}
+          onClose={() => {
+            setCreating(false);
+            setPrefill(null);
+          }}
         />
       )}
       {detail && !receiving && !pendingCancel && (
