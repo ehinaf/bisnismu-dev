@@ -21,8 +21,9 @@ const TABS = [
 export default function PromotionsPage() {
   const router = useRouter();
   const [tab, setTab] = useState("discounts");
-  // Tanggal promo dibaca dalam zona waktu usaha, sama seperti di server.
-  const [timeZone, setTimeZone] = useState<string | null>(null);
+  // Tanggal promo dibaca dalam zona waktu usaha, sama seperti di server;
+  // nama usaha dipakai di pesan bagikan voucher.
+  const [business, setBusiness] = useState<{ name: string; timezone: string } | null>(null);
 
   useEffect(() => {
     const user = getUser();
@@ -32,20 +33,20 @@ export default function PromotionsPage() {
     }
     apiClient
       .get<Business>("/tenant/business")
-      .then((business) => setTimeZone(business.timezone))
-      .catch(() => setTimeZone("Asia/Jakarta"));
+      .then(setBusiness)
+      .catch(() => setBusiness({ name: "", timezone: "Asia/Jakarta" }));
   }, [router]);
 
   return (
     <Page width="full">
       <PageHeader title="Promo / Diskon" description="Promo otomatis dan kode voucher — berlaku untuk semua outlet" />
       <Tabs items={TABS} value={tab} onChange={setTab} />
-      {!timeZone ? (
+      {!business ? (
         <PromoListSkeleton label="Memuat promo" />
       ) : tab === "discounts" ? (
-        <DiscountsPanel timeZone={timeZone} />
+        <DiscountsPanel timeZone={business.timezone} />
       ) : (
-        <VouchersPanel timeZone={timeZone} />
+        <VouchersPanel timeZone={business.timezone} businessName={business.name} />
       )}
     </Page>
   );

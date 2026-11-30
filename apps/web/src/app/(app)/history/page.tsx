@@ -147,6 +147,9 @@ export default function HistoryPage() {
       average: sales.length ? Math.round(addMoney(...sales.map((r) => r.total)) / sales.length) : 0,
       refundCount: refunds.length,
       refundTotal: Math.abs(addMoney(...refunds.map((r) => r.total))),
+      // Refund menyimpan diskon negatif, jadi ini diskon bersih hari itu.
+      discountTotal: addMoney(...counted.map((r) => r.discount_total)),
+      discountedCount: sales.filter((r) => Number(r.discount_total) > 0).length,
       voidCount: voids.length,
       voidTotal: addMoney(...voids.map((r) => r.total)),
     };
@@ -295,7 +298,7 @@ export default function HistoryPage() {
         />
       ) : rows.length > 0 ? (
         <>
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
             <StatCard
               label="Penjualan bersih"
               value={formatCurrency(stats.net)}
@@ -305,6 +308,11 @@ export default function HistoryPage() {
               label="Transaksi"
               value={String(stats.saleCount)}
               hint={stats.saleCount ? `Rata-rata ${formatCurrency(stats.average)}` : undefined}
+            />
+            <StatCard
+              label="Total diskon"
+              value={formatCurrency(stats.discountTotal)}
+              hint={stats.discountedCount ? `Dari ${stats.discountedCount} transaksi` : "Tidak ada diskon"}
             />
             <StatCard
               label="Refund"
@@ -574,7 +582,7 @@ function HistoryRow({ row: r }: { row: TransactionHistoryRow }) {
 function HistorySkeleton() {
   return (
     <SkeletonRegion label="Memuat riwayat transaksi" className="flex flex-col gap-6">
-      <SkeletonStatCards count={4} className="grid-cols-2 lg:grid-cols-4" />
+      <SkeletonStatCards count={5} className="grid-cols-2 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5" />
       <div className="flex flex-col gap-3 xl:flex-row xl:items-center">
         <Skeleton className="h-10 rounded-xl xl:w-[26rem]" />
         <div className="flex gap-1.5">

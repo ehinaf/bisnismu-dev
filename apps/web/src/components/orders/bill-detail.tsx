@@ -7,6 +7,7 @@ import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { Kbd } from "@/components/ui/kbd";
 import { Tooltip } from "@/components/ui/tooltip";
 import { CustomerAvatar, HoldAgeBadge } from "@/components/orders/held-order-card";
+import { DiscountLines } from "@/components/pos/discount-lines";
 import { categoryHue, productInitials } from "@/lib/category-colors";
 import { formatCurrency } from "@/lib/format";
 import { formatQuantity } from "@/lib/stock";
@@ -50,10 +51,8 @@ export function BillDetail({
   onCancel: () => void;
 }) {
   const total = closeQuote ? Number(closeQuote.total) : Number(bill.total);
-  const discount = closeQuote ? Number(closeQuote.discount_total) : 0;
   const taxes = closeQuote ? addMoney(closeQuote.tax_total, closeQuote.service_charge_total) : 0;
   const rounding = closeQuote ? Number(closeQuote.rounding_adjustment) : 0;
-  const discountNames = closeQuote?.discounts.map((d) => d.name).join(", ") ?? "";
 
   return (
     <div className={LAYOUT}>
@@ -135,12 +134,7 @@ export function BillDetail({
             <dt className="text-muted-foreground">Subtotal</dt>
             <dd className="tabular-nums">{formatCurrency(closeQuote ? closeQuote.subtotal : bill.subtotal)}</dd>
           </div>
-          {discount > 0 && (
-            <div className="flex justify-between gap-3">
-              <dt className="min-w-0 truncate text-muted-foreground">Diskon{discountNames ? ` · ${discountNames}` : ""}</dt>
-              <dd className="shrink-0 tabular-nums text-success">− {formatCurrency(discount)}</dd>
-            </div>
-          )}
+          {closeQuote && <DiscountLines quote={closeQuote} />}
           <div className="flex justify-between">
             <dt className="text-muted-foreground">Pajak &amp; biaya</dt>
             <dd className="tabular-nums">{closeQuote ? formatCurrency(taxes) : quoteLoading ? "Menghitung…" : "—"}</dd>

@@ -1,38 +1,44 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CircleAlert, CircleCheck, Loader2, Ticket, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { formatCurrency } from "@/lib/format";
-import { useCartStore } from "@/lib/stores/cart-store";
+import { voucherState } from "@/lib/promotions";
 import { toast } from "@/lib/stores/toast-store";
 import type { CheckoutQuote } from "@/lib/types";
 import { Tooltip } from "@/components/ui/tooltip";
 
 /**
- * Pasang kode voucher dan langsung lihat hasilnya: kode dipasang ke keranjang,
+ * Pasang kode voucher dan langsung lihat hasilnya: kode dipasang ke pemanggil,
  * lalu hitungan server (quote) yang sama dengan saat simpan memberi tahu
  * apakah voucher berlaku & berapa potongannya — atau alasannya ditolak.
+ * Dipakai kasir (keranjang) dan pembayaran order yang ditahan.
  */
 export function VoucherModal({
   open,
   onClose,
+  code: voucherCode,
+  onChange,
+  hasItems,
   quote,
   quoteLoading,
   quoteError,
 }: {
   open: boolean;
   onClose: () => void;
+  /** Kode yang sedang terpasang. */
+  code: string | null;
+  onChange: (code: string | null) => void;
+  hasItems: boolean;
   quote: CheckoutQuote | null;
   quoteLoading: boolean;
   quoteError: string | null;
 }) {
-  const voucherCode = useCartStore((s) => s.voucherCode);
-  const setVoucherCode = useCartStore((s) => s.setVoucherCode);
-  const hasItems = useCartStore((s) => s.items.length > 0);
   const [code, setCode] = useState(voucherCode ?? "");
+  const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     if (open) setCode(voucherCode ?? "");
@@ -41,29 +47,38 @@ export function VoucherModal({
   }, [open]);
 
   const normalized = code.trim().toUpperCase();
-  const voucherError =
-    voucherCode && quoteError && /voucher/i.test(quoteError)
-      ? quoteError
-      : null;
-  const applied = voucherCode && quote?.voucher ? quote.voucher : null;
-  const checking = !!voucherCode && hasItems && quoteLoading;
+  const state = voucherState({
+    code: voucherCode,
+    hasItems,
+    quote,
+    loading: quoteLoading,
+    error: quoteError,
+  });
+  const applied = state.kind === "applied";
+  const rejected = state.kind === "rejected";
   const dirty = normalized !== (voucherCode ?? "");
 
+  // Kode ditolak → teksnya dipilih supaya bisa langsung diketik ulang.
+  useEffect(() => {
+    if (open && rejected) inputRef.current?.select();
+  }, [open, rejected]);
+
   function apply() {
-    setVoucherCode(normalized || null);
+    onChange(normalized || null);
   }
 
   function remove() {
-    setVoucherCode(null);
+    onChange(null);
     setCode("");
+    inputRef.current?.focus();
   }
 
   // Menutup dengan voucher yang ditolak → lepas otomatis supaya tidak
   // memblokir pembayaran tanpa disadari.
   function close() {
-    if (voucherError && voucherCode) {
-      setVoucherCode(null);
-      toast.info(`Voucher ${voucherCode} dilepas — ${voucherError}`);
+    if (state.kind === "rejected") {
+      onChange(null);
+      toast.info(`Voucher ${voucherCode} dilepas — ${state.message}`);
     }
     onClose();
   }
@@ -80,18 +95,28 @@ export function VoucherModal({
         onSubmit={(e) => {
           e.preventDefault();
           if (dirty) apply();
-          else close();
         }}
       >
         <div className="flex gap-2">
           <div className="relative flex-1">
             <Ticket className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <Input
+              ref={inputRef}
               id="voucher-code"
               aria-label="Kode voucher"
               autoFocus
               value={code}
               onChange={(e) => setCode(e.target.value.toUpperCase())}
+              onKeyDown={(e) => {
+                // F5 kedua kali (kebiasaan membuka voucher) jangan memuat ulang
+                // halaman — keranjang akan hilang.
+                if (e.key === "F5") e.preventDefault();
+                // Tombol "Pakai" sudah nonaktif setelah kode terpasang, jadi Enter
+                // kedua ditangani di sini: selesai, kecuali kodenya ditolak.
+                if (e.key !== "Enter" || dirty || !voucherCode) return;
+                e.preventDefault();
+                if (!rejected) close();
+              }}
               placeholder="mis. HEMAT10"
               autoComplete="off"
               spellCheck={false}
@@ -110,15 +135,16 @@ export function VoucherModal({
         {/* Status voucher terpasang */}
         {voucherCode && !dirty && (
           <div aria-live="polite">
-            {!hasItems ? (
+            {state.kind === "waiting" ? (
               <StatusBox
                 tone="muted"
                 icon={Ticket}
                 title={`Voucher ${voucherCode} terpasang`}
+                onRemove={remove}
               >
                 Akan dicek saat keranjang berisi produk.
               </StatusBox>
-            ) : checking ? (
+            ) : state.kind === "checking" ? (
               <StatusBox
                 tone="muted"
                 icon={Loader2}
@@ -127,27 +153,35 @@ export function VoucherModal({
               >
                 Menghitung potongan untuk keranjang ini.
               </StatusBox>
-            ) : voucherError ? (
+            ) : state.kind === "rejected" ? (
               <StatusBox
                 tone="error"
                 icon={CircleAlert}
                 title="Voucher tidak bisa dipakai"
                 onRemove={remove}
               >
-                {voucherError}
+                {state.message}
               </StatusBox>
-            ) : applied ? (
+            ) : state.kind === "applied" ? (
               <StatusBox
                 tone="success"
                 icon={CircleCheck}
-                title={`Voucher ${applied.code} berlaku`}
+                title={`Voucher ${voucherCode} berlaku`}
                 onRemove={remove}
               >
                 Hemat{" "}
                 <span className="font-semibold">
-                  {formatCurrency(applied.amount)}
-                </span>{" "}
-                untuk transaksi ini.
+                  {formatCurrency(state.amount)}
+                </span>
+                {quote && (
+                  <>
+                    {" "}
+                    · total jadi{" "}
+                    <span className="font-semibold">
+                      {formatCurrency(quote.total)}
+                    </span>
+                  </>
+                )}
               </StatusBox>
             ) : (
               <StatusBox

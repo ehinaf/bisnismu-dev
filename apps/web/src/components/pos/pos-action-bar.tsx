@@ -14,6 +14,7 @@ import { formatCurrency, formatPercent } from "@/lib/format";
 import { useCartStore } from "@/lib/stores/cart-store";
 import type { CheckoutQuote, Tax } from "@/lib/types";
 import { Tooltip } from "@/components/ui/tooltip";
+import type { VoucherState } from "@/lib/promotions";
 
 // Tombol aksi di bar bawah kasir: ikon + label + status singkat (voucher
 // terpasang, pajak aktif) + pintasan keyboard. Nonaktif dengan alasan yang jelas.
@@ -32,7 +33,7 @@ function ActionButton({
   label: string;
   /** Teks status kecil di bawah label, mis. kode voucher. */
   status?: string;
-  tone?: "default" | "success";
+  tone?: "default" | "success" | "danger";
   shortcut: string;
   disabled?: boolean;
   disabledHint?: string;
@@ -51,12 +52,16 @@ function ActionButton({
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           tone === "success"
             ? "border-success/30 bg-success/10"
-            : "border-border bg-card",
+            : tone === "danger"
+              ? "border-destructive/30 bg-destructive/10"
+              : "border-border bg-card",
           disabled
             ? "cursor-not-allowed opacity-50"
             : tone === "success"
               ? "hover:bg-success/15"
-              : "hover:border-primary/40 hover:bg-muted/50",
+              : tone === "danger"
+                ? "hover:bg-destructive/15"
+                : "hover:border-primary/40 hover:bg-muted/50",
           pressed && "border-primary/50 ring-2 ring-primary/15",
         )}
       >
@@ -65,7 +70,9 @@ function ActionButton({
             "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg",
             tone === "success"
               ? "bg-success/15 text-success"
-              : "bg-primary/10 text-primary",
+              : tone === "danger"
+                ? "bg-destructive/15 text-destructive"
+                : "bg-primary/10 text-primary",
           )}
         >
           <Icon className="h-4 w-4" />
@@ -76,7 +83,11 @@ function ActionButton({
             <span
               className={cn(
                 "block max-w-[9rem] truncate text-xs",
-                tone === "success" ? "text-success" : "text-muted-foreground",
+                tone === "success"
+                  ? "text-success"
+                  : tone === "danger"
+                    ? "text-destructive"
+                    : "text-muted-foreground",
               )}
             >
               {status}
@@ -94,6 +105,7 @@ export function PosActionBar({
   taxPopoverOpen,
   onTaxPopoverChange,
   onOpenVoucher,
+  voucher,
   onHoldOrder,
   holding,
   quote,
@@ -105,6 +117,8 @@ export function PosActionBar({
   taxPopoverOpen: boolean;
   onTaxPopoverChange: (open: boolean) => void;
   onOpenVoucher: () => void;
+  /** Keadaan voucher terpasang (berlaku / ditolak / dicek). */
+  voucher: VoucherState;
   onHoldOrder: () => void;
   holding: boolean;
   /** Hitungan server untuk keranjang saat ini (nominal pajak & voucher). */
@@ -124,7 +138,6 @@ export function PosActionBar({
       : activeTaxes.length === 1
         ? `${activeTaxes[0].name} ${formatPercent(activeTaxes[0].rate)}`
         : `${activeTaxes.length} aktif`;
-  const voucherAmount = quote?.voucher ? Number(quote.voucher.amount) : 0;
 
   return (
     <div className="no-print mx-3 mb-3 hidden items-center gap-2 rounded-xl border border-border bg-card p-2 lg:flex">
@@ -132,13 +145,21 @@ export function PosActionBar({
         icon={Ticket}
         label="Voucher"
         status={
-          voucherCode
-            ? voucherAmount > 0
-              ? `${voucherCode} · −${formatCurrency(voucherAmount)}`
-              : voucherCode
-            : "Pakai kode"
+          !voucherCode
+            ? "Pakai kode"
+            : voucher.kind === "applied"
+              ? `${voucherCode} · −${formatCurrency(voucher.amount)}`
+              : voucher.kind === "rejected"
+                ? `${voucherCode} · ditolak`
+                : voucherCode
         }
-        tone={voucherCode ? "success" : "default"}
+        tone={
+          voucher.kind === "applied"
+            ? "success"
+            : voucher.kind === "rejected"
+              ? "danger"
+              : "default"
+        }
         shortcut="F5"
         onClick={onOpenVoucher}
       />

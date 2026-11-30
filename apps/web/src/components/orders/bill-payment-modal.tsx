@@ -1,13 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CircleCheck, CircleDollarSign, MessageCircle, NotebookPen, Printer, Ticket, Wallet, X } from "lucide-react";
+import { CircleCheck, CircleDollarSign, MessageCircle, NotebookPen, Printer, Wallet, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { Modal } from "@/components/ui/modal";
 import { MoneyInput } from "@/components/ui/money-input";
-import { Tooltip } from "@/components/ui/tooltip";
+import { DiscountLines } from "@/components/pos/discount-lines";
 import { MethodTile, QuickCash } from "@/components/pos/payment-panel";
+import { VoucherModal } from "@/components/pos/voucher-modal";
+import { VoucherRow } from "@/components/pos/voucher-row";
 import { apiClient, ApiError } from "@/lib/api-client";
 import { CHANNEL_ICONS } from "@/lib/payment-channels";
 import { checkPayments } from "@/lib/payment-rules";
@@ -17,6 +19,7 @@ import { formatQuantity } from "@/lib/stock";
 import { addMoney, subtractMoney } from "@/lib/money";
 import { billItemCount, itemOptionsLabel } from "@/lib/held-orders";
 import { useCheckoutQuote } from "@/lib/hooks/use-checkout-quote";
+import { voucherState } from "@/lib/promotions";
 import { cn } from "@/lib/utils";
 import type { OpenBillTransaction, PaymentChannel } from "@/lib/types";
 
@@ -58,8 +61,8 @@ export function BillPaymentModal({
   const customer = bill.customer ?? null;
   const [payments, setPayments] = useState<BillPayment[]>([]);
   const [focusKey, setFocusKey] = useState<string | null>(null);
-  const [voucherInput, setVoucherInput] = useState("");
   const [voucherCode, setVoucherCode] = useState<string | null>(null);
+  const [voucherOpen, setVoucherOpen] = useState(false);
   const [points, setPoints] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,6 +72,7 @@ export function BillPaymentModal({
     if (!open) return;
     setPayments([]);
     setError(null);
+    setVoucherOpen(false);
   }, [open]);
 
   const quoteBody = {
@@ -83,14 +87,18 @@ export function BillPaymentModal({
   const total = quote ? Number(quote.total) : Number(bill.total);
   const discountTotal = quote ? Number(quote.discount_total) : 0;
   const taxDisplay = quote ? addMoney(quote.tax_total, quote.service_charge_total) : 0;
-  const discountNames = quote
-    ? [...quote.discounts.map((d) => d.name), ...(quote.voucher ? [`Voucher ${quote.voucher.code}`] : [])].join(", ")
-    : "";
-
   const check = checkPayments(total, payments);
   const { remaining, change, covered } = check;
   const blockingError = quoteError ?? (payments.length > 0 ? check.error : null);
   const canSubmit = payments.length > 0 && remaining === 0 && !blockingError && !quoteLoading && !submitting;
+
+  const voucher = voucherState({
+    code: voucherCode,
+    hasItems: true,
+    quote,
+    loading: quoteLoading,
+    error: quoteError,
+  });
 
   const cashChannel = channels.find((c) => c.channel_type === "cash");
   const cashPayment = payments.find((p) => p.channel_type === "cash" && !p.is_receivable);
@@ -173,22 +181,20 @@ export function BillPaymentModal({
     }
   }
 
-  // F9 = Simpan, sama dengan panel Bayar kasir.
+  // F5 = voucher, F9 = Simpan — sama dengan panel Bayar kasir. F5 juga dicegah
+  // memuat ulang halaman (pembayaran yang sedang diisi akan hilang).
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
-      if (e.key !== "F9") return;
+      if (e.key !== "F9" && e.key !== "F5") return;
       e.preventDefault();
-      void submit("save");
+      if (voucherOpen) return;
+      if (e.key === "F5") setVoucherOpen(true);
+      else void submit("save");
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   });
-
-  function applyVoucher() {
-    const code = voucherInput.trim().toUpperCase();
-    setVoucherCode(code || null);
-  }
 
   const statusCard =
     payments.length === 0 ? (
@@ -220,288 +226,257 @@ export function BillPaymentModal({
     );
 
   return (
-    <Modal
-      open={open}
-      onClose={() => !submitting && onClose()}
-      title="Pembayaran"
-      description={[title, `${billItemCount(bill)} barang`, customer ? customer.name : "Pelanggan umum"].join(" · ")}
-      className="sm:max-w-lg md:h-[min(48rem,calc(100dvh-2rem))] md:max-h-[calc(100dvh-2rem)] md:max-w-4xl"
-      bodyClassName="p-0 md:overflow-hidden"
-    >
-      <div className="flex min-h-0 flex-col md:h-full md:flex-row">
-        {/* Kiri: ringkasan order */}
-        <aside className="hidden min-h-0 flex-col border-r border-border bg-muted/40 md:flex md:w-[42%]">
-          <div className="flex items-center justify-between px-5 pb-2 pt-4">
-            <p className="text-sm font-semibold">Ringkasan pesanan</p>
-            <span className="text-xs tabular-nums text-muted-foreground">{billItemCount(bill)} barang</span>
-          </div>
-          <ul className="min-h-0 flex-1 divide-y divide-border overflow-y-auto px-5">
-            {bill.items.map((item) => {
-              const options = itemOptionsLabel(item);
-              return (
-                <li key={item.id} className="flex items-start justify-between gap-3 py-2.5 text-sm">
-                  <div className="min-w-0">
-                    <p className="truncate font-medium">{item.item_name_snapshot}</p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {formatQuantity(item.quantity)} × {formatCurrency(item.unit_price)}
-                      {options ? ` · ${options}` : ""}
-                    </p>
-                  </div>
-                  <span className="shrink-0 font-medium tabular-nums">{formatCurrency(item.subtotal)}</span>
-                </li>
-              );
-            })}
-          </ul>
-          <dl className="flex flex-col gap-1.5 border-t border-border px-5 py-4 text-sm">
-            <div className="flex justify-between">
-              <dt className="text-muted-foreground">Subtotal</dt>
-              <dd className="tabular-nums">{formatCurrency(quote ? quote.subtotal : bill.subtotal)}</dd>
+    <>
+      <Modal
+        open={open}
+        onClose={() => !submitting && onClose()}
+        title="Pembayaran"
+        description={[title, `${billItemCount(bill)} barang`, customer ? customer.name : "Pelanggan umum"].join(" · ")}
+        className="sm:max-w-lg md:h-[min(48rem,calc(100dvh-2rem))] md:max-h-[calc(100dvh-2rem)] md:max-w-4xl"
+        bodyClassName="p-0 md:overflow-hidden"
+      >
+        <div className="flex min-h-0 flex-col md:h-full md:flex-row">
+          {/* Kiri: ringkasan order */}
+          <aside className="hidden min-h-0 flex-col border-r border-border bg-muted/40 md:flex md:w-[42%]">
+            <div className="flex items-center justify-between px-5 pb-2 pt-4">
+              <p className="text-sm font-semibold">Ringkasan pesanan</p>
+              <span className="text-xs tabular-nums text-muted-foreground">{billItemCount(bill)} barang</span>
             </div>
-            {discountTotal > 0 && (
-              <div className="flex justify-between gap-3">
-                <dt className="min-w-0 text-muted-foreground">
-                  <Tooltip content={discountNames || null} className="max-w-full">
-                    <span className="truncate">Diskon{discountNames ? ` · ${discountNames}` : ""}</span>
-                  </Tooltip>
-                </dt>
-                <dd className="shrink-0 tabular-nums text-success">− {formatCurrency(discountTotal)}</dd>
-              </div>
-            )}
-            <div className="flex justify-between">
-              <dt className="text-muted-foreground">Pajak &amp; biaya</dt>
-              <dd className="tabular-nums">{quote ? formatCurrency(taxDisplay) : "…"}</dd>
-            </div>
-            {quote && Number(quote.rounding_adjustment) !== 0 && (
-              <div className="flex justify-between">
-                <dt className="text-muted-foreground">Pembulatan</dt>
-                <dd className="tabular-nums">{formatCurrency(quote.rounding_adjustment)}</dd>
-              </div>
-            )}
-            <div className="mt-1 flex items-baseline justify-between border-t border-border pt-2.5">
-              <dt className="font-semibold">Total</dt>
-              <dd className="text-lg font-bold tabular-nums">{formatCurrency(total)}</dd>
-            </div>
-          </dl>
-        </aside>
-
-        {/* Kanan: pembayaran */}
-        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-          <div className="flex flex-col gap-3.5 p-5 md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-contain md:py-4">
-            <div className="flex items-center justify-between gap-3 rounded-2xl border border-primary/15 bg-primary/5 px-5 py-3">
-              <div className="leading-tight">
-                <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Total tagihan</p>
-                {quoteLoading && <p className="mt-0.5 text-xs text-muted-foreground">Menghitung ulang…</p>}
-              </div>
-              <p className="text-3xl font-bold tracking-tight text-primary tabular-nums">{formatCurrency(total)}</p>
-            </div>
-
-            {/* Voucher & poin — dihitung saat order ditutup */}
-            <div className="flex flex-col gap-2">
-              {voucherCode && !quoteError ? (
-                <div className="flex h-10 items-center gap-2.5 rounded-xl border border-success/30 bg-success/10 px-3 text-sm text-success">
-                  <Ticket className="h-4 w-4 shrink-0" />
-                  <span className="min-w-0 flex-1 truncate font-medium">
-                    Voucher {voucherCode}
-                    {quote?.voucher ? ` · hemat ${formatCurrency(quote.voucher.amount)}` : ""}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setVoucherCode(null);
-                      setVoucherInput("");
-                    }}
-                    className="text-xs font-semibold hover:underline"
-                  >
-                    Hapus
-                  </button>
-                </div>
-              ) : (
-                <form
-                  className="flex gap-2"
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    applyVoucher();
-                  }}
-                >
-                  <div className="relative flex-1">
-                    <Ticket
-                      aria-hidden
-                      className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                    />
-                    <input
-                      value={voucherInput}
-                      onChange={(e) => setVoucherInput(e.target.value)}
-                      placeholder="Punya kode voucher?"
-                      aria-label="Kode voucher"
-                      className={cn(
-                        "h-10 w-full rounded-xl border bg-card pl-9 pr-3 text-sm uppercase outline-none placeholder:normal-case placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring",
-                        voucherCode && quoteError ? "border-destructive/50" : "border-input",
-                      )}
-                    />
-                  </div>
-                  <Button type="submit" variant="outline" className="h-10 rounded-xl" disabled={!voucherInput.trim()}>
-                    Pakai
-                  </Button>
-                </form>
-              )}
-              {customer && customer.loyalty_points > 0 && (
-                <div className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2">
-                  <label htmlFor="bill-points" className="text-xs font-medium text-muted-foreground">
-                    Tukar poin · saldo {customer.loyalty_points.toLocaleString("id-ID")}
-                    {quote && quote.loyalty_points_redeemed > 0 && (
-                      <span className="ml-1 text-success">= − {formatCurrency(quote.loyalty_discount)}</span>
-                    )}
-                  </label>
-                  <input
-                    id="bill-points"
-                    type="number"
-                    min={0}
-                    max={customer.loyalty_points}
-                    inputMode="numeric"
-                    value={points || ""}
-                    onChange={(e) => setPoints(Math.min(customer.loyalty_points, Math.max(0, Number(e.target.value) || 0)))}
-                    placeholder="0"
-                    className="h-9 w-24 rounded-lg border border-input bg-card px-2 text-right text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                  />
-                </div>
-              )}
-            </div>
-
-            <section aria-labelledby="bill-pay-methods" className="flex flex-col gap-2">
-              <p id="bill-pay-methods" className="text-sm font-semibold">
-                Metode pembayaran
-              </p>
-              <div className="grid grid-cols-[repeat(auto-fit,minmax(6.25rem,1fr))] gap-2">
-                {channels.map((c) => (
-                  <MethodTile
-                    key={c.id}
-                    icon={CHANNEL_ICONS[c.channel_type] ?? Wallet}
-                    label={c.name}
-                    selected={payments.some((p) => p.payment_channel_id === c.id && !p.is_receivable)}
-                    onClick={() => handleSelectChannel(c)}
-                  />
-                ))}
-                {kasbonEnabled && (
-                  <MethodTile
-                    icon={NotebookPen}
-                    label="Kasbon"
-                    tone="warning"
-                    selected={hasKasbon}
-                    disabled={!customer}
-                    hint={!customer ? "Perlu pelanggan" : undefined}
-                    onClick={handleSelectKasbon}
-                  />
-                )}
-              </div>
-            </section>
-
-            {payments.length > 0 && (
-              <section aria-label="Rincian pembayaran" className="flex flex-col gap-2">
-                {payments.map((p) => {
-                  const Icon = p.is_receivable ? NotebookPen : (CHANNEL_ICONS[p.channel_type] ?? Wallet);
-                  const isCash = p === cashPayment;
-                  return (
-                    <div key={p.key} className="flex flex-col gap-2 rounded-xl border border-border p-2.5">
-                      <div className="flex items-center gap-3">
-                        <span
-                          className={cn(
-                            "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg",
-                            p.is_receivable ? "bg-warning/10 text-warning" : "bg-primary/10 text-primary",
-                          )}
-                        >
-                          <Icon className="h-[18px] w-[18px]" />
-                        </span>
-                        <div className="min-w-0 flex-1 leading-tight">
-                          <label htmlFor={`bill-pay-${p.key}`} className="block truncate text-sm font-medium">
-                            {p.name}
-                          </label>
-                          <p className="text-xs text-muted-foreground">
-                            {p.is_receivable ? "Dicatat sebagai piutang" : isCash ? "Uang diterima" : "Nominal dibayar"}
-                          </p>
-                        </div>
-                        <div className="relative">
-                          <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
-                            Rp
-                          </span>
-                          <MoneyInput
-                            id={`bill-pay-${p.key}`}
-                            autoFocus={p.key === focusKey}
-                            onFocus={(e) => e.currentTarget.select()}
-                            value={p.amount}
-                            onValueChange={(amount) => update(p.key, amount)}
-                            className="h-11 w-32 pl-9 text-right text-base font-semibold tabular-nums sm:w-40"
-                            placeholder="0"
-                          />
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => remove(p.key)}
-                          aria-label={`Hapus pembayaran ${p.name}`}
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
-                        >
-                          <X className="h-4 w-4" />
-                        </button>
-                      </div>
-                      {isCash && quickCash.length > 0 && (
-                        <QuickCash amounts={quickCash} current={p.amount} onPick={handleQuickCash} />
-                      )}
+            <ul className="min-h-0 flex-1 divide-y divide-border overflow-y-auto px-5">
+              {bill.items.map((item) => {
+                const options = itemOptionsLabel(item);
+                return (
+                  <li key={item.id} className="flex items-start justify-between gap-3 py-2.5 text-sm">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium">{item.item_name_snapshot}</p>
+                      <p className="truncate text-xs text-muted-foreground">
+                        {formatQuantity(item.quantity)} × {formatCurrency(item.unit_price)}
+                        {options ? ` · ${options}` : ""}
+                      </p>
                     </div>
-                  );
-                })}
-                {remaining > 0 && (
-                  <p className="text-xs text-muted-foreground">
-                    Sisa {formatCurrency(remaining)} — pilih metode lain di atas untuk bayar campuran.
-                  </p>
-                )}
-              </section>
-            )}
-
-            {payments.length === 0 && quickCash.length > 0 && (
-              <section aria-label="Tunai cepat" className="flex flex-col gap-2">
-                <p className="text-xs font-medium text-muted-foreground">Tunai cepat — uang diterima</p>
-                <QuickCash amounts={quickCash} current={null} onPick={handleQuickCash} />
-              </section>
-            )}
-
-            {statusCard}
-          </div>
-
-          <div className="sticky bottom-0 flex shrink-0 flex-col gap-2 border-t border-border bg-card p-5 md:static md:py-4">
-            {blockingError && (
-              <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">{blockingError}</p>
-            )}
-            {error && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
-            <button
-              type="button"
-              disabled={!canSubmit}
-              onClick={() => void submit("save")}
-              className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 text-base font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {submitting ? (
-                "Memproses..."
-              ) : (
-                <>
-                  <CircleCheck className="h-5 w-5" />
-                  Bayar &amp; Tutup Order
-                  <Kbd className="hidden border-primary-foreground/30 bg-primary-foreground/10 text-primary-foreground md:inline-flex">
-                    F9
-                  </Kbd>
-                </>
+                    <span className="shrink-0 font-medium tabular-nums">{formatCurrency(item.subtotal)}</span>
+                  </li>
+                );
+              })}
+            </ul>
+            <dl className="flex flex-col gap-1.5 border-t border-border px-5 py-4 text-sm">
+              <div className="flex justify-between">
+                <dt className="text-muted-foreground">Subtotal</dt>
+                <dd className="tabular-nums">{formatCurrency(quote ? quote.subtotal : bill.subtotal)}</dd>
+              </div>
+              {quote && <DiscountLines quote={quote} />}
+              <div className="flex justify-between">
+                <dt className="text-muted-foreground">Pajak &amp; biaya</dt>
+                <dd className="tabular-nums">{quote ? formatCurrency(taxDisplay) : "…"}</dd>
+              </div>
+              {quote && Number(quote.rounding_adjustment) !== 0 && (
+                <div className="flex justify-between">
+                  <dt className="text-muted-foreground">Pembulatan</dt>
+                  <dd className="tabular-nums">{formatCurrency(quote.rounding_adjustment)}</dd>
+                </div>
               )}
-            </button>
-            <div className="grid grid-cols-2 gap-2">
-              <Button variant="outline" className="h-10 rounded-xl" disabled={!canSubmit} onClick={() => void submit("print")}>
-                <Printer className="h-4 w-4" />
-                Bayar &amp; Cetak
-              </Button>
-              <Button variant="outline" className="h-10 rounded-xl" disabled={!canSubmit} onClick={() => void submit("wa")}>
-                <MessageCircle className="h-4 w-4" />
-                Bayar &amp; WA
-              </Button>
+              <div className="mt-1 flex items-baseline justify-between border-t border-border pt-2.5">
+                <dt className="font-semibold">Total</dt>
+                <dd className="text-lg font-bold tabular-nums">{formatCurrency(total)}</dd>
+              </div>
+            </dl>
+          </aside>
+
+          {/* Kanan: pembayaran */}
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <div className="flex flex-col gap-3.5 p-5 md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-contain md:py-4">
+              <div className="flex items-center justify-between gap-3 rounded-2xl border border-primary/15 bg-primary/5 px-5 py-3">
+                <div className="leading-tight">
+                  <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Total tagihan</p>
+                  {quoteLoading ? (
+                    <p className="mt-0.5 text-xs text-muted-foreground">Menghitung ulang…</p>
+                  ) : (
+                    discountTotal > 0 && (
+                      <p className="mt-0.5 text-xs font-semibold text-success">Total diskon {formatCurrency(discountTotal)}</p>
+                    )
+                  )}
+                </div>
+                <p className="text-3xl font-bold tracking-tight text-primary tabular-nums">{formatCurrency(total)}</p>
+              </div>
+
+              {/* Voucher & poin — dihitung saat order ditutup */}
+              <div className="flex flex-col gap-2">
+                <VoucherRow
+                  code={voucherCode}
+                  state={voucher}
+                  shortcut="F5"
+                  onOpen={() => setVoucherOpen(true)}
+                  onRemove={() => setVoucherCode(null)}
+                />
+                {customer && customer.loyalty_points > 0 && (
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-border px-3 py-2">
+                    <label htmlFor="bill-points" className="text-xs font-medium text-muted-foreground">
+                      Tukar poin · saldo {customer.loyalty_points.toLocaleString("id-ID")}
+                      {quote && quote.loyalty_points_redeemed > 0 && (
+                        <span className="ml-1 text-success">= − {formatCurrency(quote.loyalty_discount)}</span>
+                      )}
+                    </label>
+                    <input
+                      id="bill-points"
+                      type="number"
+                      min={0}
+                      max={customer.loyalty_points}
+                      inputMode="numeric"
+                      value={points || ""}
+                      onChange={(e) => setPoints(Math.min(customer.loyalty_points, Math.max(0, Number(e.target.value) || 0)))}
+                      placeholder="0"
+                      className="h-9 w-24 rounded-lg border border-input bg-card px-2 text-right text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <section aria-labelledby="bill-pay-methods" className="flex flex-col gap-2">
+                <p id="bill-pay-methods" className="text-sm font-semibold">
+                  Metode pembayaran
+                </p>
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(6.25rem,1fr))] gap-2">
+                  {channels.map((c) => (
+                    <MethodTile
+                      key={c.id}
+                      icon={CHANNEL_ICONS[c.channel_type] ?? Wallet}
+                      label={c.name}
+                      selected={payments.some((p) => p.payment_channel_id === c.id && !p.is_receivable)}
+                      onClick={() => handleSelectChannel(c)}
+                    />
+                  ))}
+                  {kasbonEnabled && (
+                    <MethodTile
+                      icon={NotebookPen}
+                      label="Kasbon"
+                      tone="warning"
+                      selected={hasKasbon}
+                      disabled={!customer}
+                      hint={!customer ? "Perlu pelanggan" : undefined}
+                      onClick={handleSelectKasbon}
+                    />
+                  )}
+                </div>
+              </section>
+
+              {payments.length > 0 && (
+                <section aria-label="Rincian pembayaran" className="flex flex-col gap-2">
+                  {payments.map((p) => {
+                    const Icon = p.is_receivable ? NotebookPen : (CHANNEL_ICONS[p.channel_type] ?? Wallet);
+                    const isCash = p === cashPayment;
+                    return (
+                      <div key={p.key} className="flex flex-col gap-2 rounded-xl border border-border p-2.5">
+                        <div className="flex items-center gap-3">
+                          <span
+                            className={cn(
+                              "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg",
+                              p.is_receivable ? "bg-warning/10 text-warning" : "bg-primary/10 text-primary",
+                            )}
+                          >
+                            <Icon className="h-[18px] w-[18px]" />
+                          </span>
+                          <div className="min-w-0 flex-1 leading-tight">
+                            <label htmlFor={`bill-pay-${p.key}`} className="block truncate text-sm font-medium">
+                              {p.name}
+                            </label>
+                            <p className="text-xs text-muted-foreground">
+                              {p.is_receivable ? "Dicatat sebagai piutang" : isCash ? "Uang diterima" : "Nominal dibayar"}
+                            </p>
+                          </div>
+                          <div className="relative">
+                            <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-muted-foreground">
+                              Rp
+                            </span>
+                            <MoneyInput
+                              id={`bill-pay-${p.key}`}
+                              autoFocus={p.key === focusKey}
+                              onFocus={(e) => e.currentTarget.select()}
+                              value={p.amount}
+                              onValueChange={(amount) => update(p.key, amount)}
+                              className="h-11 w-32 pl-9 text-right text-base font-semibold tabular-nums sm:w-40"
+                              placeholder="0"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => remove(p.key)}
+                            aria-label={`Hapus pembayaran ${p.name}`}
+                            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive"
+                          >
+                            <X className="h-4 w-4" />
+                          </button>
+                        </div>
+                        {isCash && quickCash.length > 0 && (
+                          <QuickCash amounts={quickCash} current={p.amount} onPick={handleQuickCash} />
+                        )}
+                      </div>
+                    );
+                  })}
+                  {remaining > 0 && (
+                    <p className="text-xs text-muted-foreground">
+                      Sisa {formatCurrency(remaining)} — pilih metode lain di atas untuk bayar campuran.
+                    </p>
+                  )}
+                </section>
+              )}
+
+              {payments.length === 0 && quickCash.length > 0 && (
+                <section aria-label="Tunai cepat" className="flex flex-col gap-2">
+                  <p className="text-xs font-medium text-muted-foreground">Tunai cepat — uang diterima</p>
+                  <QuickCash amounts={quickCash} current={null} onPick={handleQuickCash} />
+                </section>
+              )}
+
+              {statusCard}
+            </div>
+
+            <div className="sticky bottom-0 flex shrink-0 flex-col gap-2 border-t border-border bg-card p-5 md:static md:py-4">
+              {blockingError && (
+                <p className="rounded-lg bg-warning/10 px-3 py-2 text-sm text-warning">{blockingError}</p>
+              )}
+              {error && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
+              <button
+                type="button"
+                disabled={!canSubmit}
+                onClick={() => void submit("save")}
+                className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 text-base font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {submitting ? (
+                  "Memproses..."
+                ) : (
+                  <>
+                    <CircleCheck className="h-5 w-5" />
+                    Bayar &amp; Tutup Order
+                    <Kbd className="hidden border-primary-foreground/30 bg-primary-foreground/10 text-primary-foreground md:inline-flex">
+                      F9
+                    </Kbd>
+                  </>
+                )}
+              </button>
+              <div className="grid grid-cols-2 gap-2">
+                <Button variant="outline" className="h-10 rounded-xl" disabled={!canSubmit} onClick={() => void submit("print")}>
+                  <Printer className="h-4 w-4" />
+                  Bayar &amp; Cetak
+                </Button>
+                <Button variant="outline" className="h-10 rounded-xl" disabled={!canSubmit} onClick={() => void submit("wa")}>
+                  <MessageCircle className="h-4 w-4" />
+                  Bayar &amp; WA
+                </Button>
+              </div>
             </div>
           </div>
         </div>
-      </div>
-    </Modal>
+      </Modal>
+      <VoucherModal
+        open={open && voucherOpen}
+        onClose={() => setVoucherOpen(false)}
+        code={voucherCode}
+        onChange={setVoucherCode}
+        hasItems
+        quote={quote}
+        quoteLoading={quoteLoading}
+        quoteError={quoteError}
+      />
+    </>
   );
 }

@@ -3,13 +3,11 @@
 import { useState } from "react";
 import {
   Check,
-  ChevronRight,
   CircleCheck,
   CircleDollarSign,
   MessageCircle,
   NotebookPen,
   Printer,
-  Ticket,
   Wallet,
   X,
 } from "lucide-react";
@@ -32,7 +30,10 @@ import type {
   Tax,
 } from "@/lib/types";
 import { addMoney, subtractMoney } from "@/lib/money";
+import { DiscountLines } from "@/components/pos/discount-lines";
+import { VoucherRow } from "@/components/pos/voucher-row";
 import { Tooltip } from "@/components/ui/tooltip";
+import { voucherState } from "@/lib/promotions";
 
 export function PaymentPanel({
   subtotal,
@@ -69,6 +70,7 @@ export function PaymentPanel({
 }) {
   const customer = useCartStore((s) => s.customer);
   const voucherCode = useCartStore((s) => s.voucherCode);
+  const setVoucherCode = useCartStore((s) => s.setVoucherCode);
   const loyaltyPointsToRedeem = useCartStore((s) => s.loyaltyPointsToRedeem);
   const setLoyaltyPointsToRedeem = useCartStore(
     (s) => s.setLoyaltyPointsToRedeem,
@@ -97,12 +99,22 @@ export function PaymentPanel({
   const taxDisplay = quote
     ? addMoney(quote.tax_total, quote.service_charge_total)
     : addMoney(preview.taxTotal, preview.serviceChargeTotal);
-  const discountNames = quote
-    ? [
-        ...quote.discounts.map((d) => d.name),
-        ...(quote.voucher ? [`Voucher ${quote.voucher.code}`] : []),
-      ].join(", ")
-    : "";
+  const voucher = voucherState({
+    code: voucherCode,
+    hasItems,
+    quote,
+    loading: quoteLoading,
+    error: quoteError,
+  });
+  const voucherRow = (
+    <VoucherRow
+      code={voucherCode}
+      state={voucher}
+      shortcut="F5"
+      onOpen={onOpenVoucher}
+      onRemove={() => setVoucherCode(null)}
+    />
+  );
 
   const check = checkPayments(totalFinal, payments);
   const totalDibayar = check.covered;
@@ -193,26 +205,7 @@ export function PaymentPanel({
     return (
       // Total besar ada di tombol Bayar tepat di bawahnya — di sini rincian saja.
       <div className="flex shrink-0 flex-col gap-2.5 border-t border-border px-4 py-3 text-sm">
-        {/* Voucher / promo: baris tombol yang jelas (bukan chip kecil). */}
-        <button
-          type="button"
-          onClick={onOpenVoucher}
-          className={cn(
-            "flex h-10 items-center gap-2.5 rounded-xl border px-3 text-left transition-colors",
-            voucherCode
-              ? "border-success/30 bg-success/10 text-success hover:bg-success/15"
-              : "border-dashed border-border text-muted-foreground hover:border-primary/40 hover:text-primary",
-          )}
-        >
-          <Ticket className="h-4 w-4 shrink-0" />
-          <span className="min-w-0 flex-1 truncate font-medium">
-            {voucherCode ? `Voucher ${voucherCode}` : "Punya kode voucher?"}
-          </span>
-          <span className="flex shrink-0 items-center gap-0.5 text-xs font-semibold">
-            {voucherCode ? "Ubah" : "Pakai"}
-            <ChevronRight className="h-3.5 w-3.5" />
-          </span>
-        </button>
+        {voucherRow}
 
         {customer && customer.loyalty_points > 0 && (
           <div className="flex flex-col gap-1.5 rounded-xl border border-border p-3">
@@ -239,12 +232,6 @@ export function PaymentPanel({
                 className="h-9 w-24 rounded-lg border border-input bg-card px-2 text-right text-sm tabular-nums outline-none focus-visible:ring-2 focus-visible:ring-ring"
               />
             </div>
-            {quote && quote.loyalty_points_redeemed > 0 && (
-              <p className="text-right text-xs text-success">
-                {quote.loyalty_points_redeemed.toLocaleString("id-ID")} poin = −{" "}
-                {formatCurrency(quote.loyalty_discount)}
-              </p>
-            )}
           </div>
         )}
 
@@ -255,36 +242,31 @@ export function PaymentPanel({
               {formatCurrency(quote ? quote.subtotal : subtotal)}
             </dd>
           </div>
-          <div className="flex justify-between gap-3">
-            <dt className="min-w-0 text-muted-foreground">
-              <Tooltip content={discountNames || null} className="max-w-full">
-                <span className="truncate">
-                  Diskon{discountNames ? ` · ${discountNames}` : ""}
-                </span>
-              </Tooltip>
-            </dt>
-            {quote ? (
-              <dd
-                className={cn(
-                  "shrink-0 tabular-nums",
-                  discountTotal > 0 && "text-success",
-                )}
-              >
-                {discountTotal > 0
-                  ? `− ${formatCurrency(discountTotal)}`
-                  : formatCurrency(0)}
+          {quote ? (
+            <DiscountLines quote={quote} collapsible />
+          ) : (
+            <div className="flex justify-between">
+              <dt className="text-muted-foreground">Total diskon</dt>
+              <dd className="text-xs text-muted-foreground">
+                {quoteLoading
+                  ? "Menghitung…"
+                  : voucher.kind === "rejected"
+                    ? "—"
+                    : "Dihitung saat simpan"}
               </dd>
-            ) : (
-              <dd className="shrink-0 text-xs text-muted-foreground">
-                {quoteLoading ? "Menghitung…" : "Dihitung saat simpan"}
-              </dd>
-            )}
-          </div>
+            </div>
+          )}
           <div className="flex justify-between">
             <dt className="text-muted-foreground">Pajak &amp; biaya</dt>
             <dd className="tabular-nums">{formatCurrency(taxDisplay)}</dd>
           </div>
         </dl>
+        {/* Alasan voucher sudah ada di barisnya; error lain (mis. poin) ditulis di sini. */}
+        {quoteError && voucher.kind !== "rejected" && (
+          <p role="alert" className="text-xs text-destructive">
+            {quoteError}
+          </p>
+        )}
       </div>
     );
   }
@@ -383,20 +365,7 @@ export function PaymentPanel({
               {formatCurrency(quote ? quote.subtotal : subtotal)}
             </dd>
           </div>
-          {discountTotal > 0 && (
-            <div className="flex justify-between gap-3">
-              <dt className="min-w-0 text-muted-foreground">
-                <Tooltip content={discountNames || null} className="max-w-full">
-                  <span className="truncate">
-                    Diskon{discountNames ? ` · ${discountNames}` : ""}
-                  </span>
-                </Tooltip>
-              </dt>
-              <dd className="shrink-0 tabular-nums text-success">
-                − {formatCurrency(discountTotal)}
-              </dd>
-            </div>
-          )}
+          {quote && <DiscountLines quote={quote} />}
           <div className="flex justify-between">
             <dt className="text-muted-foreground">Pajak &amp; biaya</dt>
             <dd className="tabular-nums">{formatCurrency(taxDisplay)}</dd>
@@ -428,16 +397,25 @@ export function PaymentPanel({
               <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
                 Total tagihan
               </p>
-              {quoteLoading && (
+              {quoteLoading ? (
                 <p className="mt-0.5 text-xs text-muted-foreground">
                   Menghitung ulang…
                 </p>
+              ) : (
+                discountTotal > 0 && (
+                  <p className="mt-0.5 text-xs font-semibold text-success">
+                    Total diskon {formatCurrency(discountTotal)}
+                  </p>
+                )
               )}
             </div>
             <p className="text-3xl font-bold tracking-tight text-primary tabular-nums">
               {formatCurrency(totalFinal)}
             </p>
           </div>
+
+          {/* Pelanggan sering menyebut voucher saat membayar — bisa dipasang dari sini. */}
+          {voucherRow}
 
           {/* Metode */}
           <section

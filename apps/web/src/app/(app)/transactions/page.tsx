@@ -24,6 +24,7 @@ import { useCheckoutQuote } from "@/lib/hooks/use-checkout-quote";
 import { useCashdrawer } from "@/lib/hooks/use-cashdrawer";
 import { useOpenOrdersCount } from "@/lib/hooks/use-open-orders-count";
 import { useOutletStore } from "@/lib/stores/outlet-store";
+import { voucherState } from "@/lib/promotions";
 import { cartSubtotal, useCartStore } from "@/lib/stores/cart-store";
 import { isCommissionable, toTransactionLine } from "@/lib/cart-lines";
 import { toast } from "@/lib/stores/toast-store";
@@ -50,6 +51,7 @@ export default function TransactionsPage() {
   const table = useCartStore((s) => s.table);
   const orderNotes = useCartStore((s) => s.orderNotes);
   const voucherCode = useCartStore((s) => s.voucherCode);
+  const setVoucherCode = useCartStore((s) => s.setVoucherCode);
   const loyaltyPointsToRedeem = useCartStore((s) => s.loyaltyPointsToRedeem);
   const payments = useCartStore((s) => s.payments);
   const clearAll = useCartStore((s) => s.clearAll);
@@ -500,6 +502,13 @@ export default function TransactionsPage() {
         taxPopoverOpen={taxPopoverOpen}
         onTaxPopoverChange={setTaxPopoverOpen}
         onOpenVoucher={() => setVoucherModalOpen(true)}
+        voucher={voucherState({
+          code: voucherCode,
+          hasItems: items.length > 0,
+          quote,
+          loading: quoteLoading,
+          error: quoteError,
+        })}
         onHoldOrder={handleHoldOrder}
         holding={holding}
         quote={quote}
@@ -543,7 +552,7 @@ export default function TransactionsPage() {
             }}
           />
         </div>
-        {/* Ponsel: bar aksi bawah disembunyikan — Hold Order dipindah ke sini (voucher ada di panel bayar). */}
+        {/* Ponsel: bar aksi bawah disembunyikan — Hold Order dipindah ke sini (voucher ada di keranjang & panel bayar). */}
         {items.length > 0 && (
           <div className="border-t border-border p-4">
             <button
@@ -586,6 +595,9 @@ export default function TransactionsPage() {
       <VoucherModal
         open={voucherModalOpen}
         onClose={() => setVoucherModalOpen(false)}
+        code={voucherCode}
+        onChange={setVoucherCode}
+        hasItems={items.length > 0}
         quote={quote}
         quoteLoading={quoteLoading}
         quoteError={quoteError}

@@ -13,9 +13,6 @@ function negate(value: string): string {
 export function ReceiptPaper({ receipt, className }: { receipt: PublicReceipt; className?: string }) {
   const isRefund = receipt.transaction_type === "refund";
   const rows: Array<[string, string]> = [
-    ["Subtotal", receipt.subtotal],
-    // Diskon tampil sebagai potongan (tanda dibalik; di struk refund nilainya sudah negatif).
-    ...(Number(receipt.discount_total) !== 0 ? [["Diskon", negate(receipt.discount_total)] as [string, string]] : []),
     ...(Number(receipt.tax_total) !== 0 ? [["Pajak", receipt.tax_total] as [string, string]] : []),
     ...(Number(receipt.service_charge_total) !== 0 ? [["Service charge", receipt.service_charge_total] as [string, string]] : []),
     ...(Number(receipt.delivery_fee) !== 0 ? [["Ongkir", receipt.delivery_fee] as [string, string]] : []),
@@ -82,6 +79,23 @@ export function ReceiptPaper({ receipt, className }: { receipt: PublicReceipt; c
       </ul>
 
       <dl className="flex flex-col gap-1 border-b border-dashed border-border py-3">
+        <div className="flex justify-between text-muted-foreground">
+          <dt>Subtotal</dt>
+          <dd className="tabular-nums">{formatCurrency(receipt.subtotal)}</dd>
+        </div>
+        {/* Diskon tampil sebagai potongan (tanda dibalik; di struk refund nilainya sudah negatif). */}
+        {receipt.discounts?.map((d, i) => (
+          <div key={i} className="flex justify-between gap-3 pl-3 text-xs text-muted-foreground">
+            <dt className="min-w-0 break-words">{d.name}</dt>
+            <dd className="shrink-0 tabular-nums">{formatCurrency(negate(d.amount))}</dd>
+          </div>
+        ))}
+        {Number(receipt.discount_total) !== 0 && (
+          <div className="flex justify-between font-medium">
+            <dt>Total diskon</dt>
+            <dd className="tabular-nums">{formatCurrency(negate(receipt.discount_total))}</dd>
+          </div>
+        )}
         {rows.map(([label, value]) => (
           <div key={label} className="flex justify-between text-muted-foreground">
             <dt>{label}</dt>
