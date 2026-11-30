@@ -118,7 +118,12 @@ export function zonedDayStart(date: string, timeZone: string): Date {
   return new Date(utcMidnight - offsetMs(new Date(firstGuess), tz));
 }
 
-/** Tanggal kalender berikutnya (YYYY-MM-DD) — aritmetika kalender murni, tanpa zona. */
+/** `date` (YYYY-MM-DD) ditambah `days` hari — aritmetika kalender murni, tanpa zona. */
+export function addDays(date: string, days: number): string {
+  return new Date(dateOnly(date).getTime() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+}
+
+/** Tanggal kalender berikutnya (YYYY-MM-DD). */
 export function nextDate(date: string): string {
-  return new Date(dateOnly(date).getTime() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  return addDays(date, 1);
 }

@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@bisnismu/db";
 import { PrismaService } from "../../prisma/prisma.service";
-import { zonedParts } from "../../common/utils/business-time";
+import { zonedParts, addDays, dateOnly } from "../../common/utils/business-time";
 import { CashdrawerService } from "../cashdrawer/cashdrawer.service";
 import { CustomerService } from "../customer/customer.service";
 import { ReportService } from "../report/report.service";
@@ -267,6 +267,11 @@ describe("SalesService (integration)", () => {
       items: [{ item_id: item.id, quantity: 2 }],
       payments: [{ payment_channel_id: paymentChannelId, amount: 20000, is_receivable: true }],
     });
+
+    // Pengaturan baru memakai jatuh tempo bawaan 14 hari.
+    const today = zonedParts(new Date(), "Asia/Jakarta").date;
+    const created = await prisma.customerReceivable.findFirstOrThrow({ where: { customer_id: customer.id } });
+    expect(created.due_date).toEqual(dateOnly(addDays(today, 14)));
 
     const row = (await customers.list(businessId)).find((c) => c.id === customer.id)!;
     expect(row.receivable_outstanding.toNumber()).toBe(20000);

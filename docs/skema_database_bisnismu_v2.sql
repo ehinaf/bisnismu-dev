@@ -56,6 +56,7 @@ CREATE TABLE business_settings (
     enable_tables       BOOLEAN DEFAULT FALSE, -- fitur meja (F&B) bisa on/off
     enable_bookings     BOOLEAN DEFAULT FALSE, -- fitur booking (jasa) bisa on/off
     enable_kasbon       BOOLEAN DEFAULT FALSE, -- fitur piutang pelanggan bisa on/off
+    kasbon_due_days     INT NOT NULL DEFAULT 14, -- jatuh tempo kasbon baru (hari); 0 = tanpa jatuh tempo
     enable_loyalty      BOOLEAN DEFAULT FALSE,
     enable_commission   BOOLEAN DEFAULT FALSE, -- komisi karyawan (salon dsb)
     receipt_via_whatsapp BOOLEAN DEFAULT TRUE,

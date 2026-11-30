@@ -89,6 +89,8 @@ export interface BusinessSettings {
   enable_tables: boolean;
   enable_bookings: boolean;
   enable_kasbon: boolean;
+  /** Jatuh tempo kasbon baru dalam hari; 0 = tanpa jatuh tempo. */
+  kasbon_due_days: number;
   enable_loyalty: boolean;
   enable_commission: boolean;
   receipt_via_whatsapp: boolean;

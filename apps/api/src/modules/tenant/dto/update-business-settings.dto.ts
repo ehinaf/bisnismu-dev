@@ -1,4 +1,4 @@
-import { IsBoolean, IsEnum, IsOptional, IsString, IsUUID } from "class-validator";
+import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, IsUUID, Max, Min, ValidateIf } from "class-validator";
 import { rounding_mode } from "@bisnismu/db";
 
 export class UpdateBusinessSettingsDto {
@@ -37,6 +37,13 @@ export class UpdateBusinessSettingsDto {
   @IsOptional()
   @IsBoolean()
   enable_kasbon?: boolean;
+
+  // Bukan IsOptional: kolomnya wajib terisi, jadi `null` harus ditolak.
+  @ValidateIf((_, value) => value !== undefined)
+  @IsInt()
+  @Min(0)
+  @Max(365)
+  kasbon_due_days?: number;
 
   @IsOptional()
   @IsBoolean()

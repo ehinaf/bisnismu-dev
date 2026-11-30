@@ -872,6 +872,31 @@ describe("SalesService", () => {
       expect(mockTx.customerReceivable.create).not.toHaveBeenCalled();
     });
 
+    it.each([
+      [14, new Date("2026-11-03T00:00:00.000Z")],
+      [0, null],
+    ])("jatuh tempo kasbon %i hari dihitung dari tanggal lokal usaha", async (days, expected) => {
+      // 19 Okt 18:30 UTC = 20 Okt 01:30 WIB → tanggal usaha 20 Okt.
+      jest.useFakeTimers({ now: new Date("2026-10-19T18:30:00Z"), doNotFake: ["nextTick", "setImmediate", "queueMicrotask"] });
+      try {
+        const mockTx = kasbonMockTx();
+        mockTx.businessSetting.findFirst.mockResolvedValue({
+          rounding: "none",
+          enable_kasbon: true,
+          enable_loyalty: false,
+          kasbon_due_days: days,
+        });
+        mockTx.business = { findUnique: jest.fn().mockResolvedValue({ timezone: "Asia/Jakarta" }) };
+        await run(
+          { ...baseDto, customer_id: "cust-1", payments: [{ payment_channel_id: "channel-1", amount: 20000, is_receivable: true }] },
+          mockTx,
+        );
+        expect(mockTx.customerReceivable.create.mock.calls[0][0].data.due_date).toEqual(expected);
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it("menolak kasbon bila pelanggan terhapus saat menunggu kunci", async () => {
       const mockTx = kasbonMockTx();
       mockTx.customer.findFirst

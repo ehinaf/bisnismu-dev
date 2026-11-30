@@ -89,6 +89,7 @@ model BusinessSetting {
   enable_tables        Boolean       @default(false) // fitur meja (F&B) bisa on/off
   enable_bookings      Boolean       @default(false) // fitur booking (jasa) bisa on/off
   enable_kasbon        Boolean       @default(false) // fitur piutang pelanggan bisa on/off
+  kasbon_due_days      Int           @default(14) // jatuh tempo kasbon baru; 0 = tanpa jatuh tempo
   enable_loyalty       Boolean       @default(false)
   enable_commission    Boolean       @default(false) // komisi karyawan (salon dsb)
   receipt_via_whatsapp Boolean       @default(true)

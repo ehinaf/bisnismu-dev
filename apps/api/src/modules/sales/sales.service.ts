@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma, rounding_mode } from "@bisnismu/db";
 import { PrismaService } from "../../prisma/prisma.service";
-import { dateOnly, nextDate, resolveTimeZone, zonedDayStart, zonedParts } from "../../common/utils/business-time";
+import { addDays, dateOnly, nextDate, resolveTimeZone, zonedDayStart, zonedParts } from "../../common/utils/business-time";
 import { AUDIT_ACTIONS, writeAuditLog, type AuditActor } from "../../common/audit/audit-log";
 import { COUNTED_STATUSES } from "../../common/utils/transaction-status";
 import { CreateTransactionDto } from "./dto/create-transaction.dto";
@@ -1367,6 +1367,13 @@ export class SalesService {
     return rows[0]?.id ?? null;
   }
 
+  /** Jatuh tempo kasbon baru, dihitung dari tanggal lokal usaha. 0 hari = tanpa jatuh tempo. */
+  private async receivableDueDate(tx: Prisma.TransactionClient, businessId: string, days: number) {
+    if (days <= 0) return null;
+    const { date } = zonedParts(new Date(), await this.businessTimeZone(tx, businessId));
+    return dateOnly(addDays(date, days));
+  }
+
   private async businessTimeZone(tx: Prisma.TransactionClient, businessId: string): Promise<string> {
     const business = await tx.business.findUnique({ where: { id: businessId }, select: { timezone: true } });
     return resolveTimeZone(business?.timezone);
@@ -2080,7 +2087,7 @@ export class SalesService {
     transaction: { id: string; total: Prisma.Decimal },
     payments: CreateTransactionPaymentDto[],
     customer: { id: string; credit_limit: Prisma.Decimal } | null,
-    settings: { enable_kasbon: boolean; enable_loyalty: boolean } | null,
+    settings: { enable_kasbon: boolean; enable_loyalty: boolean; kasbon_due_days: number } | null,
     extraData: Record<string, unknown> = {},
   ): Promise<{ amountPaid: Prisma.Decimal; changeDue: Prisma.Decimal }> {
     let cashTendered = new Prisma.Decimal(0);
@@ -2199,6 +2206,7 @@ export class SalesService {
     if (amountReceivable.greaterThan(0) && customer) {
       await tx.customerReceivable.create({
         data: {
+          due_date: await this.receivableDueDate(tx, businessId, settings?.kasbon_due_days ?? 0),
           business_id: businessId,
           customer_id: customer.id,
           transaction_id: transaction.id,
