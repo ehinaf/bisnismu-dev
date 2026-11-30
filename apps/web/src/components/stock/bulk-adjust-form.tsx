@@ -538,7 +538,7 @@ export function BulkAdjustForm({
           )}
         </section>
 
-        <footer className="sticky bottom-0 z-10 flex flex-col gap-2 rounded-2xl border border-border bg-card p-3 shadow-lg sm:px-4">
+        <footer className="sticky bottom-3 z-10 flex flex-col gap-2 rounded-2xl border border-border bg-card p-3 shadow-lg sm:px-4">
           {serverError && (
             <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
               {serverError}

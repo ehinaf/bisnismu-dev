@@ -175,7 +175,11 @@ export function PurchaseOrderFormModal({
 
           <form
             noValidate
-            className="flex flex-col gap-3 rounded-xl border border-border bg-muted/30 p-3"
+            // Baris sudah terisi → daftarnya yang dilihat dulu, formulir tambah menyusul.
+            className={cn(
+              "flex shrink-0 flex-col gap-3 rounded-xl border border-border bg-muted/30 p-3",
+              initialLines && "order-last",
+            )}
             onSubmit={(e) => {
               e.preventDefault();
               addLine();
