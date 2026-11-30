@@ -381,7 +381,7 @@ export default function StockPage() {
                     Centang barang yang mau dibeli, atau buat pembelian untuk semua yang tampil.
                   </p>
                   <Link
-                    href={`/purchases?restock=${visible
+                    href={`/purchases/new?restock=${visible
                       .slice(0, MAX_SELECTION)
                       .map((r) => r.id)
                       .join(",")}`}
@@ -462,7 +462,7 @@ export default function StockPage() {
             Batal pilih
           </Button>
           <Link
-            href={`/purchases?restock=${checkedParam}`}
+            href={`/purchases/new?restock=${checkedParam}`}
             className={cn(buttonVariants({ size: "sm", variant: "outline" }), "rounded-lg")}
           >
             <Truck className="h-4 w-4" /> Buat pembelian

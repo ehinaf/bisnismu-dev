@@ -7,6 +7,7 @@ import { Label } from "@/components/ui/label";
 import { Modal } from "@/components/ui/modal";
 import { apiClient, ApiError } from "@/lib/api-client";
 import { toast } from "@/lib/stores/toast-store";
+import { toWhatsAppNumber } from "@/lib/whatsapp";
 import type { Supplier } from "@/lib/types";
 
 export function SupplierFormModal({
@@ -16,7 +17,7 @@ export function SupplierFormModal({
 }: {
   /** null = supplier baru. */
   supplier: Supplier | null;
-  onSaved: () => void;
+  onSaved: (saved: Supplier) => void;
   onClose: () => void;
 }) {
   const [form, setForm] = useState({
@@ -44,10 +45,11 @@ export function SupplierFormModal({
     };
     setSaving(true);
     try {
-      if (supplier) await apiClient.patch(`/procurement/suppliers/${supplier.id}`, body);
-      else await apiClient.post("/procurement/suppliers", body);
-      toast.success(supplier ? "Supplier diperbarui." : "Supplier ditambahkan.");
-      onSaved();
+      const saved = supplier
+        ? await apiClient.patch<Supplier>(`/procurement/suppliers/${supplier.id}`, body)
+        : await apiClient.post<Supplier>("/procurement/suppliers", body);
+      toast.success(supplier ? `${saved.name} diperbarui.` : `${saved.name} ditambahkan.`);
+      onSaved(saved);
       onClose();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal menyimpan supplier.");
@@ -55,6 +57,8 @@ export function SupplierFormModal({
       setSaving(false);
     }
   }
+
+  const phoneInvalid = form.phone.trim() !== "" && !toWhatsAppNumber(form.phone);
 
   const field = (
     key: keyof typeof form,
@@ -85,8 +89,13 @@ export function SupplierFormModal({
         {field("name", "Nama supplier", { autoFocus: true, maxLength: 150 })}
         <div className="grid gap-4 sm:grid-cols-2">
           {field("contact_person", "Nama kontak (opsional)", { maxLength: 100 })}
-          {field("phone", "Telepon (opsional)", { type: "tel", inputMode: "tel", maxLength: 30 })}
+          {field("phone", "WhatsApp / telepon (opsional)", { type: "tel", inputMode: "tel", maxLength: 30, placeholder: "08…" })}
         </div>
+        <p className={phoneInvalid ? "-mt-2 text-xs text-warning" : "-mt-2 text-xs text-muted-foreground"}>
+          {phoneInvalid
+            ? "Nomor ini tidak dikenali sebagai nomor HP Indonesia — PO tidak bisa dikirim lewat WhatsApp."
+            : "Nomor WhatsApp dipakai untuk mengirim PO langsung dari halaman detail PO."}
+        </p>
         {field("email", "Email (opsional)", { type: "email", maxLength: 150 })}
         {field("address", "Alamat (opsional)")}
         {error && (
