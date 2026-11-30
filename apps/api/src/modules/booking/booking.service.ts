@@ -3,7 +3,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { Prisma, type booking_status } from "@bisnismu/db";
 import { PrismaService } from "../../prisma/prisma.service";
 import { AUDIT_ACTIONS, writeAuditLog, type AuditActor } from "../../common/audit/audit-log";
-import { CreateBookingDto } from "./dto/create-booking.dto";
+import { BookingItemDto, CreateBookingDto } from "./dto/create-booking.dto";
 import { UpdateBookingDto } from "./dto/update-booking.dto";
 
 const BOOKING_INCLUDE = {
@@ -108,10 +108,33 @@ export class BookingService {
       if (dto.status && !this.allowedTransition(current.status, dto.status)) throw new ConflictException(`Status booking tidak dapat berubah dari ${current.status} ke ${dto.status}`);
       if (dto.customer_id) await this.assertCustomer(businessId, dto.customer_id);
       if (dto.assigned_to) await this.assertStaff(businessId, dto.assigned_to);
-      const updated = await tx.booking.update({ where: { id }, data: { ...dto, scheduled_at: dto.scheduled_at ? new Date(dto.scheduled_at) : undefined } });
-      await writeAuditLog(tx, { businessId, userId: actor.userId, action: AUDIT_ACTIONS.UPDATE_BOOKING, entityType: "booking", entityId: id, oldValue: this.auditSnapshot(current), newValue: this.auditSnapshot(updated), ip: actor.ip });
+      const { items, ...fields } = dto;
+      if (items) await this.assertServiceItems(businessId, items);
+      const before = items ? await this.itemSnapshot(tx, id) : undefined;
+      const updated = await tx.booking.update({ where: { id }, data: { ...fields, scheduled_at: fields.scheduled_at ? new Date(fields.scheduled_at) : undefined } });
+      if (items) {
+        // Baris layanan = isi pesanan yang belum dibayar (seperti keranjang), jadi diganti utuh;
+        // isi lama tetap terlacak lewat audit log.
+        await tx.bookingItem.deleteMany({ where: { booking_id: id } });
+        await tx.bookingItem.createMany({ data: items.map((line) => ({ booking_id: id, item_id: line.item_id, variant_id: line.variant_id, quantity: new Prisma.Decimal(String(line.quantity ?? 1)) })) });
+      }
+      await writeAuditLog(tx, {
+        businessId,
+        userId: actor.userId,
+        action: AUDIT_ACTIONS.UPDATE_BOOKING,
+        entityType: "booking",
+        entityId: id,
+        oldValue: { ...this.auditSnapshot(current), ...(before ? { items: before } : {}) },
+        newValue: { ...this.auditSnapshot(updated), ...(items ? { items: await this.itemSnapshot(tx, id) } : {}) },
+        ip: actor.ip,
+      });
       return tx.booking.findFirstOrThrow({ where: { id, business_id: businessId }, include: BOOKING_INCLUDE });
     });
+  }
+
+  private async itemSnapshot(tx: Prisma.TransactionClient, bookingId: string) {
+    const rows = await tx.bookingItem.findMany({ where: { booking_id: bookingId }, select: { item_id: true, variant_id: true, quantity: true }, orderBy: { id: "asc" } });
+    return rows.map((row) => ({ item_id: row.item_id, variant_id: row.variant_id, quantity: row.quantity.toString() }));
   }
 
   private auditSnapshot(b: { status: string; scheduled_at: Date; duration_minutes: number; assigned_to: string | null; customer_id: string | null; notes: string | null }) {
@@ -160,7 +183,7 @@ export class BookingService {
    * dari katalog: dijumlahkan per baris, tidak dikalikan jumlah (3 kg cucian
    * bukan berarti tiga kali lebih lama).
    */
-  private async assertServiceItems(businessId: string, lines: CreateBookingDto["items"]) {
+  private async assertServiceItems(businessId: string, lines: BookingItemDto[]) {
     const ids = [...new Set(lines.map((line) => line.item_id))];
     const items = await this.prisma.item.findMany({ where: { id: { in: ids }, business_id: businessId, deleted_at: null, is_active: true }, select: { id: true, item_type: true, pricing_type: true, duration_minutes: true } });
     if (items.length !== ids.length) throw new NotFoundException("Sebagian item booking tidak ditemukan");

@@ -212,31 +212,41 @@ export class ExpenseService {
     return this.prisma.$transaction(async (tx) => {
       const before = await this.findRecord(business_id, id, tx);
       if (before._count.commission_entries > 0) throw new BadRequestException(COMMISSION_LOCKED);
-      // Syarat deleted_at null: dua penghapusan bersamaan hanya menghasilkan satu jejak.
-      const { count } = await tx.expense.updateMany({
-        where: { id, business_id, deleted_at: null },
-        data: { deleted_at: new Date() },
-      });
-      if (count === 0) throw new NotFoundException("Pengeluaran tidak ditemukan");
-      if (before.cash_movements.length > 0) {
-        await this.cashdrawer.correctExpense(tx, {
-          business_id,
-          userId: actor.userId,
-          expense_id: id,
-          target: new Prisma.Decimal(0),
-          label: cashLabel(before),
-        });
-      }
-      await writeAuditLog(tx, {
-        businessId: business_id,
-        userId: actor.userId,
-        action: AUDIT_ACTIONS.DELETE_EXPENSE,
-        entityType: "expense",
-        entityId: id,
-        oldValue: snapshot(before),
-        ip: actor.ip,
-      });
-      return { id };
+      return this.removeInTransaction(tx, business_id, id, actor);
     });
+  }
+
+  /**
+   * Soft delete di dalam transaksi pemanggil, termasuk mengembalikan uang laci bila
+   * shift-nya masih buka. Dipakai juga saat pembayaran komisi dibatalkan — pemanggil
+   * itu yang melepas tautan komisinya lebih dulu.
+   */
+  async removeInTransaction(tx: Prisma.TransactionClient, business_id: string, id: string, actor: AuditActor) {
+    const before = await this.findRecord(business_id, id, tx);
+    // Syarat deleted_at null: dua penghapusan bersamaan hanya menghasilkan satu jejak.
+    const { count } = await tx.expense.updateMany({
+      where: { id, business_id, deleted_at: null },
+      data: { deleted_at: new Date() },
+    });
+    if (count === 0) throw new NotFoundException("Pengeluaran tidak ditemukan");
+    if (before.cash_movements.length > 0) {
+      await this.cashdrawer.correctExpense(tx, {
+        business_id,
+        userId: actor.userId,
+        expense_id: id,
+        target: new Prisma.Decimal(0),
+        label: cashLabel(before),
+      });
+    }
+    await writeAuditLog(tx, {
+      businessId: business_id,
+      userId: actor.userId,
+      action: AUDIT_ACTIONS.DELETE_EXPENSE,
+      entityType: "expense",
+      entityId: id,
+      oldValue: snapshot(before),
+      ip: actor.ip,
+    });
+    return { id };
   }
 }

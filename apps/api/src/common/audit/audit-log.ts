@@ -35,6 +35,7 @@ export const AUDIT_ACTIONS = {
   UPDATE_BOOKING: "update_booking",
   PAY_COMMISSION: "pay_commission",
   ADJUST_COMMISSION: "adjust_commission",
+  CANCEL_COMMISSION_PAYMENT: "cancel_commission_payment",
   UPDATE_LOYALTY_PROGRAM: "update_loyalty_program",
   UPDATE_ITEM_COMMISSION: "update_item_commission",
   CREATE_DISCOUNT: "create_discount",

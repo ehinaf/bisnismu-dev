@@ -6,6 +6,7 @@ import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import type { JwtPayload } from "../../common/interfaces/jwt-payload.interface";
 import { CommissionQueryDto } from "./dto/commission-query.dto";
 import { PayCommissionDto } from "./dto/pay-commission.dto";
+import { CancelCommissionPaymentDto } from "./dto/cancel-commission-payment.dto";
 import { CommissionService } from "./commission.service";
 
 const MANAGEMENT_ROLES: JwtPayload["role"][] = ["owner", "admin", "manager"];
@@ -48,5 +49,12 @@ export class CommissionController {
   @Post("pay")
   markPaid(@CurrentUser() user: JwtPayload, @Body() dto: PayCommissionDto, @Ip() ip: string) {
     return this.commissionService.markPaid(user.business_id, { userId: user.sub, ip }, dto);
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles(...MANAGEMENT_ROLES)
+  @Post("payments/cancel")
+  cancelPayment(@CurrentUser() user: JwtPayload, @Body() dto: CancelCommissionPaymentDto, @Ip() ip: string) {
+    return this.commissionService.cancelPayment(user.business_id, { userId: user.sub, ip }, dto);
   }
 }

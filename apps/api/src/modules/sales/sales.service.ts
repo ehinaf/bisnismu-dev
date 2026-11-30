@@ -9,7 +9,7 @@ import { CreateTransactionItemDto } from "./dto/create-transaction-item.dto";
 import { CreateTransactionPaymentDto } from "./dto/create-transaction-payment.dto";
 import { OpenBillDto } from "./dto/open-bill.dto";
 import { AddBillItemsDto } from "./dto/add-bill-items.dto";
-import { CloseBillDto } from "./dto/close-bill.dto";
+import { BillItemStaffDto, CloseBillDto } from "./dto/close-bill.dto";
 import { QuoteTransactionDto } from "./dto/quote-transaction.dto";
 import { QuoteBillDto } from "./dto/quote-bill.dto";
 import { applyRounding, roundMoney } from "./sales.pricing";
@@ -580,6 +580,8 @@ export class SalesService {
         const locked = lockedRows[0];
         if (!locked) throw new NotFoundException("Transaksi tidak ditemukan");
         if (locked.status !== "open") throw new BadRequestException("Bill ini sudah ditutup atau bukan open bill");
+
+        if (dto.item_staff?.length) await this.assignBillStaff(tx, businessId, transactionId, dto.item_staff);
 
         const customer = locked.customer_id
           ? await tx.customer.findFirst({ where: { id: locked.customer_id, business_id: businessId } })
@@ -1978,6 +1980,20 @@ export class SalesService {
     }
     if (reversed === 0) return;
     await writeAuditLog(tx, { businessId, userId: actor.userId, action: AUDIT_ACTIONS.ADJUST_COMMISSION, entityType: "transaction", entityId: originalTransactionId, newValue: { reason: "refund", refund_id: refundId, lines: refundLines.map((line) => ({ transaction_item_id: line.lineId, quantity: line.quantity.toString() })) }, ip: actor.ip });
+  }
+
+  /** Isi pengerja baris bill yang masih kosong (pengerja yang sudah ada tidak ditimpa). */
+  private async assignBillStaff(tx: Prisma.TransactionClient, businessId: string, transactionId: string, rows: BillItemStaffDto[]) {
+    const staffIds = [...new Set(rows.map((row) => row.staff_id))];
+    const staff = await tx.user.count({ where: { id: { in: staffIds }, business_id: businessId, is_active: true, deleted_at: null } });
+    if (staff !== staffIds.length) throw new NotFoundException("Karyawan penerima komisi tidak ditemukan");
+    for (const row of rows) {
+      const { count } = await tx.transactionItem.updateMany({
+        where: { id: row.item_id, transaction_id: transactionId, served_by: null },
+        data: { served_by: row.staff_id },
+      });
+      if (count === 0) throw new BadRequestException("Pengerja hanya bisa dipilih untuk item order ini yang belum punya pengerja");
+    }
   }
 
   private async createCommissions(tx: Prisma.TransactionClient, businessId: string, transactionId: string) {

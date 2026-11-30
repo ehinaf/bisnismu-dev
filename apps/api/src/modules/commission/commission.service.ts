@@ -6,6 +6,7 @@ import { resolveTimeZone, zonedParts } from "../../common/utils/business-time";
 import { ExpenseService } from "../expense/expense.service";
 import type { CommissionQueryDto } from "./dto/commission-query.dto";
 import type { PayCommissionDto } from "./dto/pay-commission.dto";
+import type { CancelCommissionPaymentDto } from "./dto/cancel-commission-payment.dto";
 
 /** Kategori pengeluaran untuk pembayaran komisi; dibuat saat pertama dipakai. */
 const EXPENSE_CATEGORY = "Komisi staf";
@@ -222,6 +223,39 @@ export class CommissionService {
       });
       await writeAuditLog(tx, { businessId, userId: actor.userId, action: AUDIT_ACTIONS.PAY_COMMISSION, entityType: "user", entityId: userId, newValue: { entry_ids: ids, amount: net.toString(), expense_id: expense.id, paid_from_drawer: !!dto.paid_from_drawer }, ip: actor.ip });
       return { user_id: userId, amount: net, entry_count: ids.length, jobs: jobs.length, gross, deductions: gross.minus(net), paid_at: paidAt, expense_id: expense.id };
+    });
+  }
+
+  /**
+   * Batalkan satu pembayaran (salah bayar / salah orang): komisinya kembali terutang
+   * dan pengeluarannya dihapus — uang laci dikembalikan bila shift-nya masih buka.
+   */
+  async cancelPayment(businessId: string, actor: AuditActor, dto: CancelCommissionPaymentDto) {
+    await this.assertEnabled(businessId);
+    const paidAt = new Date(dto.paid_at);
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.$queryRaw<Array<{ id: string; amount: Prisma.Decimal | string; payout_expense_id: string | null }>>`
+        SELECT id, amount, payout_expense_id FROM commission_entries
+        WHERE business_id = ${businessId} AND user_id = ${dto.user_id} AND is_paid = true AND paid_at = ${paidAt}
+        ORDER BY id FOR UPDATE
+      `;
+      if (rows.length === 0) throw new NotFoundException("Pembayaran komisi tidak ditemukan atau sudah dibatalkan");
+      const ids = rows.map((row) => row.id);
+      const expenseIds = [...new Set(rows.flatMap((row) => (row.payout_expense_id ? [row.payout_expense_id] : [])))];
+
+      await tx.commissionEntry.updateMany({
+        where: { id: { in: ids }, business_id: businessId },
+        data: { is_paid: false, paid_at: null, payout_expense_id: null },
+      });
+      // Tautan sudah dilepas, jadi kunci "pengeluaran komisi" tidak berlaku lagi.
+      for (const expenseId of expenseIds) {
+        const alive = await tx.expense.count({ where: { id: expenseId, business_id: businessId, deleted_at: null } });
+        if (alive > 0) await this.expenses.removeInTransaction(tx, businessId, expenseId, actor);
+      }
+
+      const amount = sum(rows.map((row) => row.amount));
+      await writeAuditLog(tx, { businessId, userId: actor.userId, action: AUDIT_ACTIONS.CANCEL_COMMISSION_PAYMENT, entityType: "user", entityId: dto.user_id, oldValue: { entry_ids: ids, amount: amount.toString(), paid_at: paidAt.toISOString(), expense_ids: expenseIds }, newValue: { reason: dto.reason.trim() }, ip: actor.ip });
+      return { user_id: dto.user_id, amount, entry_count: ids.length, expense_ids: expenseIds };
     });
   }
 

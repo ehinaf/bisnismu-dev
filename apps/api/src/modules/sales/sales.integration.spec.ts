@@ -1501,6 +1501,93 @@ describe("SalesService (integration)", () => {
     });
   });
 
+  it("batal pembayaran komisi: kembali terutang, pengeluaran terhapus, uang laci kembali, tercatat di audit", async () => {
+    await withFeatures({ enable_commission: true }, async () => {
+      const commissions = newCommissionService();
+      const staff = await newStaff("Barber Salah Bayar");
+      await sellService("Jasa Salah Bayar", staff.id, 2);
+      if (!(await prisma.cashDrawerSession.findFirst({ where: { outlet_id: outletId, status: "open" } }))) {
+        await drawer.open(businessId, cashierId, { outlet_id: outletId, opening_balance: 100000 });
+      }
+      const paid = await payCommission(staff.id, 40000, true);
+      const cancel = { user_id: staff.id, paid_at: paid.paid_at.toISOString(), reason: "Salah orang" };
+
+      const result = await commissions.cancelPayment(businessId, actor(), cancel);
+
+      expect(result.amount.toNumber()).toBe(40000);
+      expect(await prisma.commissionEntry.count({ where: { user_id: staff.id, is_paid: true } })).toBe(0);
+      expect((await prisma.expense.findUniqueOrThrow({ where: { id: paid.expense_id } })).deleted_at).not.toBeNull();
+      const movements = await prisma.cashDrawerMovement.findMany({ where: { expense_id: paid.expense_id }, orderBy: { created_at: "asc" } });
+      expect(movements.map((m) => [m.flow_type, m.amount.toNumber()])).toEqual([["cash_out", 40000], ["cash_in", 40000]]);
+      expect(await commissions.payments(businessId, staff.id)).toEqual([]);
+      const audit = await prisma.auditLog.findFirst({ where: { business_id: businessId, action: "cancel_commission_payment", entity_id: staff.id } });
+      expect(audit?.new_value).toEqual({ reason: "Salah orang" });
+
+      await expect(commissions.cancelPayment(businessId, actor(), cancel)).rejects.toThrow(/tidak ditemukan/);
+      expect((await payCommission(staff.id, 40000)).amount.toNumber()).toBe(40000);
+    });
+  });
+
+  it("order ditahan: pengerja yang belum dipilih bisa diisi saat dibayar; pengerja yang sudah ada tidak bisa ditimpa", async () => {
+    await withFeatures({ enable_commission: true }, async () => {
+      const first = await newStaff("Terapis Belakangan");
+      const second = await newStaff("Terapis Awal");
+      const item = await createItemWithStock("Jasa Ditahan", 10, 100000);
+      await prisma.item.update({ where: { id: item.id }, data: { commission_type: "percentage", commission_value: 10 } });
+      const bill = await service.openBill(businessId, cashierId, {
+        outlet_id: outletId,
+        items: [
+          { item_id: item.id, quantity: 1 },
+          { item_id: item.id, quantity: 1, served_by: second.id },
+        ],
+      });
+      const [empty, assigned] = [...bill.items].sort((a) => (a.served_by ? 1 : -1));
+      const payments = [{ payment_channel_id: qrisChannelId, amount: 200000 }];
+
+      await expect(
+        service.closeBill(businessId, cashierId, bill.id, { payments, item_staff: [{ item_id: assigned.id, staff_id: first.id }] }),
+      ).rejects.toThrow(/belum punya pengerja/);
+      expect((await prisma.transaction.findUniqueOrThrow({ where: { id: bill.id } })).status).toBe("open");
+
+      await service.closeBill(businessId, cashierId, bill.id, { payments, item_staff: [{ item_id: empty.id, staff_id: first.id }] });
+
+      const entries = await prisma.commissionEntry.findMany({ where: { transaction_item_id: { in: [empty.id, assigned.id] } } });
+      expect(entries.map((e) => [e.user_id, e.amount.toNumber()]).sort()).toEqual(
+        [[first.id, 10000], [second.id, 10000]].sort(),
+      );
+    });
+  });
+
+  it("booking: layanan bisa diganti sebelum dibayar, isi lama tercatat di audit", async () => {
+    const bookings = new BookingService(prisma);
+    const service1 = await prisma.item.create({ data: { business_id: businessId, name: "Cuci Biasa", item_type: "service", base_price: 30000 } });
+    const service2 = await prisma.item.create({ data: { business_id: businessId, name: "Cuci Premium", item_type: "service", base_price: 50000 } });
+    const product = await createItemWithStock("Sabun Bukan Jasa", 5);
+    const booking = await prisma.booking.create({
+      data: {
+        business_id: businessId,
+        outlet_id: outletId,
+        booking_number: `BKG-${randomUUID().slice(0, 8)}`,
+        scheduled_at: new Date(),
+        items: { create: [{ item_id: service1.id, quantity: 1 }] },
+      },
+    });
+
+    await expect(bookings.update(businessId, actor(), booking.id, { items: [{ item_id: product.id }] })).rejects.toThrow(/jasa/);
+    const updated = await bookings.update(businessId, actor(), booking.id, {
+      items: [{ item_id: service2.id, quantity: 2 }, { item_id: service1.id }],
+    });
+
+    expect(updated.items.map((line) => [line.item_id, line.quantity.toNumber()]).sort()).toEqual(
+      [[service2.id, 2], [service1.id, 1]].sort(),
+    );
+    const audit = await prisma.auditLog.findFirst({
+      where: { business_id: businessId, action: "update_booking", entity_id: booking.id },
+      orderBy: { created_at: "desc" },
+    });
+    expect((audit?.old_value as { items: unknown[] }).items).toEqual([{ item_id: service1.id, variant_id: null, quantity: "1" }]);
+  });
+
   it("booking: daftar & ringkasan memisahkan yang berjalan, terlambat, dan belum dibayar", async () => {
     const bookings = new BookingService(prisma);
     const outlet = await prisma.outlet.create({ data: { business_id: businessId, name: `Outlet Jadwal ${randomUUID().slice(0, 6)}` } });

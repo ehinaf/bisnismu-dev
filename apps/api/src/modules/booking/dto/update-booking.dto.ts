@@ -1,5 +1,7 @@
-import { IsDateString, IsEnum, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min } from "class-validator";
+import { Type } from "class-transformer";
+import { ArrayMinSize, IsArray, IsDateString, IsEnum, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from "class-validator";
 import { booking_status } from "@bisnismu/db";
+import { BookingItemDto } from "./create-booking.dto";
 
 export class UpdateBookingDto {
   @IsOptional()
@@ -27,4 +29,12 @@ export class UpdateBookingDto {
   @IsString()
   @MaxLength(2000)
   notes?: string | null;
+
+  /** Daftar layanan baru — menggantikan seluruh layanan booking. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ValidateNested({ each: true })
+  @Type(() => BookingItemDto)
+  items?: BookingItemDto[];
 }

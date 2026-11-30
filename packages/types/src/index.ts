@@ -227,6 +227,8 @@ export interface TransactionItemDetail {
   modifiers: Array<{ modifier_name_snapshot: string }>;
   notes?: string | null;
   item_id?: string | null;
+  /** Karyawan pengerja (komisi); null = belum dipilih. */
+  served_by?: string | null;
   quantity: string;
   unit_price: string;
   subtotal: string;
