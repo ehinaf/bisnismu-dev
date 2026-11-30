@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Plus, Trash2 } from "lucide-react";
+import { ReceiptField } from "@/components/expenses/receipt-field";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -11,6 +12,8 @@ import { apiClient, ApiError } from "@/lib/api-client";
 import { daysAgoIso, todayIso } from "@/lib/dates";
 import { CATEGORY_TEMPLATES, findCategoryByName, orderByUsage, recentEntries } from "@/lib/expenses";
 import { formatCurrency } from "@/lib/format";
+import { useCashdrawer } from "@/lib/hooks/use-cashdrawer";
+import { decimal } from "@/lib/money";
 import { toast } from "@/lib/stores/toast-store";
 import { cn } from "@/lib/utils";
 import type { Expense, ExpenseCategory } from "@/lib/types";
@@ -24,6 +27,9 @@ export interface ExpenseDraft {
   amount: number;
   description: string;
   creator?: string;
+  has_receipt?: boolean;
+  /** Terisi bila catatan lama dibayar dari laci. */
+  drawer?: Expense["drawer"];
 }
 
 const chip = (active: boolean) =>
@@ -65,6 +71,12 @@ export function ExpenseFormModal({
   const [description, setDescription] = useState(draft.description);
   const [errors, setErrors] = useState<{ amount?: string; date?: string; category?: string; form?: string }>({});
   const [saving, setSaving] = useState<"close" | "again" | null>(null);
+  const [fromDrawer, setFromDrawer] = useState(false);
+  const [receipt, setReceipt] = useState<Blob | null>(null);
+  const [receiptRemoved, setReceiptRemoved] = useState(false);
+  // Menaikkan kunci = kolom nota kembali kosong setelah "Simpan & catat lagi".
+  const [round, setRound] = useState(0);
+  const { session: drawer, refresh: refreshDrawer } = useCashdrawer();
   const amountRef = useRef<HTMLInputElement>(null);
   const newCategoryRef = useRef<HTMLInputElement>(null);
 
@@ -83,6 +95,30 @@ export function ExpenseFormModal({
     const frame = requestAnimationFrame(() => amountRef.current?.focus());
     return () => cancelAnimationFrame(frame);
   }, []);
+
+  // Status laci bisa sudah berubah sejak terakhir dipantau.
+  useEffect(() => {
+    void refreshDrawer(outlet.id);
+  }, [outlet.id, refreshDrawer]);
+  const drawerBalance = drawer?.summary?.expected_balance;
+  const overdraw = fromDrawer && drawerBalance !== undefined && decimal(amount).greaterThan(drawerBalance);
+
+  /** Nota dikirim setelah catatannya tersimpan; gagal unggah tidak membatalkan catatan. */
+  async function syncReceipt(saved: Expense) {
+    const path = `/expenses/${saved.id}/receipt`;
+    try {
+      if (receipt) {
+        const form = new FormData();
+        form.append("file", receipt, "nota");
+        return await apiClient.upload<Expense>(path, form);
+      }
+      if (receiptRemoved && draft.has_receipt) return await apiClient.delete<Expense>(path);
+    } catch (err) {
+      const reason = err instanceof ApiError ? ` ${err.message}` : "";
+      toast.error(`Pengeluaran tersimpan, tapi foto nota gagal diperbarui.${reason} Buka catatannya untuk mencoba lagi.`);
+    }
+    return saved;
+  }
 
   function pickCategory(id: string) {
     setCategoryId(categoryId === id ? "" : id);
@@ -128,13 +164,19 @@ export function ExpenseFormModal({
             ...fields,
             outlet_id: outlet.id,
             category_id: category || undefined,
+            paid_from_drawer: fromDrawer || undefined,
           });
-      onSaved(saved);
+      const result = await syncReceipt(saved);
+      if (fromDrawer || draft.drawer) void refreshDrawer(outlet.id);
+      onSaved(result);
       if (!again) return onClose();
       // Tanggal dipertahankan: biasanya mencatat beberapa nota dari hari yang sama.
       setAmount(0);
       setDescription("");
       setCategoryId("");
+      setFromDrawer(false);
+      setReceipt(null);
+      setRound((n) => n + 1);
       focusAmount();
     } catch (err) {
       const message = err instanceof ApiError ? err.message : "Gagal menyimpan pengeluaran.";
@@ -304,10 +346,60 @@ export function ExpenseFormModal({
             <FieldError message={errors.date} />
           </div>
 
-          <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
-            Dibayar pakai uang laci? Catat juga sebagai Kas Keluar di menu Kas & Laci supaya saldo laci cocok saat
-            tutup shift.
-          </p>
+          {editing ? (
+            <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
+              {!draft.drawer
+                ? "Dibayar pakai uang laci tapi belum tercatat? Catat sebagai Kas Keluar di menu Kas & Laci."
+                : draft.drawer.shift_open
+                  ? "Dibayar dari laci. Mengubah nominal menambah baris koreksi di kas shift ini."
+                  : "Dibayar dari laci pada shift yang sudah ditutup. Mengubah nominal tidak mengubah catatan laci."}
+            </p>
+          ) : (
+            <label
+              className={cn(
+                "flex items-start gap-3 rounded-xl border px-3 py-2.5",
+                fromDrawer ? "border-primary bg-primary/5" : "border-border",
+                drawer || fromDrawer ? "cursor-pointer" : "cursor-not-allowed",
+              )}
+            >
+              <input
+                type="checkbox"
+                checked={fromDrawer}
+                disabled={!drawer && !fromDrawer}
+                onChange={(e) => setFromDrawer(e.target.checked)}
+                className="mt-0.5 h-4 w-4 accent-[hsl(var(--primary))]"
+              />
+              <span className="min-w-0">
+                <span className="block text-sm font-medium">Dibayar dari uang laci</span>
+                <span className="block text-xs text-muted-foreground">
+                  {drawer
+                    ? "Sekaligus dicatat sebagai Kas Keluar di shift yang sedang terbuka."
+                    : "Laci outlet ini belum dibuka — buka shift dulu untuk memakai pilihan ini."}
+                </span>
+                {overdraw && (
+                  <span className="mt-1 block text-xs font-medium text-destructive">
+                    Melebihi uang yang seharusnya ada di laci ({formatCurrency(drawerBalance)}).
+                  </span>
+                )}
+              </span>
+            </label>
+          )}
+
+          <ReceiptField
+            key={round}
+            savedPath={draft.has_receipt ? `/expenses/${draft.id}/receipt` : null}
+            picked={receipt}
+            removed={receiptRemoved}
+            onPick={(blob) => {
+              setReceipt(blob);
+              setReceiptRemoved(false);
+            }}
+            onRemove={() => {
+              // Membatalkan foto yang baru dipilih, atau melepas foto tersimpan.
+              if (receipt) setReceipt(null);
+              else setReceiptRemoved(true);
+            }}
+          />
           <FieldError message={errors.form} />
         </div>
 

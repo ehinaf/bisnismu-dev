@@ -33,6 +33,7 @@ import {
   type ExpenseSort,
 } from "@/lib/expenses";
 import { formatCurrency, formatPercent } from "@/lib/format";
+import { useCashdrawerStore } from "@/lib/hooks/use-cashdrawer";
 import { useManagementGuard } from "@/lib/hooks/use-management-guard";
 import { addMoney, decimal, roundRupiah } from "@/lib/money";
 import { compare, previousRange, share } from "@/lib/reports";
@@ -51,6 +52,13 @@ const emptyDraft = (): ExpenseDraft => ({
   amount: 0,
   description: "",
 });
+
+/** Dampak penghapusan pada catatan kas laci, untuk dialog konfirmasi. */
+function drawerNote({ drawer }: Expense) {
+  if (!drawer) return "Kas Keluar yang dicatat manual di laci tidak ikut terhapus.";
+  if (!drawer.shift_open) return "Shift laci saat itu sudah ditutup, jadi catatan kasnya tidak diubah.";
+  return `${formatCurrency(drawer.amount)} dikembalikan ke catatan laci shift ini.`;
+}
 
 // Pengeluaran dicatat per outlet aktif — laporan laba/rugi outlet hanya
 // menghitung pengeluaran yang tercatat di outlet tersebut.
@@ -150,6 +158,8 @@ export default function ExpensesPage() {
       amount: Number(e.amount),
       description: e.description ?? "",
       creator: e.creator?.name,
+      has_receipt: e.has_receipt,
+      drawer: e.drawer,
     });
   }
 
@@ -191,6 +201,7 @@ export default function ExpensesPage() {
       toast.success(`Pengeluaran ${formatCurrency(pendingDelete.amount)} dihapus.`);
       setPendingDelete(null);
       setDraft(null);
+      if (pendingDelete.drawer && outlet) void useCashdrawerStore.getState().refresh(outlet.id);
       // Kategori yang jadi kosong hilang dari filter — jangan biarkan daftar tersaring ke sana.
       setCategory("all");
       void load();
@@ -419,7 +430,7 @@ export default function ExpensesPage() {
         title="Hapus pengeluaran?"
         description={
           pendingDelete
-            ? `"${expenseTitle(pendingDelete)}" sebesar ${formatCurrency(pendingDelete.amount)} tidak lagi dihitung di daftar dan laporan. Kas Keluar di laci, kalau ada, tidak ikut terhapus.`
+            ? `"${expenseTitle(pendingDelete)}" sebesar ${formatCurrency(pendingDelete.amount)} tidak lagi dihitung di daftar dan laporan. ${drawerNote(pendingDelete)}`
             : ""
         }
         confirmLabel="Hapus"

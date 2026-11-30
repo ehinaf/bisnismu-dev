@@ -88,12 +88,13 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   return data as T;
 }
 
-async function download(path: string): Promise<Blob> {
+async function download(path: string, retried = false): Promise<Blob> {
   const token = getToken();
   const res = await fetch(`${API_BASE_URL}${path}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
     credentials: "include",
   });
+  if (res.status === 401 && !retried && (await refreshAccessToken())) return download(path, true);
   if (!res.ok) throw new ApiError(res.status, res.statusText);
   return res.blob();
 }

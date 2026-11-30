@@ -9,12 +9,12 @@ export const ACCEPTED_IMAGE_TYPES = "image/jpeg,image/png,image/webp";
  * diunggah. Foto yang sudah kecil tetap dikodekan ulang supaya metadata EXIF
  * (lokasi GPS dsb.) ikut terbuang.
  */
-export async function resizeImage(file: File): Promise<Blob> {
+export async function resizeImage(file: File, maxSide = MAX_SIDE): Promise<Blob> {
   if (!file.type.startsWith("image/")) throw new Error("Pilih berkas gambar (JPG, PNG, atau WebP).");
   const bitmap = await createImageBitmap(file).catch(() => {
     throw new Error("Foto tidak bisa dibaca. Coba foto lain.");
   });
-  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
   const width = Math.round(bitmap.width * scale);
   const height = Math.round(bitmap.height * scale);
   const canvas = document.createElement("canvas");

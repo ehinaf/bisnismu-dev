@@ -1,3 +1,4 @@
+import { Paperclip } from "lucide-react";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import type { RowMenuItem } from "@/components/ui/row-menu";
 import { categoryName, expenseDay, expenseTitle } from "@/lib/expenses";
@@ -12,6 +13,24 @@ function CategoryTag({ expense }: { expense: Expense }) {
     <span className="inline-block max-w-[12rem] truncate rounded-full bg-muted px-2.5 py-0.5 align-middle text-xs font-medium text-muted-foreground">
       {categoryName(expense)}
     </span>
+  );
+}
+
+function Marks({ expense }: { expense: Expense }) {
+  return (
+    <>
+      {expense.has_receipt && (
+        <span className="inline-flex shrink-0 text-muted-foreground">
+          <Paperclip aria-hidden className="h-3.5 w-3.5" />
+          <span className="sr-only">Ada foto nota</span>
+        </span>
+      )}
+      {expense.drawer && (
+        <span className="shrink-0 rounded-md border border-border px-1.5 text-[11px] font-medium text-muted-foreground">
+          Dari laci
+        </span>
+      )}
+    </>
   );
 }
 
@@ -33,8 +52,11 @@ const columns: Array<Column<Expense>> = [
     header: "Keterangan",
     className: "w-full max-w-0",
     cell: (e) => (
-      <span className="block truncate font-medium">
-        {e.description || <span className="font-normal text-muted-foreground">Tanpa keterangan</span>}
+      <span className="flex items-center gap-2">
+        <span className="truncate font-medium">
+          {e.description || <span className="font-normal text-muted-foreground">Tanpa keterangan</span>}
+        </span>
+        <Marks expense={e} />
       </span>
     ),
   },
@@ -93,8 +115,11 @@ export function ExpenseList({
         <span className="flex items-center gap-3">
           <span className="min-w-0 flex-1">
             <span className="block truncate text-sm font-medium">{expenseTitle(e)}</span>
-            <span className="block truncate text-xs text-muted-foreground">
-              {date(e, { day: "numeric", month: "short" })} · {categoryName(e)}
+            <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <span className="truncate">
+                {date(e, { day: "numeric", month: "short" })} · {categoryName(e)}
+              </span>
+              <Marks expense={e} />
             </span>
           </span>
           <span className="shrink-0 text-sm font-semibold tabular-nums">{formatCurrency(e.amount)}</span>
