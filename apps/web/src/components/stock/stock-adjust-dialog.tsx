@@ -2,7 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, Equal, Minus, Plus } from "lucide-react";
+import { CheckCircle2, Minus, Plus } from "lucide-react";
+import {
+  isWasteReason,
+  ModeSwitch,
+  OTHER_REASON,
+  ReasonPicker,
+  reasonText,
+  STOCK_MODES,
+  type StockMode,
+} from "@/components/stock/adjust-fields";
 import { ReorderLevelEditor, StockHistory, StockSummary } from "@/components/stock/stock-adjust-side";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/ui/confirm-dialog";
@@ -15,39 +24,6 @@ import { formatQuantity, parseQuantity, quantityToInput } from "@/lib/stock";
 import { toast } from "@/lib/stores/toast-store";
 import { cn, newClientRef } from "@/lib/utils";
 import type { InventoryRow } from "@/lib/types";
-
-// "in"/"out" mengirim delta (dihitung server di bawah kunci baris — penjualan
-// yang terjadi bersamaan tidak tertimpa); "count" mengirim jumlah akhir hasil hitung.
-export type StockMode = "in" | "out" | "count";
-
-const OTHER = "Lainnya";
-const CUSTOMER_RETURN = "Retur dari pembeli";
-/** Barang keluar dengan alasan ini dicatat sebagai pergerakan "waste", bukan penyesuaian. */
-const WASTE_REASONS = ["Rusak", "Kedaluwarsa"];
-
-const MODES = [
-  {
-    value: "in" as StockMode,
-    label: "Barang masuk",
-    icon: Plus,
-    field: "Jumlah masuk",
-    reasons: ["Stok awal", "Bonus pemasok", "Produksi sendiri", CUSTOMER_RETURN, OTHER],
-  },
-  {
-    value: "out" as StockMode,
-    label: "Barang keluar",
-    icon: Minus,
-    field: "Jumlah keluar",
-    reasons: ["Rusak", "Kedaluwarsa", "Hilang", "Dipakai sendiri", OTHER],
-  },
-  {
-    value: "count" as StockMode,
-    label: "Hitung ulang",
-    icon: Equal,
-    field: "Jumlah hasil hitung",
-    reasons: ["Hasil hitung fisik", "Stok awal", "Koreksi salah input", OTHER],
-  },
-];
 
 const QUICK_AMOUNTS = [1, 6, 12, 24];
 const FORM_ID = "stock-adjust-form";
@@ -120,9 +96,8 @@ export function StockAdjustDialog({
   const current = Number(row.quantity_on_hand);
   const unit = row.unit_symbol;
   const withUnit = (value: number) => `${formatQuantity(value)}${unit ? ` ${unit}` : ""}`;
-  const { field, reasons } = MODES.find((m) => m.value === mode)!;
-
-  const isWaste = mode === "out" && reason !== null && WASTE_REASONS.includes(reason);
+  const { field } = STOCK_MODES.find((m) => m.value === mode)!;
+  const isWaste = isWasteReason(mode, reason);
 
   const typed = amount.trim() !== "";
   const parsed = typed ? parseQuantity(amount) : Number.NaN;
@@ -158,7 +133,7 @@ export function StockAdjustDialog({
 
   const amountError = liveAmountError() ?? (attempted ? submitAmountError() : null);
   const reasonError = attempted && !reason ? "Pilih alasan." : null;
-  const noteError = attempted && reason === OTHER && !note.trim() ? "Tulis alasannya." : null;
+  const noteError = attempted && reason === OTHER_REASON && !note.trim() ? "Tulis alasannya." : null;
   const reorderDirty = reorderDraft !== null && reorderDraft.trim() !== quantityToInput(reorderLevel);
   const dirty = typed || reason !== null || note.trim() !== "" || reorderDirty;
 
@@ -196,7 +171,7 @@ export function StockAdjustDialog({
     setServerError(null);
     if (liveAmountError() || submitAmountError() || Number.isNaN(parsed)) return amountRef.current?.focus();
     if (!reason) return reasonsRef.current?.querySelector("button")?.focus();
-    if (reason === OTHER && !note.trim()) return noteRef.current?.focus();
+    if (reason === OTHER_REASON && !note.trim()) return noteRef.current?.focus();
     if (reorderDirty) return setServerError("Simpan atau batalkan dulu perubahan batas minimum.");
     if (mode === "count" && current > 0 && (parsed === 0 || Math.abs(parsed - current) > current * BIG_CHANGE_RATIO)) {
       return setConfirmBig({ goNext });
@@ -208,14 +183,13 @@ export function StockAdjustDialog({
     if (!row || !reason) return;
     setConfirmBig(null);
     setSaving(true);
-    const detail = note.trim();
     const body = {
       outlet_id: outletId,
       item_id: row.item_id,
       variant_id: row.variant_id ?? undefined,
       ...(mode === "count" ? { new_quantity: parsed } : { delta: mode === "in" ? parsed : -parsed }),
       ...(isWaste ? { movement_type: "waste" } : {}),
-      reason: reason === OTHER ? detail : detail ? `${reason} — ${detail}` : reason,
+      reason: reasonText(reason, note),
     };
     const payload = JSON.stringify(body);
     if (attemptRef.current?.payload !== payload) attemptRef.current = { payload, ref: newClientRef() };
@@ -273,24 +247,7 @@ export function StockAdjustDialog({
               requestSave(false);
             }}
           >
-            <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1" role="group" aria-label="Jenis penyesuaian">
-              {MODES.map((m) => (
-                <button
-                  key={m.value}
-                  type="button"
-                  aria-pressed={mode === m.value}
-                  onClick={() => chooseMode(m.value)}
-                  className={cn(
-                    "flex min-h-11 items-center justify-center gap-1.5 rounded-lg px-1 text-center text-sm font-medium leading-tight transition-colors",
-                    "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                    mode === m.value ? "bg-card text-primary shadow-sm" : "text-muted-foreground hover:text-foreground",
-                  )}
-                >
-                  <m.icon aria-hidden className="hidden h-4 w-4 shrink-0 sm:block" />
-                  {m.label}
-                </button>
-              ))}
-            </div>
+            <ModeSwitch value={mode} onChange={chooseMode} />
 
             <div className="flex flex-col gap-2">
               <Label htmlFor="stock-amount">
@@ -381,51 +338,22 @@ export function StockAdjustDialog({
 
             <StockSummary {...summary} compact />
 
-            <div className="flex flex-col gap-2">
-              <span id="stock-reason-label" className="text-sm font-medium">
-                Alasan
-              </span>
-              <div ref={reasonsRef} className="flex flex-wrap gap-1.5" role="group" aria-labelledby="stock-reason-label">
-                {reasons.map((r) => (
-                  <button
-                    key={r}
-                    type="button"
-                    aria-pressed={reason === r}
-                    onClick={() => {
-                      setReason(r);
-                      setServerError(null);
-                      if (r === OTHER) requestAnimationFrame(() => noteRef.current?.focus());
-                    }}
-                    className={cn(
-                      "h-9 rounded-full border px-3.5 text-sm font-medium transition-colors",
-                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-                      reason === r
-                        ? "border-primary bg-primary/10 text-primary"
-                        : cn("hover:bg-accent", reasonError ? "border-destructive/60" : "border-border"),
-                    )}
-                  >
-                    {r}
-                  </button>
-                ))}
-              </div>
-              {reasonError && (
-                <p role="alert" className="text-xs font-medium text-destructive">
-                  {reasonError}
-                </p>
-              )}
-              {isWaste && <p className="text-xs text-muted-foreground">Dicatat sebagai barang rusak/terbuang.</p>}
-              {reason === CUSTOMER_RETURN && (
-                <p className="rounded-lg bg-warning/10 px-3 py-2 text-xs text-foreground">
-                  Pembatalan dan refund sudah mengembalikan stok otomatis. Catat di sini hanya bila barang kembali tanpa
-                  lewat keduanya.
-                </p>
-              )}
-            </div>
+            <ReasonPicker
+              ref={reasonsRef}
+              mode={mode}
+              value={reason}
+              error={reasonError}
+              onChange={(r) => {
+                setReason(r);
+                setServerError(null);
+                if (r === OTHER_REASON) requestAnimationFrame(() => noteRef.current?.focus());
+              }}
+            />
 
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="stock-note">
-                {reason === OTHER ? "Tulis alasan" : "Catatan"}
-                {reason !== OTHER && <span className="font-normal text-muted-foreground"> (opsional)</span>}
+                {reason === OTHER_REASON ? "Tulis alasan" : "Catatan"}
+                {reason !== OTHER_REASON && <span className="font-normal text-muted-foreground"> (opsional)</span>}
               </Label>
               <Input
                 id="stock-note"

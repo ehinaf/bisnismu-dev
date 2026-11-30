@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeftRight, Boxes, CheckCircle2, Plus, RefreshCw, SearchX, Truck } from "lucide-react";
-import { StockAdjustDialog, type StockMode } from "@/components/stock/stock-adjust-dialog";
+import { ArrowLeftRight, Boxes, CheckCircle2, ListChecks, Plus, RefreshCw, SearchX, Truck } from "lucide-react";
+import type { StockMode } from "@/components/stock/adjust-fields";
+import { StockAdjustDialog } from "@/components/stock/stock-adjust-dialog";
 import { StockHistoryModal } from "@/components/stock/stock-history-modal";
 import { StockMovementsPanel } from "@/components/stock/stock-movements-panel";
 import { AvatarBlock } from "@/components/ui/avatar-block";
@@ -61,6 +62,8 @@ export default function StockPage() {
   // Urutan daftar saat dialog dibuka — dibekukan supaya "Simpan & lanjut" tidak
   // melompat ketika baris yang baru disimpan pindah posisi atau keluar dari filter.
   const [queue, setQueue] = useState<string[]>([]);
+  /** id baris yang dicentang untuk aksi massal. */
+  const [checked, setChecked] = useState<Set<string>>(new Set());
   const [startMode, setStartMode] = useState<StockMode>();
   const [historyRow, setHistoryRow] = useState<InventoryRow | null>(null);
 
@@ -86,6 +89,9 @@ export default function StockPage() {
     if (ready) void load();
   }, [ready, load]);
 
+  // Id baris stok berbeda per outlet.
+  useEffect(() => setChecked(new Set()), [outlet?.id]);
+
   const counts = useMemo(
     () => ({
       all: rows.length,
@@ -108,6 +114,10 @@ export default function StockPage() {
     const direction = sort === "qty_asc" ? 1 : -1;
     return [...filtered].sort((a, b) => direction * (Number(a.quantity_on_hand) - Number(b.quantity_on_hand)));
   }, [rows, query, filter, sort]);
+
+  // Pilihan bertahan walau filter diganti; yang dihitung hanya baris yang masih ada.
+  const checkedRows = rows.filter((r) => checked.has(r.id));
+  const checkedParam = checkedRows.map((r) => r.id).join(",");
 
   const filtered = query.trim() !== "" || filter !== "all";
   function resetFilters() {
@@ -234,6 +244,9 @@ export default function StockPage() {
         description={`${outlet ? `${outlet.name} — ` : ""}isi stok awal, catat barang masuk, dan koreksi hasil hitung`}
         action={
           <>
+            <Link href="/stock/bulk" className={buttonVariants({ variant: "outline" })}>
+              <ListChecks className="h-4 w-4" /> Sesuaikan massal
+            </Link>
             <Link href="/stock/transfers" className={buttonVariants({ variant: "outline" })}>
               <ArrowLeftRight className="h-4 w-4" /> Transfer & opname
             </Link>
@@ -378,6 +391,7 @@ export default function StockPage() {
                   rowKey={(r) => r.id}
                   rowLabel={rowName}
                   onRowClick={openAdjust}
+                  selection={{ selected: checked, onChange: setChecked }}
                   actions={(r) => [
                     { label: "Barang masuk", onSelect: () => openAdjust(r, "in") },
                     ...(Number(r.quantity_on_hand) > 0
@@ -408,6 +422,24 @@ export default function StockPage() {
             </>
           )}
         </>
+      )}
+
+      {tab === "stock" && checkedRows.length > 0 && (
+        <div
+          role="region"
+          aria-label="Aksi barang terpilih"
+          className="sticky bottom-3 z-20 flex flex-wrap items-center gap-2 rounded-2xl border border-primary/40 bg-card p-3 shadow-lg"
+        >
+          <p className="mr-auto text-sm font-medium tabular-nums" aria-live="polite">
+            {checkedRows.length} barang dipilih
+          </p>
+          <Button variant="ghost" size="sm" onClick={() => setChecked(new Set())}>
+            Batal pilih
+          </Button>
+          <Link href={`/stock/bulk?rows=${checkedParam}`} className={cn(buttonVariants({ size: "sm" }), "rounded-lg")}>
+            <ListChecks className="h-4 w-4" /> Sesuaikan stok
+          </Link>
+        </div>
       )}
 
       {outlet && (

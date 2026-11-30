@@ -75,6 +75,7 @@ export function DataTable<T>({
   actions,
   mobile,
   footer,
+  selection,
 }: {
   label: string;
   columns: Array<Column<T>>;
@@ -86,19 +87,56 @@ export function DataTable<T>({
   actions?: (row: T) => RowMenuItem[];
   mobile: (row: T) => React.ReactNode;
   footer?: React.ReactNode;
+  /** Ada = tiap baris punya kotak pilih; kotak di header memilih semua baris yang tampil. */
+  selection?: { selected: ReadonlySet<string>; onChange: (selected: Set<string>) => void };
 }) {
+  const keys = rows.map(rowKey);
+  const selectedShown = selection ? keys.filter((k) => selection.selected.has(k)).length : 0;
+
+  function toggle(rowKeys: string[], on: boolean) {
+    if (!selection) return;
+    const next = new Set(selection.selected);
+    for (const key of rowKeys) {
+      if (on) next.add(key);
+      else next.delete(key);
+    }
+    selection.onChange(next);
+  }
+
+  const selectAll = (
+    <SelectBox
+      label="Pilih semua yang tampil"
+      checked={rows.length > 0 && selectedShown === rows.length}
+      indeterminate={selectedShown > 0 && selectedShown < rows.length}
+      onChange={(on) => toggle(keys, on)}
+    />
+  );
+  const selectRow = (row: T) =>
+    selection && (
+      <SelectBox
+        label={`Pilih ${rowLabel(row)}`}
+        checked={selection.selected.has(rowKey(row))}
+        onChange={(on) => toggle([rowKey(row)], on)}
+      />
+    );
+
   return (
     <ListCard label={label} footer={footer}>
       <table className="hidden w-full text-sm md:table">
         <thead>
           <tr className="border-b border-border text-left text-xs text-muted-foreground">
+            {selection && (
+              <th scope="col" className="w-10 rounded-tl-2xl bg-muted/30 py-1 pl-2">
+                {selectAll}
+              </th>
+            )}
             {columns.map((c, i) => (
               <th
                 key={c.key}
                 scope="col"
                 className={cn(
                   "bg-muted/30 px-4 py-2.5 font-medium",
-                  i === 0 && "rounded-tl-2xl",
+                  i === 0 && !selection && "rounded-tl-2xl",
                   !actions && i === columns.length - 1 && "rounded-tr-2xl",
                   c.align === "right" && "text-right",
                   c.from && FROM[c.from],
@@ -124,6 +162,12 @@ export function DataTable<T>({
                 onRowClick && "cursor-pointer hover:bg-muted/40",
               )}
             >
+              {selection && (
+                // Klik di sel ini tidak boleh membuka aksi baris.
+                <td className="py-1 pl-2" onClick={(e) => e.stopPropagation()}>
+                  {selectRow(row)}
+                </td>
+              )}
               {columns.map((c, i) => (
                 <td
                   key={c.key}
@@ -160,9 +204,19 @@ export function DataTable<T>({
         </tbody>
       </table>
 
+      {selection && (
+        <div className="flex items-center gap-1 border-b border-border bg-muted/30 pl-2 text-xs text-muted-foreground md:hidden">
+          {selectAll}
+          <span aria-hidden>Pilih semua yang tampil</span>
+        </div>
+      )}
       <ul className="divide-y divide-border md:hidden">
         {rows.map((row) => (
-          <li key={rowKey(row)} className={cn("flex items-center gap-2 pl-4", actions ? "pr-2" : "pr-4")}>
+          <li
+            key={rowKey(row)}
+            className={cn("flex items-center gap-2", selection ? "pl-2" : "pl-4", actions ? "pr-2" : "pr-4")}
+          >
+            {selectRow(row)}
             {onRowClick ? (
               <button type="button" onClick={() => onRowClick(row)} className="min-w-0 flex-1 py-3 text-left">
                 {mobile(row)}
@@ -175,6 +229,34 @@ export function DataTable<T>({
         ))}
       </ul>
     </ListCard>
+  );
+}
+
+/** Kotak centang dengan area sentuh 40px. */
+function SelectBox({
+  label,
+  checked,
+  indeterminate = false,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  indeterminate?: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center">
+      <input
+        type="checkbox"
+        aria-label={label}
+        checked={checked}
+        ref={(el) => {
+          if (el) el.indeterminate = indeterminate;
+        }}
+        onChange={(e) => onChange(e.target.checked)}
+        className="h-4 w-4 cursor-pointer accent-[hsl(var(--primary))] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      />
+    </label>
   );
 }
 

@@ -12,6 +12,7 @@ import { StockOpnameService } from "./stock-opname.service";
 import { CreateStockOpnameDto } from "./dto/create-stock-opname.dto";
 import { UpdateStockOpnameDto } from "./dto/update-stock-opname.dto";
 import { AdjustInventoryDto } from "./dto/adjust-inventory.dto";
+import { AdjustInventoryBatchDto } from "./dto/adjust-inventory-batch.dto";
 import { MovementHistoryQueryDto } from "./dto/movement-history-query.dto";
 import { OutletQueryDto } from "./dto/outlet-query.dto";
 import { UpdateReorderLevelDto } from "./dto/update-reorder-level.dto";
@@ -52,6 +53,13 @@ export class InventoryController {
   @Post("adjust")
   adjust(@CurrentUser() user: JwtPayload, @Body() dto: AdjustInventoryDto, @Ip() ip: string) {
     return this.inventoryService.adjust(user.business_id, user.sub, dto, ip);
+  }
+
+  @UseGuards(RolesGuard)
+  @Roles("owner", "admin", "manager")
+  @Post("adjust-batch")
+  adjustBatch(@CurrentUser() user: JwtPayload, @Body() dto: AdjustInventoryBatchDto, @Ip() ip: string) {
+    return this.inventoryService.adjustBatch(user.business_id, user.sub, dto, ip);
   }
 
   @Get("transfers")

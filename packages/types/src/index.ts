@@ -480,6 +480,8 @@ export interface InventoryRow {
   item_name: string;
   variant_name: string | null;
   sku: string | null;
+  /** Barcode varian untuk baris varian, selain itu barcode item. */
+  barcode: string | null;
   unit_symbol: string | null;
   allow_decimal: boolean;
   /** Decimal string (NUMERIC 14,3). */

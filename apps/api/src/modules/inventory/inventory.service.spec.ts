@@ -305,4 +305,82 @@ describe("InventoryService", () => {
       expect(stockMovement.findMany).not.toHaveBeenCalled();
     });
   });
+
+  describe("adjustBatch", () => {
+    const dto = {
+      outlet_id: "outlet-1",
+      reason: "Stok awal",
+      client_ref: "ref-1",
+      lines: [
+        { item_id: "item-2", delta: -5 },
+        { item_id: "item-1", delta: 4 },
+      ],
+    };
+
+    function batchTx(stock: number[] = [20, 20]) {
+      return buildMockTx({
+        item: {
+          findMany: jest.fn().mockResolvedValue([
+            { id: "item-1", name: "Beras", variants: [] },
+            { id: "item-2", name: "Gula", variants: [] },
+          ]),
+        },
+        $queryRaw: jest
+          .fn()
+          .mockResolvedValueOnce([{ id: "inv-1", quantity_on_hand: new Prisma.Decimal(stock[0]) }])
+          .mockResolvedValueOnce([{ id: "inv-2", quantity_on_hand: new Prisma.Decimal(stock[1]) }]),
+      });
+    }
+
+    function run(mockTx: ReturnType<typeof buildMockTx>, input: Parameters<InventoryService["adjustBatch"]>[2] = dto) {
+      prisma.$transaction.mockImplementation((fn: any) => fn(mockTx));
+      return service.adjustBatch("biz-1", "user-1", input, "10.0.0.7");
+    }
+
+    it("mengunci berurutan lalu mencatat pergerakan & audit per barang", async () => {
+      const mockTx = batchTx();
+      await expect(run(mockTx)).resolves.toEqual({ adjusted: 2, replayed: false });
+
+      expect(mockTx.item.findMany.mock.calls[0][0].where.business_id).toBe("biz-1");
+      // Urutan kunci mengikuti item, bukan urutan kiriman.
+      expect(mockTx.$queryRaw.mock.calls.map((c: unknown[]) => c[2])).toEqual(["item-1", "item-2"]);
+      const movements = mockTx.stockMovement.create.mock.calls.map((c: any) => c[0].data);
+      expect(movements.map((m: any) => [m.inventory_id, m.quantity.toString(), m.client_ref])).toEqual([
+        ["inv-1", "4", "ref-1"],
+        ["inv-2", "-5", "ref-1"],
+      ]);
+      expect(mockTx.auditLog.create).toHaveBeenCalledTimes(2);
+    });
+
+    it("membatalkan semuanya bila satu barang stoknya kurang", async () => {
+      await expect(run(batchTx([20, 3]))).rejects.toThrow('Stok "Gula" tidak cukup');
+    });
+
+    it("tidak menerapkan ulang kiriman dengan client_ref yang sama", async () => {
+      const mockTx = batchTx();
+      mockTx.stockMovement.findFirst.mockResolvedValue({ id: "movement-1" });
+
+      await expect(run(mockTx)).resolves.toEqual({ adjusted: 0, replayed: true });
+      expect(mockTx.inventory.update).not.toHaveBeenCalled();
+      expect(mockTx.stockMovement.create).not.toHaveBeenCalled();
+    });
+
+    it("menolak barang ganda sebelum membuka transaksi", async () => {
+      const line = { item_id: "item-1", delta: 1 };
+      await expect(run(batchTx(), { ...dto, lines: [line, line] })).rejects.toThrow(BadRequestException);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it("menolak barang milik tenant lain", async () => {
+      const mockTx = batchTx();
+      mockTx.item.findMany.mockResolvedValue([]);
+
+      await expect(run(mockTx)).rejects.toThrow(NotFoundException);
+      expect(mockTx.inventory.update).not.toHaveBeenCalled();
+    });
+
+    it("menolak waste untuk baris yang menambah stok", async () => {
+      await expect(run(batchTx(), { ...dto, movement_type: "waste" })).rejects.toThrow(BadRequestException);
+    });
+  });
 });

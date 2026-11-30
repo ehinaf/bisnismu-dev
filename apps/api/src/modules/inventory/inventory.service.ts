@@ -4,6 +4,7 @@ import { PrismaService } from "../../prisma/prisma.service";
 import { AUDIT_ACTIONS, writeAuditLog } from "../../common/audit/audit-log";
 import { nextDate, resolveTimeZone, zonedDayStart } from "../../common/utils/business-time";
 import { AdjustInventoryDto } from "./dto/adjust-inventory.dto";
+import { AdjustBatchLineDto, AdjustInventoryBatchDto } from "./dto/adjust-inventory-batch.dto";
 import { MovementHistoryQueryDto } from "./dto/movement-history-query.dto";
 import { UpdateReorderLevelDto } from "./dto/update-reorder-level.dto";
 
@@ -11,6 +12,21 @@ interface InventoryLockRow {
   id: string;
   quantity_on_hand: Prisma.Decimal | string;
 }
+
+type MovementType = NonNullable<AdjustInventoryDto["movement_type"]>;
+
+interface AdjustmentContext {
+  businessId: string;
+  userId: string;
+  ip: string | null;
+  reason: string;
+  movementType: MovementType;
+  clientRef?: string;
+}
+
+/** Urutan kunci yang sama dengan penjualan (item lalu varian) supaya tidak deadlock. */
+const stockKey = (line: Pick<AdjustBatchLineDto, "item_id" | "variant_id">) =>
+  `${line.item_id}:${line.variant_id ?? ""}`;
 
 @Injectable()
 export class InventoryService {
@@ -40,11 +56,12 @@ export class InventoryService {
           select: {
             name: true,
             sku: true,
+            barcode: true,
             unit: { select: { symbol: true, allow_decimal: true } },
             _count: { select: { variants: { where: { deleted_at: null } } } },
           },
         },
-        variant: { select: { name: true } },
+        variant: { select: { name: true, barcode: true } },
       },
       orderBy: [{ item: { name: "asc" } }, { variant: { name: "asc" } }],
     });
@@ -57,6 +74,8 @@ export class InventoryService {
         item_name: r.item.name,
         variant_name: r.variant?.name ?? null,
         sku: r.item.sku,
+        // Baris varian hanya cocok dengan barcode variannya sendiri.
+        barcode: r.variant ? r.variant.barcode : r.item.barcode,
         unit_symbol: r.item.unit?.symbol ?? null,
         allow_decimal: r.item.unit?.allow_decimal ?? false,
         quantity_on_hand: r.quantity_on_hand,
@@ -178,30 +197,14 @@ export class InventoryService {
   }
 
   async adjust(business_id: string, userId: string, dto: AdjustInventoryDto, ip: string | null = null) {
-    if ((dto.new_quantity === undefined) === (dto.delta === undefined)) {
-      throw new BadRequestException("Isi salah satu: jumlah akhir atau perubahan stok");
-    }
-    const movementType = dto.movement_type ?? "adjustment";
-    if (movementType === "waste" && !(dto.delta !== undefined && dto.delta < 0)) {
-      throw new BadRequestException("Barang rusak/terbuang hanya untuk pengurangan stok");
-    }
+    this.assertValidLine(dto, dto.movement_type);
     return this.prisma.$transaction(async (tx) => {
-      const outlet = await tx.outlet.findFirst({ where: { id: dto.outlet_id, business_id, deleted_at: null } });
-      if (!outlet) throw new NotFoundException("Outlet tidak ditemukan");
+      await this.assertOutletInTx(tx, business_id, dto.outlet_id);
 
       const item = await tx.item.findFirst({ where: { id: dto.item_id, business_id, deleted_at: null } });
       if (!item) throw new NotFoundException("Item tidak ditemukan");
 
-      const variantId = dto.variant_id ?? null;
-      const rows = await tx.$queryRaw<InventoryLockRow[]>`
-        SELECT id, quantity_on_hand FROM inventory
-        WHERE outlet_id = ${dto.outlet_id} AND item_id = ${dto.item_id} AND variant_id IS NOT DISTINCT FROM ${variantId}
-        FOR UPDATE
-      `;
-      const row = rows[0];
-      if (!row) {
-        throw new NotFoundException(`Baris inventory untuk "${item.name}" belum terdaftar di outlet ini`);
-      }
+      const row = await this.lockStockRow(tx, dto.outlet_id, dto, item.name);
 
       // Dicek sesudah baris dikunci: kiriman ulang yang berbarengan menunggu
       // yang pertama commit, lalu melihat pergerakannya di sini.
@@ -213,50 +216,160 @@ export class InventoryService {
         if (applied) return tx.inventory.findUniqueOrThrow({ where: { id: row.id } });
       }
 
-      const current = new Prisma.Decimal(row.quantity_on_hand);
-      const newQuantity =
-        dto.delta !== undefined
-          ? current.plus(new Prisma.Decimal(String(dto.delta)))
-          : new Prisma.Decimal(String(dto.new_quantity));
-      if (newQuantity.isNegative()) {
-        throw new BadRequestException(`Stok "${item.name}" tidak cukup untuk dikurangi (tersedia ${current.toString()})`);
-      }
-      const delta = newQuantity.minus(current);
-
-      const updated = await tx.inventory.update({
-        where: { id: row.id },
-        data: { quantity_on_hand: newQuantity },
-      });
-
-      if (!delta.isZero()) {
-        await tx.stockMovement.create({
-          data: {
-            inventory_id: row.id,
-            movement_type: movementType,
-            quantity: delta,
-            reference_type: "manual",
-            client_ref: dto.client_ref,
-            notes: dto.reason,
-            created_by: userId,
-          },
-        });
-        await writeAuditLog(tx, {
-          businessId: business_id,
-          userId,
-          action: AUDIT_ACTIONS.ADJUST_STOCK,
-          entityType: "inventory",
-          entityId: row.id,
-          oldValue: { quantity_on_hand: current.toString() },
-          newValue: {
-            quantity_on_hand: newQuantity.toString(),
-            reason: dto.reason,
-            ...(movementType === "waste" ? { movement_type: movementType } : {}),
-          },
-          ip,
-        });
-      }
-
+      const context: AdjustmentContext = {
+        businessId: business_id,
+        userId,
+        ip,
+        reason: dto.reason,
+        movementType: dto.movement_type ?? "adjustment",
+        clientRef: dto.client_ref,
+      };
+      const { updated } = await this.applyAdjustment(tx, context, row, dto, item.name);
       return updated;
     });
+  }
+
+  /**
+   * Penyesuaian banyak barang sekaligus dalam satu transaksi: satu baris gagal
+   * (mis. stok kurang) berarti tidak ada yang berubah. `adjusted` = jumlah baris
+   * yang stoknya benar-benar berubah; `replayed` = kiriman ini sudah diterapkan.
+   */
+  async adjustBatch(business_id: string, userId: string, dto: AdjustInventoryBatchDto, ip: string | null = null) {
+    for (const line of dto.lines) this.assertValidLine(line, dto.movement_type);
+    if (new Set(dto.lines.map(stockKey)).size !== dto.lines.length) {
+      throw new BadRequestException("Ada barang yang tercantum lebih dari sekali");
+    }
+    const lines = [...dto.lines].sort((a, b) => (stockKey(a) < stockKey(b) ? -1 : 1));
+
+    return this.prisma.$transaction(
+      async (tx) => {
+        await this.assertOutletInTx(tx, business_id, dto.outlet_id);
+
+        const items = await tx.item.findMany({
+          where: { id: { in: lines.map((l) => l.item_id) }, business_id, deleted_at: null },
+          select: { id: true, name: true, variants: { select: { id: true, name: true } } },
+        });
+        const itemById = new Map(items.map((item) => [item.id, item]));
+
+        // Kunci semua baris dulu, baru cek kiriman ulang.
+        const locked: Array<{ line: AdjustBatchLineDto; row: InventoryLockRow; name: string }> = [];
+        for (const line of lines) {
+          const item = itemById.get(line.item_id);
+          if (!item) throw new NotFoundException("Item tidak ditemukan");
+          const variant = item.variants.find((v) => v.id === line.variant_id);
+          const name = variant ? `${item.name} · ${variant.name}` : item.name;
+          locked.push({ line, name, row: await this.lockStockRow(tx, dto.outlet_id, line, name) });
+        }
+
+        const applied = await tx.stockMovement.findFirst({
+          where: { inventory_id: { in: locked.map((l) => l.row.id) }, client_ref: dto.client_ref },
+          select: { id: true },
+        });
+        if (applied) return { adjusted: 0, replayed: true };
+
+        const context: AdjustmentContext = {
+          businessId: business_id,
+          userId,
+          ip,
+          reason: dto.reason,
+          movementType: dto.movement_type ?? "adjustment",
+          clientRef: dto.client_ref,
+        };
+        let adjusted = 0;
+        for (const { line, row, name } of locked) {
+          const { changed } = await this.applyAdjustment(tx, context, row, line, name);
+          if (changed) adjusted += 1;
+        }
+        return { adjusted, replayed: false };
+      },
+      // Sampai 200 baris, masing-masing beberapa query — lebih lama dari batas bawaan 5 detik.
+      { timeout: 30_000 },
+    );
+  }
+
+  private assertValidLine(
+    line: Pick<AdjustBatchLineDto, "delta" | "new_quantity">,
+    movementType: MovementType | undefined,
+  ) {
+    if ((line.new_quantity === undefined) === (line.delta === undefined)) {
+      throw new BadRequestException("Isi salah satu: jumlah akhir atau perubahan stok");
+    }
+    if (movementType === "waste" && !(line.delta !== undefined && line.delta < 0)) {
+      throw new BadRequestException("Barang rusak/terbuang hanya untuk pengurangan stok");
+    }
+  }
+
+  private async assertOutletInTx(tx: Prisma.TransactionClient, business_id: string, outlet_id: string) {
+    const outlet = await tx.outlet.findFirst({ where: { id: outlet_id, business_id, deleted_at: null } });
+    if (!outlet) throw new NotFoundException("Outlet tidak ditemukan");
+  }
+
+  private async lockStockRow(
+    tx: Prisma.TransactionClient,
+    outlet_id: string,
+    line: Pick<AdjustBatchLineDto, "item_id" | "variant_id">,
+    name: string,
+  ) {
+    const variantId = line.variant_id ?? null;
+    const rows = await tx.$queryRaw<InventoryLockRow[]>`
+      SELECT id, quantity_on_hand FROM inventory
+      WHERE outlet_id = ${outlet_id} AND item_id = ${line.item_id} AND variant_id IS NOT DISTINCT FROM ${variantId}
+      FOR UPDATE
+    `;
+    if (!rows[0]) throw new NotFoundException(`Baris inventory untuk "${name}" belum terdaftar di outlet ini`);
+    return rows[0];
+  }
+
+  /** Ubah satu baris yang SUDAH dikunci, catat pergerakan & audit bila stok berubah. */
+  private async applyAdjustment(
+    tx: Prisma.TransactionClient,
+    context: AdjustmentContext,
+    row: InventoryLockRow,
+    line: Pick<AdjustBatchLineDto, "delta" | "new_quantity">,
+    name: string,
+  ) {
+    const current = new Prisma.Decimal(row.quantity_on_hand);
+    const newQuantity =
+      line.delta !== undefined
+        ? current.plus(new Prisma.Decimal(String(line.delta)))
+        : new Prisma.Decimal(String(line.new_quantity));
+    if (newQuantity.isNegative()) {
+      throw new BadRequestException(`Stok "${name}" tidak cukup untuk dikurangi (tersedia ${current.toString()})`);
+    }
+    const delta = newQuantity.minus(current);
+
+    const updated = await tx.inventory.update({
+      where: { id: row.id },
+      data: { quantity_on_hand: newQuantity },
+    });
+
+    if (delta.isZero()) return { updated, changed: false };
+
+    await tx.stockMovement.create({
+      data: {
+        inventory_id: row.id,
+        movement_type: context.movementType,
+        quantity: delta,
+        reference_type: "manual",
+        client_ref: context.clientRef,
+        notes: context.reason,
+        created_by: context.userId,
+      },
+    });
+    await writeAuditLog(tx, {
+      businessId: context.businessId,
+      userId: context.userId,
+      action: AUDIT_ACTIONS.ADJUST_STOCK,
+      entityType: "inventory",
+      entityId: row.id,
+      oldValue: { quantity_on_hand: current.toString() },
+      newValue: {
+        quantity_on_hand: newQuantity.toString(),
+        reason: context.reason,
+        ...(context.movementType === "waste" ? { movement_type: context.movementType } : {}),
+      },
+      ip: context.ip,
+    });
+    return { updated, changed: true };
   }
 }
