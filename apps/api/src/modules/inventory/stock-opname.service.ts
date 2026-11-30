@@ -13,6 +13,9 @@ interface LockedInventory {
   variant_id: string | null;
 }
 
+/** Opname besar mengunci & mengubah ratusan baris — lebih lama dari batas bawaan 5 detik. */
+const OPNAME_TX = { timeout: 30_000 };
+
 @Injectable()
 export class StockOpnameService {
   constructor(private readonly prisma: PrismaService) {}
@@ -64,11 +67,11 @@ export class StockOpnameService {
         // Pembanding = stok sistem PADA SAAT dihitung, sehingga selisihnya tetap benar
         // walau ada penjualan sebelum atau sesudah hitungan ini.
         const inventory = await this.lockInventory(tx, opname.outlet_id, row.item_id, row.variant_id);
-        await tx.stockOpnameItem.update({ where: { id: row.id }, data: { system_qty: inventory.quantity_on_hand, counted_qty: new Prisma.Decimal(String(value)) } });
+        await tx.stockOpnameItem.update({ where: { id: row.id }, data: { system_qty: inventory.quantity_on_hand, counted_qty: new Prisma.Decimal(String(value)), counted_at: new Date() } });
       }
       await writeAuditLog(tx, { businessId, userId: actor.userId, action: AUDIT_ACTIONS.UPDATE_STOCK_OPNAME, entityType: "stock_opname", entityId: id, newValue: { items: dto.items.map((line) => ({ id: line.id, counted_qty: String(line.counted_qty) })) }, ip: actor.ip });
       return tx.stockOpname.findFirstOrThrow({ where: { id }, include: this.includeItems() });
-    });
+    }, OPNAME_TX);
   }
 
   async complete(businessId: string, actor: AuditActor, id: string) {
@@ -91,7 +94,7 @@ export class StockOpnameService {
       await tx.stockOpname.update({ where: { id }, data: { status: "completed", completed_at: new Date() } });
       await writeAuditLog(tx, { businessId, userId: actor.userId, action: AUDIT_ACTIONS.COMPLETE_STOCK_OPNAME, entityType: "stock_opname", entityId: id, oldValue: { status: "draft" }, newValue: { status: "completed", differences: deltas }, ip: actor.ip });
       return tx.stockOpname.findFirstOrThrow({ where: { id }, include: this.includeItems() });
-    });
+    }, OPNAME_TX);
   }
 
   async cancel(businessId: string, actor: AuditActor, id: string) {
@@ -105,7 +108,7 @@ export class StockOpnameService {
   }
 
   private includeItems() {
-    return { outlet: { select: { id: true, name: true } }, items: { include: { item: { select: { id: true, name: true, unit: { select: { symbol: true } } } }, variant: { select: { id: true, name: true } } }, orderBy: [{ item_id: "asc" }, { variant_id: "asc" }] } } satisfies Prisma.StockOpnameInclude;
+    return { outlet: { select: { id: true, name: true } }, items: { include: { item: { select: { id: true, name: true, sku: true, barcode: true, unit: { select: { symbol: true, allow_decimal: true } } } }, variant: { select: { id: true, name: true, barcode: true } } }, orderBy: [{ item_id: "asc" }, { variant_id: "asc" }] } } satisfies Prisma.StockOpnameInclude;
   }
 
   private async assertOutlet(businessId: string, outletId: string) {

@@ -370,6 +370,7 @@ CREATE TABLE stock_movements (
 );
 CREATE INDEX idx_stock_movements_inventory ON stock_movements(inventory_id);
 CREATE INDEX idx_stock_movements_reference ON stock_movements(reference_type, reference_id);
+CREATE INDEX idx_stock_movements_created ON stock_movements(created_at);
 
 -- Dokumen transfer stok antar outlet
 CREATE TYPE transfer_status AS ENUM ('draft', 'sent', 'received', 'cancelled');
@@ -415,7 +416,8 @@ CREATE TABLE stock_opname_items (
     variant_id      UUID REFERENCES item_variants(id),
     system_qty      NUMERIC(14,3) NOT NULL,    -- stok menurut sistem
     counted_qty     NUMERIC(14,3) NOT NULL,    -- stok hasil hitung fisik
-    difference      NUMERIC(14,3) GENERATED ALWAYS AS (counted_qty - system_qty) STORED
+    difference      NUMERIC(14,3) GENERATED ALWAYS AS (counted_qty - system_qty) STORED,
+    counted_at      TIMESTAMPTZ                    -- NULL = belum dihitung
 );
 
 -- =====================================================================

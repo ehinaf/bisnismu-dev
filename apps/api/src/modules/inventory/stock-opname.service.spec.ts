@@ -50,7 +50,7 @@ describe("StockOpnameService", () => {
 
     await service.updateCounts("biz", actor, "opname-1", { items: [{ id: "count-1", counted_qty: 8 }] });
 
-    expect(tx.stockOpnameItem.update).toHaveBeenCalledWith({ where: { id: "count-1" }, data: { system_qty: new Prisma.Decimal(9), counted_qty: new Prisma.Decimal("8") } });
+    expect(tx.stockOpnameItem.update).toHaveBeenCalledWith({ where: { id: "count-1" }, data: { system_qty: new Prisma.Decimal(9), counted_qty: new Prisma.Decimal("8"), counted_at: expect.any(Date) } });
     expect(tx.stockOpnameItem.update.mock.calls[0][0].data).not.toHaveProperty("difference");
   });
 

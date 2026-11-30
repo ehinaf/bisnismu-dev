@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { OpnamesPanel } from "@/components/stock-ops/opnames-panel";
 import { OutletPricesPanel } from "@/components/stock-ops/outlet-prices-panel";
 import { TransfersPanel } from "@/components/stock-ops/transfers-panel";
@@ -16,10 +17,21 @@ const TABS = [
   { value: "prices", label: "Harga per Outlet" },
 ];
 
+// useSearchParams butuh batas Suspense saat halaman dirender statis.
 export default function StockTransfersPage() {
+  return (
+    <Suspense fallback={null}>
+      <StockTransfers />
+    </Suspense>
+  );
+}
+
+function StockTransfers() {
   const ready = useManagementGuard();
   const outlet = useActiveOutlet();
-  const [tab, setTab] = useState("transfers");
+  const requested = useSearchParams().get("tab");
+  // ?tab=opnames dipakai tautan "kembali" dari halaman opname.
+  const [tab, setTab] = useState(() => (TABS.some((t) => t.value === requested) ? requested! : "transfers"));
 
   if (!ready) return null;
 

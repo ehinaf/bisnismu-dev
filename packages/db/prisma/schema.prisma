@@ -619,6 +619,7 @@ model StockMovement {
 
   @@unique([inventory_id, client_ref])
   @@index([inventory_id])
+  @@index([created_at])
   @@index([reference_type, reference_id])
   @@map("stock_movements")
 }
@@ -699,6 +700,9 @@ model StockOpnameItem {
   // generated sebagai nullable=YES di catalog meski nilainya selalu terisi; field ini
   // read-only, jangan diisi lewat create()/update().
   difference      Decimal? @db.Decimal(14, 3)
+  // Kapan hitungan fisik terakhir diisi. NULL = belum dihitung (counted_qty masih
+  // salinan stok sistem saat opname dibuat) — dasar progres "18 dari 40 dihitung".
+  counted_at      DateTime? @db.Timestamptz(6)
 
   stock_opname StockOpname  @relation(fields: [stock_opname_id], references: [id], onDelete: Cascade)
   item         Item         @relation(fields: [item_id], references: [id])

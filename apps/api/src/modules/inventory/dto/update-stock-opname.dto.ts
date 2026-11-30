@@ -5,7 +5,7 @@ export class StockOpnameCountDto {
   @IsUUID()
   id!: string;
 
-  @IsNumber()
+  @IsNumber({ maxDecimalPlaces: 3 })
   @Min(0)
   counted_qty!: number;
 }

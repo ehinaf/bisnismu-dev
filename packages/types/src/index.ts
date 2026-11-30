@@ -573,8 +573,16 @@ export interface StockOpname {
     system_qty: string;
     counted_qty: string;
     difference: string | null;
-    item: { id: string; name: string; unit: { symbol: string } | null };
-    variant: { id: string; name: string } | null;
+    /** null = belum dihitung (counted_qty masih salinan stok sistem). */
+    counted_at: string | null;
+    item: {
+      id: string;
+      name: string;
+      sku: string | null;
+      barcode: string | null;
+      unit: { symbol: string; allow_decimal: boolean } | null;
+    };
+    variant: { id: string; name: string; barcode: string | null } | null;
   }>;
 }
 
