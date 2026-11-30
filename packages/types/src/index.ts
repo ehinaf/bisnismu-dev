@@ -278,6 +278,8 @@ export interface TransactionHistoryRow {
   status: TransactionStatus;
   reference_transaction: { transaction_number: string } | null;
   total: string;
+  /** Total potongan (promo + voucher + poin); negatif pada transaksi refund. */
+  discount_total: string;
   created_at: string;
   void_reason: string | null;
   customer: { name: string | null } | null;
@@ -488,6 +490,8 @@ export interface PublicReceipt {
     subtotal: string;
   }>;
   subtotal: string;
+  /** Potongan per promo/voucher/poin; kosong pada struk refund. */
+  discounts: Array<{ name: string; amount: string }>;
   discount_total: string;
   tax_total: string;
   service_charge_total: string;
@@ -752,6 +756,19 @@ export interface Voucher {
   start_date: string | null;
   end_date: string | null;
   is_active: boolean;
+}
+
+/** Diskon yang sudah diberikan oleh satu promo/voucher (`id` null = promo tak tertaut). */
+export interface PromotionUsage {
+  id: string | null;
+  total: string;
+  transaction_count: number;
+}
+
+// GET /promotion/summary (owner/admin/manager)
+export interface PromotionSummary {
+  discounts: PromotionUsage[];
+  vouchers: PromotionUsage[];
 }
 
 export interface ModifierDetail {

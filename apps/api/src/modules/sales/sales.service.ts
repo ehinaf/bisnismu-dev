@@ -82,6 +82,12 @@ interface TaxRow {
   amount: Prisma.Decimal;
 }
 
+/** "Rp 30.000" untuk pesan ke pengguna (tanpa lewat Number). */
+function rupiahText(amount: Prisma.Decimal): string {
+  const [whole, cents] = amount.toDecimalPlaces(2).toFixed().split(".");
+  return `Rp ${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ".")}${cents ? `,${cents.padEnd(2, "0")}` : ""}`;
+}
+
 // Bentuk minimal baris yang dibutuhkan resolveAutoDiscounts untuk mengevaluasi
 // scope='category'/'specific_items' — dipenuhi baik oleh ResolvedItem (baru
 // dihitung) maupun transaction_items yang sudah tersimpan (dipakai closeBill).
@@ -694,6 +700,7 @@ export class SalesService {
         transaction_type: true,
         status: true,
         total: true,
+        discount_total: true,
         reference_transaction: { select: { transaction_number: true } },
         created_at: true,
         void_reason: true,
@@ -1855,7 +1862,10 @@ export class SalesService {
       throw new BadRequestException(`Voucher "${code}" sudah mencapai batas pemakaian`);
     }
     if (rawSubtotal.lessThan(voucher.min_purchase)) {
-      throw new BadRequestException(`Voucher "${code}" memerlukan minimal belanja ${voucher.min_purchase.toFixed(2)}`);
+      // Pesan ini tampil apa adanya di kasir — sebutkan juga kekurangannya.
+      throw new BadRequestException(
+        `Voucher "${code}" butuh minimal belanja ${rupiahText(voucher.min_purchase)} — kurang ${rupiahText(voucher.min_purchase.minus(rawSubtotal))}`,
+      );
     }
     if (customerId && voucher.per_customer_limit > 0) {
       const usedByCustomer = await tx.voucherRedemption.count({

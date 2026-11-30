@@ -40,6 +40,9 @@ describe("PublicReceiptService", () => {
       items: [],
       payments: [{ channel_name_snapshot: "Tunai", amount: new Prisma.Decimal(10000), is_receivable: false }],
       reference_transaction: null,
+      discounts: [],
+      voucher_redemptions: [],
+      loyalty_point_entries: [],
     });
 
     const receipt = await service.getReceipt(token);
@@ -50,6 +53,29 @@ describe("PublicReceiptService", () => {
     }
     expect(JSON.stringify(receipt)).not.toMatch(/customer|cashier/);
     expect(receipt.payments).toEqual([{ method: "Tunai", amount: new Prisma.Decimal(10000) }]);
+  });
+
+  it("merinci potongan: promo, voucher, lalu sisa diskon sebagai tukar poin", async () => {
+    findUnique.mockResolvedValue({
+      status: "completed",
+      created_at: new Date(),
+      discount_total: new Prisma.Decimal(12000),
+      business: { name: "Warung", settings: null },
+      items: [],
+      payments: [],
+      reference_transaction: null,
+      discounts: [{ discount_name_snapshot: "Jumat Berkah", amount_applied: new Prisma.Decimal(5000) }],
+      voucher_redemptions: [{ amount_applied: new Prisma.Decimal(4000), voucher: { code: "HEMAT" } }],
+      loyalty_point_entries: [{ points: -30 }],
+    });
+
+    const receipt = await service.getReceipt(token);
+
+    expect(receipt.discounts.map((d) => [d.name, d.amount.toString()])).toEqual([
+      ["Jumat Berkah", "5000"],
+      ["Voucher HEMAT", "4000"],
+      ["Tukar 30 poin", "3000"],
+    ]);
   });
 
   it("struk cetak di aplikasi: dicari lewat id + business_id, pilihan kolom sama dengan struk publik", async () => {

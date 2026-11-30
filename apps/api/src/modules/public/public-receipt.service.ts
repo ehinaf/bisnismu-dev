@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException } from "@nestjs/common";
-import type { Prisma } from "@bisnismu/db";
+import { Prisma } from "@bisnismu/db";
 import { PrismaService } from "../../prisma/prisma.service";
 
 const TOKEN_PATTERN = /^[0-9a-f]{32}$/;
@@ -35,9 +35,30 @@ const RECEIPT_SELECT = {
   },
   payments: { select: { channel_name_snapshot: true, amount: true, is_receivable: true } },
   reference_transaction: { select: { transaction_number: true } },
+  // Rincian potongan: promo otomatis (snapshot nama), voucher (kode tidak bisa diubah), poin.
+  discounts: { select: { discount_name_snapshot: true, amount_applied: true } },
+  voucher_redemptions: { select: { amount_applied: true, voucher: { select: { code: true } } } },
+  loyalty_point_entries: { where: { entry_type: "redeem" }, select: { points: true } },
 } satisfies Prisma.TransactionSelect;
 
 type ReceiptRow = Prisma.TransactionGetPayload<{ select: typeof RECEIPT_SELECT }>;
+
+/**
+ * Potongan per sumber. Nilai poin tidak disimpan per baris — dihitung sebagai
+ * sisa total diskon setelah promo & voucher. Struk refund tidak punya rincian.
+ */
+function discountLines(t: ReceiptRow): Array<{ name: string; amount: Prisma.Decimal }> {
+  const lines = [
+    ...t.discounts.map((d) => ({ name: d.discount_name_snapshot ?? "Diskon", amount: d.amount_applied })),
+    ...t.voucher_redemptions.map((r) => ({ name: `Voucher ${r.voucher.code}`, amount: r.amount_applied })),
+  ];
+  const points = -t.loyalty_point_entries.reduce((sum, e) => sum + e.points, 0);
+  if (points > 0) {
+    const rest = lines.reduce((left, l) => left.minus(l.amount), new Prisma.Decimal(t.discount_total));
+    if (rest.greaterThan(0)) lines.push({ name: `Tukar ${points} poin`, amount: rest });
+  }
+  return lines;
+}
 
 @Injectable()
 export class PublicReceiptService {
@@ -85,6 +106,7 @@ export class PublicReceiptService {
         subtotal: i.subtotal,
       })),
       subtotal: t.subtotal,
+      discounts: discountLines(t),
       discount_total: t.discount_total,
       tax_total: t.tax_total,
       service_charge_total: t.service_charge_total,

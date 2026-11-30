@@ -572,7 +572,7 @@ describe("SalesService", () => {
         items: [{ item_id: "item-1", quantity: 1 }],
         payments: [{ payment_channel_id: "channel-1", amount: 20000 }],
       };
-      await expect(run(dto, mockTx)).rejects.toThrow(BadRequestException);
+      await expect(run(dto, mockTx)).rejects.toThrow(/minimal belanja Rp 50\.000 — kurang Rp /);
     });
 
     it("voucher percentage dibatasi oleh max_discount", async () => {
