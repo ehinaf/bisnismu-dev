@@ -30,6 +30,8 @@ export interface ExpenseDraft {
   has_receipt?: boolean;
   /** Terisi bila catatan lama dibayar dari laci. */
   drawer?: Expense["drawer"];
+  /** Pembayaran komisi: nominal terkunci dan tidak bisa dihapus. */
+  is_commission?: boolean;
 }
 
 const chip = (active: boolean) =>
@@ -217,6 +219,7 @@ export function ExpenseFormModal({
                 ref={amountRef}
                 id="expense-amount"
                 placeholder="0"
+                disabled={draft.is_commission}
                 aria-invalid={!!errors.amount}
                 className={cn("h-14 pl-12 text-2xl font-semibold", errors.amount && "border-destructive")}
                 value={amount}
@@ -227,6 +230,11 @@ export function ExpenseFormModal({
               />
             </div>
             <FieldError message={errors.amount} />
+            {draft.is_commission && (
+              <p className="text-xs text-muted-foreground">
+                Dari pembayaran komisi — nominalnya terkunci dan catatan ini tidak bisa dihapus.
+              </p>
+            )}
           </div>
 
           <fieldset className="flex flex-col gap-1.5">
@@ -348,7 +356,11 @@ export function ExpenseFormModal({
 
           {editing ? (
             <p className="rounded-lg bg-muted px-3 py-2 text-xs text-muted-foreground">
-              {!draft.drawer
+              {draft.is_commission
+                ? draft.drawer
+                  ? "Dibayar dari laci."
+                  : "Tidak dibayar dari laci."
+                : !draft.drawer
                 ? "Dibayar pakai uang laci tapi belum tercatat? Catat sebagai Kas Keluar di menu Kas & Laci."
                 : draft.drawer.shift_open
                   ? "Dibayar dari laci. Mengubah nominal menambah baris koreksi di kas shift ini."
@@ -404,7 +416,7 @@ export function ExpenseFormModal({
         </div>
 
         <div className="sticky bottom-0 flex flex-wrap items-center justify-end gap-2 border-t border-border bg-card px-5 py-3">
-          {editing && (
+          {editing && !draft.is_commission && (
             <Button
               type="button"
               variant="ghost"
@@ -414,7 +426,12 @@ export function ExpenseFormModal({
               <Trash2 aria-hidden className="h-4 w-4" /> Hapus
             </Button>
           )}
-          <Button type="button" variant="ghost" onClick={onClose} className={editing ? undefined : "mr-auto"}>
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={onClose}
+            className={editing && !draft.is_commission ? undefined : "mr-auto"}
+          >
             Batal
           </Button>
           {!editing && (

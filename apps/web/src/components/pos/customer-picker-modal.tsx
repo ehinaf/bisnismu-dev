@@ -31,21 +31,35 @@ function looksLikePhone(text: string): boolean {
   return /^[+\d][\d\s-]{3,}$/.test(text.trim());
 }
 
+/** Pemakaian di luar keranjang kasir (mis. form booking). */
+export interface CustomerSelection {
+  selected: { id: string; name: string } | null;
+  onSelect: (customer: Customer | null) => void;
+  /** Keterangan di formulir pelanggan baru. */
+  createHint: string;
+  /** Label tombol pelepas pelanggan terpilih. */
+  clearLabel: string;
+}
+
 /**
  * Pilih pelanggan untuk transaksi, atau daftarkan pelanggan baru tanpa
  * meninggalkan layar kasir. `initialMode="create"` langsung membuka formulir.
+ * Tanpa `selection`, pilihan masuk ke keranjang kasir.
  */
 export function CustomerPickerModal({
   open,
   onClose,
   initialMode = "pick",
+  selection,
 }: {
   open: boolean;
   onClose: () => void;
   initialMode?: CustomerPickerMode;
+  selection?: CustomerSelection;
 }) {
-  const customer = useCartStore((s) => s.customer);
-  const setCustomer = useCartStore((s) => s.setCustomer);
+  const cartCustomer = useCartStore((s) => s.customer);
+  const setCartCustomer = useCartStore((s) => s.setCustomer);
+  const customer = selection ? selection.selected : cartCustomer;
   const [mode, setMode] = useState<CustomerPickerMode>(initialMode);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [loading, setLoading] = useState(true);
@@ -102,13 +116,24 @@ export function CustomerPickerModal({
       ?.scrollIntoView({ block: "nearest" });
   }, [active]);
 
-  function pick(c: Customer) {
-    setCustomer({
+  function choose(c: Customer) {
+    if (selection) return selection.onSelect(c);
+    setCartCustomer({
       id: c.id,
       name: c.name ?? "Tanpa nama",
-      loyalty_points: c.loyalty_points,
+      loyalty_points: c.loyalty_points ?? 0,
       phone: c.phone,
     });
+  }
+
+  function pick(c: Customer) {
+    choose(c);
+    onClose();
+  }
+
+  function clear() {
+    if (selection) selection.onSelect(null);
+    else setCartCustomer(null);
     onClose();
   }
 
@@ -143,12 +168,7 @@ export function CustomerPickerModal({
         phone: phone.trim() || undefined,
         email: email.trim() || undefined,
       });
-      setCustomer({
-        id: created.id,
-        name: created.name ?? name.trim(),
-        loyalty_points: created.loyalty_points ?? 0,
-        phone: created.phone,
-      });
+      choose({ ...created, name: created.name ?? name.trim() });
       toast.success(`Pelanggan ${created.name ?? name.trim()} ditambahkan.`);
       onClose();
     } catch (err) {
@@ -180,7 +200,7 @@ export function CustomerPickerModal({
         open={open}
         onClose={onClose}
         title="Pelanggan baru"
-        description="Langsung dipilih untuk transaksi ini."
+        description={selection?.createHint ?? "Langsung dipilih untuk transaksi ini."}
       >
         <form className="flex flex-col gap-4" onSubmit={handleCreate}>
           <div className="flex flex-col gap-1.5">
@@ -400,14 +420,11 @@ export function CustomerPickerModal({
           <div className="border-t border-border p-3">
             <button
               type="button"
-              onClick={() => {
-                setCustomer(null);
-                onClose();
-              }}
+              onClick={clear}
               className="flex h-10 w-full items-center justify-center gap-2 rounded-xl text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               <UserX className="h-4 w-4" />
-              Jadikan pelanggan umum (lepas {customer.name})
+              {selection?.clearLabel ?? `Jadikan pelanggan umum (lepas ${customer.name})`}
             </button>
           </div>
         )}

@@ -50,6 +50,8 @@ interface NavItem {
   badge?: "open-orders" | "low-stock";
   /** Hanya tampil bila salah satu fitur ini aktif. */
   features?: Array<"enable_bookings" | "enable_commission">;
+  /** Kasir ikut memakai menu manajemen ini, bila fiturnya aktif. */
+  cashier?: { label: string; feature: "enable_bookings"; group: NavGroupId };
   group: NavGroupId;
 }
 
@@ -128,6 +130,8 @@ const NAV_ITEMS: NavItem[] = [
     icon: CalendarClock,
     managementOnly: true,
     features: ["enable_bookings", "enable_commission"],
+    // Kasir hanya mengurus jadwal; komisi tetap milik manajemen.
+    cashier: { label: "Booking", feature: "enable_bookings", group: "sales" },
     group: "reports",
   },
   {
@@ -257,7 +261,11 @@ export function SidebarContent({
     return () => ro.disconnect();
   }, [measure, compact]);
 
-  const items = NAV_ITEMS.filter((item) => !item.managementOnly || canManage)
+  const items = NAV_ITEMS.flatMap((item) => {
+    if (!item.managementOnly || canManage) return [item];
+    if (user?.role !== "cashier" || !item.cashier || !settings?.[item.cashier.feature]) return [];
+    return [{ ...item, label: item.cashier.label, group: item.cashier.group }];
+  })
     .filter(
       (item) =>
         !item.features || item.features.some((feature) => settings?.[feature]),

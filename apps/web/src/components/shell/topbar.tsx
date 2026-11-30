@@ -56,10 +56,14 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
   const settings = useBusinessSettings();
   const found = PAGE_TITLES.find((p) => pathname.startsWith(p.prefix));
   // Tanpa fitur meja, /tables hanya berisi order yang ditahan (F8).
-  const page =
+  // Kasir hanya melihat jadwal di /bookings, tanpa tab komisi.
+  const renamed =
     found?.prefix === "/tables" && settings && !settings.enable_tables
-      ? { ...found, title: "Hold Order" }
-      : found;
+      ? "Hold Order"
+      : found?.prefix === "/bookings" && getUser()?.role === "cashier"
+        ? "Booking"
+        : null;
+  const page = found && renamed ? { ...found, title: renamed } : found;
 
   return (
     // Ponsel: bar menempel atas. Desktop: tidak menempel, tinggi 3.25rem (pil 40px + 12px atas).

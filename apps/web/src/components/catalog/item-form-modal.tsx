@@ -56,6 +56,8 @@ interface FormState {
   commission_type: "" | CommissionType;
   commission_value: string;
   initial_stock: string;
+  /** Lama pengerjaan jasa dalam menit; "" = tidak diisi. */
+  duration_minutes: string;
 }
 
 interface PhotoState {
@@ -107,6 +109,7 @@ function initialForm(item: ItemDetail | null, type: ItemType): FormState {
     commission_type: item?.commission_type ?? "",
     commission_value: Number(item?.commission_value ?? 0) > 0 ? String(Number(item?.commission_value)) : "",
     initial_stock: "",
+    duration_minutes: item?.duration_minutes ? String(item.duration_minutes) : "",
   };
 }
 
@@ -135,7 +138,9 @@ export function ItemFormModal({
 }) {
   // Stok awal produk baru dicatat di outlet yang dipilih di topbar.
   const outlet = useActiveOutlet();
-  const commissionEnabled = !!useBusinessSettings()?.enable_commission;
+  const settings = useBusinessSettings();
+  const commissionEnabled = !!settings?.enable_commission;
+  const bookingsEnabled = !!settings?.enable_bookings;
 
   const [step, setStep] = useState<"type" | "form">(item ? "form" : "type");
   const [form, setForm] = useState<FormState>(() => initialForm(item, defaultType));
@@ -255,6 +260,10 @@ export function ItemFormModal({
       // Paket: stok diambil dari isinya, bukan dari paket itu sendiri.
       track_stock: !isBundle && form.stock_mode === "own",
       use_recipe: !isBundle && form.stock_mode === "recipe",
+      // Dipakai form booking untuk memperkirakan jam selesai; null = dikosongkan.
+      ...(bookingsEnabled && form.item_type === "service"
+        ? { duration_minutes: Number(form.duration_minutes) || null }
+        : {}),
       // Hanya dikirim saat fitur komisi aktif supaya aturan lama tidak terhapus diam-diam.
       ...(commissionEnabled
         ? {
@@ -432,6 +441,7 @@ export function ItemFormModal({
       modifier_group_count: counts.modifiers ?? 0,
       commission_type: null,
       commission_value: "0",
+      duration_minutes: null,
       variant_barcodes: [],
     }),
     [form, photo.src, categoryId, type, counts.variants, counts.modifiers],
@@ -672,6 +682,18 @@ export function ItemFormModal({
               if (open_price) setErrors((x) => ({ ...x, base_price: undefined }));
             }}
           />
+          {bookingsEnabled && type === "service" && (
+            <Field id="duration_minutes" label="Lama pengerjaan (menit)" hint="Opsional — mengisi perkiraan jam selesai di Booking." className="sm:max-w-xs">
+              <Input
+                id="duration_minutes"
+                inputMode="numeric"
+                placeholder="mis. 45"
+                maxLength={6}
+                value={form.duration_minutes}
+                onChange={(e) => set({ duration_minutes: e.target.value.replace(/\D/g, "") })}
+              />
+            </Field>
+          )}
         </FormSection>
 
         <FormSection title={isBundle ? "Stok" : "Stok & satuan"}>

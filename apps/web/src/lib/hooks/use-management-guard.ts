@@ -2,23 +2,31 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { getUser } from "@/lib/auth";
+import { getUser, type AuthUser } from "@/lib/auth";
 
-const MANAGEMENT_ROLES = ["owner", "admin", "manager"];
+export const MANAGEMENT_ROLES: ReadonlyArray<AuthUser["role"]> = ["owner", "admin", "manager"];
 
-/** Halaman khusus manajemen: selain owner/admin/manager dikembalikan ke kasir. */
-export function useManagementGuard(): boolean {
+/**
+ * Peran pemakai bila termasuk `allowed` (daftar harus konstan di luar komponen);
+ * selain itu dikembalikan ke kasir. null = belum diketahui / sedang dialihkan.
+ */
+export function useRoleGuard(allowed: ReadonlyArray<AuthUser["role"]>): AuthUser["role"] | null {
   const router = useRouter();
-  const [ready, setReady] = useState(false);
+  const [role, setRole] = useState<AuthUser["role"] | null>(null);
 
   useEffect(() => {
     const user = getUser();
-    if (!user || !MANAGEMENT_ROLES.includes(user.role)) {
+    if (!user || !allowed.includes(user.role)) {
       router.replace("/transactions");
       return;
     }
-    setReady(true);
-  }, [router]);
+    setRole(user.role);
+  }, [router, allowed]);
 
-  return ready;
+  return role;
+}
+
+/** Halaman khusus manajemen: selain owner/admin/manager dikembalikan ke kasir. */
+export function useManagementGuard(): boolean {
+  return useRoleGuard(MANAGEMENT_ROLES) !== null;
 }

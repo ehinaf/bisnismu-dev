@@ -160,6 +160,7 @@ export default function ExpensesPage() {
       creator: e.creator?.name,
       has_receipt: e.has_receipt,
       drawer: e.drawer,
+      is_commission: e.is_commission,
     });
   }
 

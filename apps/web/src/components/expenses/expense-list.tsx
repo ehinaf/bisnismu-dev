@@ -25,6 +25,11 @@ function Marks({ expense }: { expense: Expense }) {
           <span className="sr-only">Ada foto nota</span>
         </span>
       )}
+      {expense.is_commission && (
+        <span className="shrink-0 rounded-md border border-border px-1.5 text-[11px] font-medium text-muted-foreground">
+          Komisi
+        </span>
+      )}
       {expense.drawer && (
         <span className="shrink-0 rounded-md border border-border px-1.5 text-[11px] font-medium text-muted-foreground">
           Dari laci
@@ -97,8 +102,9 @@ export function ExpenseList({
 }) {
   const actions = (e: Expense): RowMenuItem[] => [
     { label: "Ubah", onSelect: () => onEdit(e) },
-    { label: "Catat lagi", onSelect: () => onRepeat(e) },
-    { label: "Hapus", destructive: true, onSelect: () => onDelete(e) },
+    ...(e.is_commission ? [] : [{ label: "Catat lagi", onSelect: () => onRepeat(e) }]),
+    // Pembayaran komisi terikat pada catatan komisi: tidak bisa dihapus.
+    ...(e.is_commission ? [] : [{ label: "Hapus", destructive: true, onSelect: () => onDelete(e) }]),
   ];
 
   return (

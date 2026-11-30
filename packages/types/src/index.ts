@@ -22,6 +22,8 @@ export interface CatalogItem {
   modifier_group_count: number;
   commission_type: CommissionType | null;
   commission_value: string;
+  /** Perkiraan lama layanan (menit) — dipakai form booking. */
+  duration_minutes: number | null;
   /** Varian aktif yang punya barcode — scan langsung memasukkan varian itu. */
   variant_barcodes: Array<{ id: string; name: string; barcode: string; price_adjustment: string }>;
 }
@@ -127,6 +129,7 @@ export interface ItemDetail {
   is_active: boolean;
   commission_type: CommissionType | null;
   commission_value: string;
+  duration_minutes: number | null;
 }
 
 export type CommissionType = "percentage" | "fixed";
@@ -685,22 +688,66 @@ export interface Booking {
   items: Array<{ id: string; item_id: string; variant_id: string | null; quantity: string; item: { id: string; name: string; base_price: string; duration_minutes: number | null; commission_type: CommissionType | null; commission_value: string }; variant: { id: string; name: string; price_adjustment: string } | null }>;
 }
 
+/** GET /bookings/summary — seluruh jadwal outlet, tidak terikat filter periode. */
+export interface BookingSummary {
+  today: number;
+  pending: number;
+  /** Belum dimulai padahal jadwalnya sudah lewat. */
+  late: number;
+  /** Sudah selesai tetapi belum dibayar. */
+  unpaid: number;
+}
+
 export interface CommissionEntry {
   id: string;
   user_id: string;
+  /** Negatif = potongan akibat refund / pembatalan. */
   amount: string;
   is_paid: boolean;
   paid_at: string | null;
   created_at: string;
   user: { id: string; name: string };
-  transaction_item: { id: string; item: { name: string } | null; transaction: { id: string; transaction_number: string; status: TransactionStatus } };
+  transaction_item: {
+    id: string;
+    item_name_snapshot: string;
+    variant_name_snapshot: string | null;
+    subtotal: string;
+    transaction: { id: string; transaction_number: string; status: TransactionStatus };
+  };
+}
+
+/** Rincian satu pembayaran komisi (dipakai pratinjau, hasil bayar, dan riwayat). */
+export interface CommissionBreakdown {
+  /** Jumlah pekerjaan berkomisi. */
+  jobs: number;
+  gross: string;
+  /** Angka positif yang mengurangi `gross`. */
+  deductions: string;
+  amount: string;
+}
+
+// GET /commissions/pay-preview/:userId
+export interface CommissionPayPreview extends CommissionBreakdown {
+  user_id: string;
+  first_at: string;
+  last_at: string;
 }
 
 // POST /commissions/pay
-export interface CommissionPayment {
+export interface CommissionPayment extends CommissionBreakdown {
   user_id: string;
-  amount: string;
   entry_count: number;
+  paid_at: string;
+  expense_id: string;
+}
+
+// GET /commissions/payments
+export interface CommissionPaymentRecord extends CommissionBreakdown {
+  user_id: string;
+  name: string;
+  paid_at: string;
+  /** null = dibayar sebelum komisi dicatat sebagai pengeluaran. */
+  expense: { id: string; outlet_name: string | null; from_drawer: boolean } | null;
 }
 
 export interface CommissionSummaryRow {
@@ -711,6 +758,9 @@ export interface CommissionSummaryRow {
   balance: string;
   /** Negatif = potongan yang diambil dari komisi berikutnya. */
   payable: string;
+  /** Komisi bersih tercatat & dibayarkan dalam periode filter (tanpa periode = seluruhnya). */
+  period_amount: string;
+  period_paid: string;
 }
 
 // GET /expenses?outlet_id=&from=&to=
@@ -728,6 +778,8 @@ export interface Expense {
   creator: { name: string } | null;
   /** Foto diambil lewat GET /expenses/:id/receipt (perlu login). */
   has_receipt: boolean;
+  /** Pembayaran komisi: nominal & outlet terkunci, tidak bisa dihapus. */
+  is_commission: boolean;
   /** null = tidak dibayar dari laci. `amount` = kas bersih yang keluar. */
   drawer: { amount: string; shift_open: boolean } | null;
 }

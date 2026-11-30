@@ -74,7 +74,8 @@ export function recentEntries(history: Expense[], categoryId: string, limit = 3)
   const entries: Expense[] = [];
   for (const e of sortExpenses(history, "newest")) {
     const description = e.description?.trim().toLowerCase();
-    if (e.category_id !== categoryId || !description || seen.has(description)) continue;
+    // Pembayaran komisi dibuat otomatis — bukan untuk disalin jadi catatan manual.
+    if (e.is_commission || e.category_id !== categoryId || !description || seen.has(description)) continue;
     seen.add(description);
     entries.push(e);
     if (entries.length === limit) break;

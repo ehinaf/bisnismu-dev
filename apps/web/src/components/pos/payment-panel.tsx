@@ -32,6 +32,7 @@ import type {
 import { addMoney, subtractMoney } from "@/lib/money";
 import { DiscountLines } from "@/components/pos/discount-lines";
 import { VoucherRow } from "@/components/pos/voucher-row";
+import { UnassignedStaffNotice } from "@/components/pos/unassigned-staff-notice";
 import { Tooltip } from "@/components/ui/tooltip";
 import { voucherState } from "@/lib/promotions";
 
@@ -416,6 +417,8 @@ export function PaymentPanel({
 
           {/* Pelanggan sering menyebut voucher saat membayar — bisa dipasang dari sini. */}
           {voucherRow}
+
+          <UnassignedStaffNotice />
 
           {/* Metode */}
           <section
