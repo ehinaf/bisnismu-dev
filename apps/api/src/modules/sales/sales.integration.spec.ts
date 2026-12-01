@@ -44,7 +44,7 @@ describe("SalesService (integration)", () => {
     await prisma.$connect();
     service = new SalesService(prisma);
     drawer = new CashdrawerService(prisma);
-    customers = new CustomerService(prisma);
+    customers = new CustomerService(prisma, drawer);
 
     const business = await prisma.business.create({
       data: { name: `Integration Test Business ${Date.now()}` },
@@ -424,6 +424,44 @@ describe("SalesService (integration)", () => {
       _sum: { amount: true },
     });
     expect(recorded._sum.amount!.toNumber()).toBe(60000);
+  });
+
+  it("cicilan tunai masuk laci terbuka dan ikut saldo seharusnya; tanpa laci seluruhnya batal", async () => {
+    const outlet = await prisma.outlet.create({ data: { business_id: businessId, name: "Outlet Cicilan" } });
+    const item = await createItemWithStock("Item Cicilan Laci", 10, 50000, outlet.id);
+    const customer = await prisma.customer.create({ data: { business_id: businessId, name: "Bu Cicil", credit_limit: 500000 } });
+    await prisma.businessSetting.upsert({
+      where: { business_id: businessId },
+      create: { business_id: businessId, enable_kasbon: true },
+      update: { enable_kasbon: true },
+    });
+    await service.createTransaction(businessId, cashierId, {
+      ...buildDto(item.id, 1, 50000),
+      outlet_id: outlet.id,
+      customer_id: customer.id,
+      payments: [{ payment_channel_id: paymentChannelId, amount: 50000, is_receivable: true }],
+    });
+    const receivable = await prisma.customerReceivable.findFirstOrThrow({ where: { customer_id: customer.id } });
+    const pay = (extra: object) =>
+      customers.addReceivablePayment(businessId, customer.id, receivable.id, cashierId, { amount: 20000, ...extra });
+    const paid = async () => (await prisma.customerReceivable.findUniqueOrThrow({ where: { id: receivable.id } })).amount_paid.toString();
+
+    await expect(pay({ paid_to_drawer: true, outlet_id: outlet.id })).rejects.toThrow(/Tidak ada laci terbuka/);
+    expect(await paid()).toBe("0");
+    expect(await prisma.receivablePayment.count({ where: { receivable_id: receivable.id } })).toBe(0);
+
+    const session = await drawer.open(businessId, cashierId, { outlet_id: outlet.id, opening_balance: 100000 });
+    await expect(pay({ paid_to_drawer: true, outlet_id: outlet.id, payment_method: "transfer" })).rejects.toThrow(/Hanya cicilan tunai/);
+    await pay({ paid_to_drawer: true, outlet_id: outlet.id });
+    // Tanpa centang: tercatat sebagai cicilan saja.
+    await pay({ amount: 5000 });
+
+    expect(await paid()).toBe("25000");
+    const current = await drawer.getOne(businessId, session.id);
+    expect(current.summary.expected_balance).toBe("120000.00");
+    expect(current.movements).toHaveLength(1);
+    expect(current.movements[0].reason).toMatch(/^Cicilan kasbon: Bu Cicil · INV-/);
+    await drawer.close(businessId, cashierId, session.id, { closing_balance: 120000 });
   });
 
   it("aturan bayar: QRIS melebihi total ditolak, stok tidak berubah", async () => {

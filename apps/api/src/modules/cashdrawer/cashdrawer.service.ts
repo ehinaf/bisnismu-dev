@@ -277,6 +277,38 @@ export class CashdrawerService {
   }
 
   /**
+   * Cicilan kasbon tunai masuk laci shift terbuka. Dipanggil di dalam transaksi
+   * cicilan: keduanya tersimpan atau keduanya batal. FOR SHARE seperti penjualan:
+   * tutup laci menunggu, sementara void/refund paralel tidak saling mengunci.
+   */
+  async receiveInstallment(
+    tx: Prisma.TransactionClient,
+    entry: { business_id: string; userId: string; outlet_id: string; amount: Prisma.Decimal; label: string },
+  ) {
+    const sessions = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT s.id FROM cash_drawer_sessions s
+      JOIN outlets o ON o.id = s.outlet_id
+      WHERE s.outlet_id = ${entry.outlet_id} AND o.business_id = ${entry.business_id} AND s.status = 'open'
+      FOR SHARE OF s
+    `;
+    if (!sessions[0]) {
+      throw new BadRequestException(
+        "Tidak ada laci terbuka di outlet ini. Buka shift dulu, atau hilangkan centang masuk laci.",
+      );
+    }
+    await tx.cashDrawerMovement.create({
+      data: {
+        cash_drawer_session_id: sessions[0].id,
+        flow_type: "cash_in",
+        amount: entry.amount,
+        // Kolom reason VarChar(150).
+        reason: `Cicilan kasbon: ${entry.label}`.slice(0, 150),
+        created_by: entry.userId,
+      },
+    });
+  }
+
+  /**
    * Samakan kas yang keluar dari laci dengan nominal pengeluaran (0 = dihapus)
    * lewat baris koreksi — catatan kas lama tidak pernah diubah atau dibuang.
    * Shift yang sudah ditutup tidak disentuh: saldonya sudah dihitung.

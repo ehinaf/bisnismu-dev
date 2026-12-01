@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@bisnismu/db";
 import { PrismaService } from "../../prisma/prisma.service";
+import { CashdrawerService } from "../cashdrawer/cashdrawer.service";
 import { CreateCustomerDto } from "./dto/create-customer.dto";
 import { UpdateCustomerDto } from "./dto/update-customer.dto";
 import { CreateReceivablePaymentDto } from "./dto/create-receivable-payment.dto";
@@ -28,7 +29,10 @@ function withBirthdayDate<T extends { birthday?: string | null }>({ birthday, ..
 
 @Injectable()
 export class CustomerService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly cashdrawer: CashdrawerService,
+  ) {}
 
   /** Daftar pelanggan beserta ringkasan kasbon & kunjungan terakhirnya. */
   async list(business_id: string) {
@@ -205,7 +209,11 @@ export class CustomerService {
     userId: string,
     dto: CreateReceivablePaymentDto,
   ) {
-    await this.getOne(business_id, customerId);
+    if (dto.paid_to_drawer && (dto.payment_method ?? "cash") !== "cash") {
+      throw new BadRequestException("Hanya cicilan tunai yang bisa masuk laci");
+    }
+    if (dto.paid_to_drawer && !dto.outlet_id) throw new BadRequestException("Pilih outlet yang menerima uangnya");
+    const customer = await this.getOne(business_id, customerId);
 
     return this.prisma.$transaction(async (tx) => {
       // Kunci baris piutang sampai commit: dua cicilan bersamaan tidak boleh
@@ -217,6 +225,7 @@ export class CustomerService {
       `;
       const receivable = await tx.customerReceivable.findFirst({
         where: { id: receivableId, customer_id: customerId, business_id },
+        include: { transaction: { select: { transaction_number: true } } },
       });
       if (!receivable) throw new NotFoundException("Piutang tidak ditemukan");
       if (receivable.status === "paid" || receivable.status === "written_off") {
@@ -248,6 +257,18 @@ export class CustomerService {
         where: { id: receivableId },
         data: { amount_paid: newAmountPaid, status: newStatus },
       });
+
+      if (dto.paid_to_drawer && dto.outlet_id) {
+        const number = receivable.transaction?.transaction_number;
+        await this.cashdrawer.receiveInstallment(tx, {
+          business_id,
+          userId,
+          outlet_id: dto.outlet_id,
+          amount: paymentAmount,
+          // Nama pelanggan boleh kosong di skema.
+          label: [customer.name ?? "Pelanggan", number].filter(Boolean).join(" · "),
+        });
+      }
 
       return payment;
     });

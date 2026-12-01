@@ -1,4 +1,4 @@
-import { IsOptional, IsNumber, IsPositive, IsString, MaxLength } from "class-validator";
+import { IsBoolean, IsNumber, IsOptional, IsPositive, IsString, IsUUID, MaxLength } from "class-validator";
 
 export class CreateReceivablePaymentDto {
   @IsNumber()
@@ -14,4 +14,13 @@ export class CreateReceivablePaymentDto {
   @IsString()
   @MaxLength(500)
   notes?: string;
+
+  // Hanya untuk cicilan tunai: sekaligus dicatat sebagai Kas Masuk di laci outlet_id.
+  @IsOptional()
+  @IsBoolean()
+  paid_to_drawer?: boolean;
+
+  @IsOptional()
+  @IsUUID()
+  outlet_id?: string;
 }

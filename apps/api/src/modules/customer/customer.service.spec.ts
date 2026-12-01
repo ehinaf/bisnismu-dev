@@ -2,6 +2,7 @@ import { Test } from "@nestjs/testing";
 import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@bisnismu/db";
 import { CustomerService } from "./customer.service";
+import { CashdrawerService } from "../cashdrawer/cashdrawer.service";
 import { PrismaService } from "../../prisma/prisma.service";
 
 function buildMockTx(overrides: Record<string, unknown> = {}) {
@@ -29,7 +30,10 @@ describe("CustomerService", () => {
   let service: CustomerService;
   let prisma: { customer: { findFirst: jest.Mock; create: jest.Mock }; $transaction: jest.Mock };
 
+  const drawer = { receiveInstallment: jest.fn() };
+
   beforeEach(async () => {
+    drawer.receiveInstallment.mockReset();
     prisma = {
       customer: {
         findFirst: jest.fn().mockResolvedValue({ id: "cust-1", business_id: "biz-1" }),
@@ -38,7 +42,7 @@ describe("CustomerService", () => {
       $transaction: jest.fn(),
     };
     const moduleRef = await Test.createTestingModule({
-      providers: [CustomerService, { provide: PrismaService, useValue: prisma }],
+      providers: [CustomerService, { provide: PrismaService, useValue: prisma }, { provide: CashdrawerService, useValue: drawer }],
     }).compile();
     service = moduleRef.get(CustomerService);
   });
@@ -152,6 +156,30 @@ describe("CustomerService", () => {
     await expect(service.addReceivablePayment("biz-1", "cust-x", "recv-1", "user-1", { amount: 1000 })).rejects.toThrow(
       NotFoundException,
     );
+  });
+
+  it("cicilan tunai dengan centang laci diteruskan ke laci di transaksi yang sama; tanpa centang tidak", async () => {
+    const mockTx = buildMockTx();
+    prisma.$transaction.mockImplementation((fn: any) => fn(mockTx));
+
+    await runPayment(mockTx, 10000);
+    expect(drawer.receiveInstallment).not.toHaveBeenCalled();
+
+    await service.addReceivablePayment("biz-1", "cust-1", "recv-1", "user-1", { amount: 10000, paid_to_drawer: true, outlet_id: "outlet-1" });
+    expect(drawer.receiveInstallment).toHaveBeenCalledWith(
+      mockTx,
+      expect.objectContaining({ business_id: "biz-1", userId: "user-1", outlet_id: "outlet-1", amount: new Prisma.Decimal(10000) }),
+    );
+  });
+
+  it.each([
+    ["non-tunai", { payment_method: "qris", outlet_id: "outlet-1" }, "Hanya cicilan tunai"],
+    ["tanpa outlet", {}, "Pilih outlet"],
+  ])("masuk laci %s ditolak sebelum apa pun tersimpan", async (_label, extra, message) => {
+    await expect(
+      service.addReceivablePayment("biz-1", "cust-1", "recv-1", "user-1", { amount: 10000, paid_to_drawer: true, ...extra }),
+    ).rejects.toThrow(message);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it("menolak jika piutang tidak ditemukan", async () => {

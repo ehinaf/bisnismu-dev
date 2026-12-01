@@ -1,13 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Modal } from "@/components/ui/modal";
 import { MoneyInput } from "@/components/ui/money-input";
 import { apiClient, ApiError } from "@/lib/api-client";
 import { formatCurrency } from "@/lib/format";
+import { useCashdrawer } from "@/lib/hooks/use-cashdrawer";
 import { subtractMoney } from "@/lib/money";
+import { useActiveOutlet } from "@/lib/stores/outlet-store";
 import { toast } from "@/lib/stores/toast-store";
 import { cn } from "@/lib/utils";
 import { PAYMENT_METHODS, remainingOf } from "@/lib/receivables";
@@ -31,6 +33,16 @@ export function InstallmentModal({
   const [method, setMethod] = useState("cash");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const outlet = useActiveOutlet();
+  const { session: drawer, refresh: refreshDrawer } = useCashdrawer();
+  // null = ikut bawaan: tercentang selama laci outlet aktif terbuka.
+  const [drawerChoice, setDrawerChoice] = useState<boolean | null>(null);
+  const intoDrawer = method === "cash" && !!outlet && !!drawer && (drawerChoice ?? true);
+
+  const outletId = outlet?.id;
+  useEffect(() => {
+    if (outletId) void refreshDrawer(outletId);
+  }, [outletId, refreshDrawer]);
 
   async function handleSubmit() {
     setError(null);
@@ -41,12 +53,16 @@ export function InstallmentModal({
       await apiClient.post(`/customers/${customerId}/receivables/${receivable.id}/payments`, {
         amount,
         payment_method: method,
+        ...(intoDrawer ? { paid_to_drawer: true, outlet_id: outlet!.id } : {}),
       });
-      toast.success(`Cicilan ${formatCurrency(amount)} dicatat.`);
+      if (intoDrawer) void refreshDrawer(outlet!.id);
+      toast.success(`Cicilan ${formatCurrency(amount)} dicatat${intoDrawer ? " dan masuk laci" : ""}.`);
       onSaved();
       onClose();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal mencatat cicilan.");
+      // Shift bisa baru saja ditutup di perangkat lain.
+      if (outletId) void refreshDrawer(outletId);
     } finally {
       setSaving(false);
     }
@@ -113,12 +129,32 @@ export function InstallmentModal({
               </button>
             ))}
           </div>
-          {method === "cash" && (
-            <p className="text-xs text-muted-foreground">
-              Uangnya masuk laci? Catat juga sebagai Kas Masuk di Kas & Laci supaya saldo laci cocok.
-            </p>
-          )}
         </div>
+        {method === "cash" && outlet && (
+          <label
+            className={cn(
+              "flex items-start gap-3 rounded-xl border px-3 py-2.5",
+              intoDrawer ? "border-primary bg-primary/5" : "border-border",
+              drawer ? "cursor-pointer" : "cursor-not-allowed",
+            )}
+          >
+            <input
+              type="checkbox"
+              checked={intoDrawer}
+              disabled={!drawer}
+              onChange={(e) => setDrawerChoice(e.target.checked)}
+              className="mt-0.5 h-4 w-4 accent-[hsl(var(--primary))]"
+            />
+            <span className="min-w-0">
+              <span className="block text-sm font-medium">Masuk ke laci {outlet.name}</span>
+              <span className="block text-xs text-muted-foreground">
+                {drawer
+                  ? "Sekaligus dicatat sebagai Kas Masuk di shift yang sedang terbuka. Hilangkan centang bila uangnya tidak masuk laci."
+                  : "Laci outlet ini belum dibuka — cicilan dicatat tanpa masuk laci."}
+              </span>
+            </span>
+          </label>
+        )}
         {error && (
           <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
             {error}
