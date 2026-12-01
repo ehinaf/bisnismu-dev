@@ -58,3 +58,6 @@ AGENTS.md
 
 # Foto produk yang diunggah (dev)
 apps/api/uploads/
+
+# Variabel stack Portainer yang sudah diisi (rahasia)
+stack.env

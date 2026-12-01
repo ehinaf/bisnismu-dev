@@ -1,0 +1,117 @@
+# BisnisMu — stack Portainer (LXC Proxmox). Hanya menarik image jadi dari GHCR
+# (dibangun GitHub Actions, workflow "Publish images"); tidak ada build dan tidak
+# ada bind mount relatif, jadi aman dipakai sebagai stack "Repository" atau
+# ditempel di Web editor Portainer. Panduan: deploy/portainer/README.md
+# Variabel: deploy/portainer/stack.env.example
+name: bisnismu
+
+x-database-url: &database-url
+  DATABASE_URL: postgresql://${POSTGRES_USER:-bisnismu}:${POSTGRES_PASSWORD:?Isi POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-bisnismu}
+
+x-tz: &tz
+  TZ: ${TZ:-Asia/Jakarta}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      <<: *tz
+      POSTGRES_USER: ${POSTGRES_USER:-bisnismu}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Isi POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-bisnismu}
+    # Tanpa port publik: hanya bisa diakses layanan di jaringan stack.
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # One-shot: prisma migrate deploy setiap stack di-deploy ulang.
+  migrate:
+    image: ${IMAGE_REGISTRY:-ghcr.io/ehinaf}/bisnismu-migrate:${IMAGE_TAG:-latest}
+    environment:
+      <<: *database-url
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    image: ${IMAGE_REGISTRY:-ghcr.io/ehinaf}/bisnismu-api:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      <<: [*database-url, *tz]
+      NODE_ENV: production
+      PORT: "3001"
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Isi JWT_ACCESS_SECRET}
+      JWT_ACCESS_EXPIRES_IN: ${JWT_ACCESS_EXPIRES_IN:-15m}
+      CORS_ORIGIN: ${PUBLIC_URL:?Isi PUBLIC_URL}
+      # first = hanya usaha pertama yang boleh daftar; open | closed.
+      REGISTRATION: ${REGISTRATION:-first}
+      PUBLIC_RECEIPT_BASE_URL: ${PUBLIC_URL}/r
+      # Hop di jaringan privat (Caddy, cloudflared) dipercaya → req.ip = IP klien asli.
+      TRUST_PROXY: ${TRUST_PROXY:-loopback,linklocal,uniquelocal}
+      UPLOAD_DIR: /repo/apps/api/uploads
+    volumes:
+      - uploads:/repo/apps/api/uploads
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    image: ${IMAGE_REGISTRY:-ghcr.io/ehinaf}/bisnismu-web:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      <<: *tz
+
+  # Satu pintu: web di "/", API di "/api" (Caddyfile sudah ada di dalam image).
+  caddy:
+    image: ${IMAGE_REGISTRY:-ghcr.io/ehinaf}/bisnismu-caddy:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    # Akses LAN langsung (http://IP-LXC:HTTP_PORT) — tanpa HTTPS, jadi PWA &
+    # printer Bluetooth hanya jalan lewat domain Cloudflare.
+    ports:
+      - "${HTTP_PORT:-8080}:80"
+    volumes:
+      - caddy_data:/data
+    depends_on:
+      - api
+      - web
+
+  # HTTPS dari luar: public hostname tunnel diarahkan ke http://caddy:80.
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Isi CLOUDFLARE_TUNNEL_TOKEN}
+    depends_on:
+      - caddy
+
+  backup:
+    image: ${IMAGE_REGISTRY:-ghcr.io/ehinaf}/bisnismu-backup:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      <<: *tz
+      PGHOST: postgres
+      PGUSER: ${POSTGRES_USER:-bisnismu}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Isi POSTGRES_PASSWORD}
+      PGDATABASE: ${POSTGRES_DB:-bisnismu}
+      BACKUP_TIME: ${BACKUP_TIME:-02:00}
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+    volumes:
+      - uploads:/uploads:ro
+      # Path ABSOLUT di LXC. Idealnya mount point Proxmox ke NAS/disk lain,
+      # supaya backup tidak ikut hilang bila LXC rusak.
+      - ${BACKUP_DIR:-/opt/bisnismu/backups}:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  caddy_data:
+  uploads:

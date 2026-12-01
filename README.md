@@ -36,6 +36,8 @@ pnpm dev                               # web :3000, API :3001
 
 Satu VM (mis. di Proxmox) menjalankan semua layanan: PostgreSQL, migrasi, API, web, Caddy (satu pintu: web di `/`, API di `/api`), dan backup harian. HTTPS disediakan di depannya oleh **Cloudflare Tunnel** atau **Tailscale**.
 
+> **Proxmox LXC + Portainer:** pakai stack image-jadi dari GHCR, lihat [deploy/portainer/README.md](deploy/portainer/README.md). Bagian di bawah ini untuk VM dengan `docker compose` + build lokal.
+
 ### Pertama kali
 
 ```bash
