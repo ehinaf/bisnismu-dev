@@ -104,6 +104,7 @@ const ACTIVITY_LABELS: Record<string, string> = {
   create_user: "Menambah pengguna",
   update_user: "Mengubah pengguna",
   update_user_permissions: "Mengubah izin",
+  change_password: "Mengganti password",
 };
 
 const text = (value: unknown) => (typeof value === "string" && value.trim() ? value : null);

@@ -138,7 +138,7 @@ export function guidesFor(ctx: HelpContext): HelpGuide[] {
       title: "Membatalkan transaksi atau refund",
       steps: [
         "Buka Riwayat lalu pilih transaksinya.",
-        "Batalkan: untuk salah input. Hanya bisa selagi shift laci transaksi itu masih buka.",
+        "Batalkan: untuk salah input. Hanya bisa selagi shift laci transaksi itu masih buka. Transaksi tanpa shift hanya bisa dibatalkan di hari yang sama.",
         "Refund: untuk barang yang dikembalikan. Pilih barang dan jumlahnya. Refund tunai butuh shift yang terbuka.",
         "Tulis alasannya. Keduanya dicatat beserta siapa pelakunya.",
       ],
@@ -503,7 +503,7 @@ export function faqsFor(ctx: HelpContext): HelpFaq[] {
       topic: "jual",
       question: "Pembatalan transaksi ditolak.",
       answer:
-        "Pembatalan ditolak bila shift laci transaksi itu sudah ditutup, kasbonnya sudah dicicil, atau komisinya sudah dibayar. Gunakan Refund, atau ikuti petunjuk pada pesan yang muncul.",
+        "Pembatalan ditolak bila shift laci transaksi itu sudah ditutup (atau transaksi tanpa shift sudah lewat hari), kasbonnya sudah dicicil, atau komisinya sudah dibayar. Gunakan Refund, atau ikuti petunjuk pada pesan yang muncul.",
       link: { href: "/history", label: "Buka Riwayat" },
     },
     {
@@ -564,11 +564,18 @@ export function faqsFor(ctx: HelpContext): HelpFaq[] {
         "Login PIN hanya ada di perangkat yang pernah dipakai masuk dengan email. Setelah 5 kali salah, login PIN usaha ini dikunci 5 menit — masuk dengan email dan password tetap bisa. PIN diatur pemilik di Pengaturan → Pengguna & Izin.",
     },
     {
+      id: "faq-ganti-password",
+      topic: "pengaturan",
+      question: "Bagaimana mengganti password saya sendiri?",
+      answer:
+        "Buka menu akun di kanan atas, pilih Ganti password, lalu isi password lama dan password baru (minimal 8 karakter). Perangkat lain yang memakai akun Anda akan diminta masuk lagi.",
+    },
+    {
       id: "faq-password",
       topic: "pengaturan",
       question: "Karyawan lupa password.",
       answer:
-        "Buka Pengaturan → Pengguna & Izin, ubah akunnya, lalu isi password baru. Password akun sendiri tidak bisa diubah dari sana.",
+        "Buka Pengaturan → Pengguna & Izin, ubah akunnya, lalu isi password baru. Untuk akun sendiri, pakai menu akun → Ganti password.",
       link: { href: "/settings#pengguna", label: "Buka Pengguna & Izin" },
       when: canOpenSettings,
     },
