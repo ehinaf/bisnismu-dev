@@ -94,6 +94,7 @@ export class ItemService {
 
   async create(business_id: string, dto: CreateItemDto) {
     this.assertCommission(dto.commission_type, dto.commission_value);
+    await this.assertReferences(business_id, dto);
     const item = await this.prisma.item.create({ data: { ...dto, business_id } });
 
     // Item baru otomatis dapat baris inventory (stok 0) di semua outlet bisnis ini,
@@ -113,6 +114,11 @@ export class ItemService {
 
   async update(business_id: string, id: string, dto: UpdateItemDto, actor: AuditActor | null = null) {
     const existing = await this.getOne(business_id, id);
+    // Hanya referensi yang berubah: item lama di kategori yang sudah dihapus tetap bisa diedit.
+    await this.assertReferences(business_id, {
+      category_id: dto.category_id === existing.category_id ? undefined : dto.category_id,
+      unit_id: dto.unit_id === existing.unit_id ? undefined : dto.unit_id,
+    });
     const changed = (next: number | undefined, current: Prisma.Decimal) =>
       next !== undefined && !new Prisma.Decimal(next).equals(current);
     const priceChanged = changed(dto.base_price, existing.base_price) || changed(dto.cost_price, existing.cost_price);
@@ -136,6 +142,18 @@ export class ItemService {
       });
       return item;
     });
+  }
+
+  /** Kategori & satuan dari body harus milik bisnis ini (aturan multi-tenant). */
+  private async assertReferences(business_id: string, { category_id, unit_id }: { category_id?: string | null; unit_id?: string | null }) {
+    if (category_id) {
+      const category = await this.prisma.category.findFirst({ where: { id: category_id, business_id, deleted_at: null }, select: { id: true } });
+      if (!category) throw new NotFoundException("Kategori tidak ditemukan");
+    }
+    if (unit_id) {
+      const unit = await this.prisma.unit.findFirst({ where: { id: unit_id, business_id }, select: { id: true } });
+      if (!unit) throw new NotFoundException("Satuan tidak ditemukan");
+    }
   }
 
   private assertCommission(type: string | null | undefined, value: number | Prisma.Decimal | undefined) {

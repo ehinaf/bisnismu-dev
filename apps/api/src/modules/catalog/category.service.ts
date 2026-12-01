@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../../prisma/prisma.service";
 import { CreateCategoryDto } from "./dto/create-category.dto";
 import { UpdateCategoryDto } from "./dto/update-category.dto";
@@ -20,13 +20,31 @@ export class CategoryService {
     return category;
   }
 
-  create(business_id: string, dto: CreateCategoryDto) {
+  async create(business_id: string, dto: CreateCategoryDto) {
+    if (dto.parent_id) await this.assertParent(business_id, dto.parent_id);
     return this.prisma.category.create({ data: { ...dto, business_id } });
   }
 
   async update(business_id: string, id: string, dto: UpdateCategoryDto) {
-    await this.getOne(business_id, id);
+    const existing = await this.getOne(business_id, id);
+    if (dto.parent_id && dto.parent_id !== existing.parent_id) await this.assertParent(business_id, dto.parent_id, id);
     return this.prisma.category.update({ where: { id }, data: dto });
+  }
+
+  /**
+   * Induk harus kategori aktif milik bisnis ini, dan rantai induknya tidak boleh
+   * kembali ke kategori yang sedang diubah (lingkaran).
+   */
+  private async assertParent(business_id: string, parentId: string, categoryId?: string) {
+    const parent = await this.getOne(business_id, parentId);
+    const seen = new Set<string>();
+    for (let node: { id: string; parent_id: string | null } | null = parent; node && !seen.has(node.id); ) {
+      if (node.id === categoryId) throw new BadRequestException("Induk kategori tidak boleh dirinya sendiri atau sub-kategorinya");
+      seen.add(node.id);
+      node = node.parent_id
+        ? await this.prisma.category.findFirst({ where: { id: node.parent_id, business_id }, select: { id: true, parent_id: true } })
+        : null;
+    }
   }
 
   async softDelete(business_id: string, id: string) {
