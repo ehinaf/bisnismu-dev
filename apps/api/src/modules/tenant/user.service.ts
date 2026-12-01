@@ -7,6 +7,7 @@ import { CreateUserDto } from "./dto/create-user.dto";
 import { UpdateUserDto } from "./dto/update-user.dto";
 import { manageableRoles } from "./staff-roles";
 import { assertPinAvailable, hashPin } from "../auth/pin";
+import { emailEquals } from "../../common/utils/email";
 
 const USER_SELECT = {
   id: true,
@@ -43,7 +44,7 @@ export class UserService {
       throw new ForbiddenException("Anda tidak boleh membuat pengguna dengan peran ini");
     }
     // Login mencari email tanpa business_id, jadi email harus unik lintas bisnis.
-    const existing = await this.prisma.user.findFirst({ where: { email: dto.email, deleted_at: null } });
+    const existing = await this.prisma.user.findFirst({ where: { email: emailEquals(dto.email), deleted_at: null } });
     if (existing) throw new ConflictException("Email sudah terdaftar");
 
     const password_hash = await argon2.hash(dto.password, { type: argon2.argon2id });

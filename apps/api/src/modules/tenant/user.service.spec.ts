@@ -66,7 +66,7 @@ describe("UserService", () => {
     it("mengecek email unik lintas bisnis (login tidak memakai business_id)", async () => {
       prisma.user.findFirst.mockResolvedValue({ id: "other-biz-user" });
       await expect(service.create(owner, dto, audit)).rejects.toThrow(ConflictException);
-      expect(prisma.user.findFirst).toHaveBeenCalledWith({ where: { email: "kasir@x.test", deleted_at: null } });
+      expect(prisma.user.findFirst).toHaveBeenCalledWith({ where: { email: { equals: "kasir@x.test", mode: "insensitive" }, deleted_at: null } });
       expect(tx.user.create).not.toHaveBeenCalled();
     });
 

@@ -157,6 +157,14 @@ describe("AuthService", () => {
       );
     });
 
+    it("mencari email tanpa membedakan huruf besar-kecil", async () => {
+      prisma.user.findFirst.mockResolvedValue(null);
+
+      await service.login({ email: " Kasir@Example.COM ", password: "x" }).catch(() => undefined);
+
+      expect(prisma.user.findFirst.mock.calls[0][0].where.email).toEqual({ equals: "kasir@example.com", mode: "insensitive" });
+    });
+
     it("menolak login jika user tidak ditemukan", async () => {
       prisma.user.findFirst.mockResolvedValue(null);
 
@@ -192,7 +200,9 @@ describe("AuthService", () => {
       prisma.businessSetting.update.mockResolvedValue({ pin_failed_attempts: 2 });
       prisma.user.findMany.mockResolvedValue([]);
 
-      await expect(service.loginPin({ business_id: "biz-1", pin_code: "0000" })).rejects.toThrow(UnauthorizedException);
+      await expect(service.loginPin({ business_id: "biz-1", pin_code: "0000" })).rejects.toThrow(
+        `PIN salah · sisa ${PIN_MAX_ATTEMPTS - 2} percobaan sebelum dikunci`,
+      );
       expect(prisma.businessSetting.update).toHaveBeenCalledTimes(1);
       expect(prisma.businessSetting.update).toHaveBeenCalledWith({
         where: { business_id: "biz-1" },
@@ -206,7 +216,9 @@ describe("AuthService", () => {
       prisma.user.findMany.mockResolvedValue([]);
       const before = Date.now();
 
-      await expect(service.loginPin({ business_id: "biz-1", pin_code: "0000" })).rejects.toThrow(UnauthorizedException);
+      const error = await service.loginPin({ business_id: "biz-1", pin_code: "0000" }).catch((e: unknown) => e);
+      expect((error as HttpException).getStatus()).toBe(HttpStatus.TOO_MANY_REQUESTS);
+      expect((error as HttpException).message).toMatch(/dikunci/);
 
       const lockCall = prisma.businessSetting.update.mock.calls[1][0];
       expect(lockCall.data.pin_failed_attempts).toBe(0);

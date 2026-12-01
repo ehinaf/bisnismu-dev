@@ -19,6 +19,7 @@ import { LoginDto } from "./dto/login.dto";
 import { LoginPinDto } from "./dto/login-pin.dto";
 import { SetPinDto } from "./dto/set-pin.dto";
 import { assertPinAvailable, hashPin } from "./pin";
+import { emailEquals, normalizeEmail } from "../../common/utils/email";
 
 export interface AuthTokens {
   accessToken: string;
@@ -98,7 +99,7 @@ export class AuthService {
 
   async registerBusiness(dto: RegisterBusinessDto): Promise<{ user: SafeUser; tokens: AuthTokens }> {
     const existing = await this.prisma.user.findFirst({
-      where: { email: dto.owner_email, deleted_at: null },
+      where: { email: emailEquals(dto.owner_email), deleted_at: null },
     });
     if (existing) {
       throw new ConflictException("Email sudah terdaftar");
@@ -125,7 +126,7 @@ export class AuthService {
         data: {
           business_id: business.id,
           name: dto.owner_name,
-          email: dto.owner_email,
+          email: normalizeEmail(dto.owner_email),
           password_hash,
           role: "owner",
         },
@@ -137,7 +138,7 @@ export class AuthService {
 
   async login(dto: LoginDto): Promise<{ user: SafeUser; tokens: AuthTokens }> {
     const user = await this.prisma.user.findFirst({
-      where: { email: dto.email, deleted_at: null, is_active: true },
+      where: { email: emailEquals(dto.email), deleted_at: null, is_active: true },
     });
     if (!user || !(await argon2.verify(user.password_hash, dto.password))) {
       throw new UnauthorizedException("Email atau password salah");
@@ -184,8 +185,14 @@ export class AuthService {
       }
     }
     if (!matched) {
-      if (settings) await this.registerPinFailure(dto.business_id, now);
-      throw new UnauthorizedException("PIN salah");
+      const left = settings ? await this.registerPinFailure(dto.business_id, now) : null;
+      if (left === 0) {
+        throw new HttpException(
+          `PIN salah ${PIN_MAX_ATTEMPTS} kali — login PIN dikunci ${PIN_LOCK_MS / 60_000} menit. Masuk dengan email & password, atau tunggu sebentar.`,
+          HttpStatus.TOO_MANY_REQUESTS,
+        );
+      }
+      throw new UnauthorizedException(left === null ? "PIN salah" : `PIN salah · sisa ${left} percobaan sebelum dikunci`);
     }
 
     if (settings && (settings.pin_failed_attempts > 0 || settings.pin_locked_until)) {
@@ -202,7 +209,8 @@ export class AuthService {
     return { user: this.sanitize(matched), tokens: await this.issueTokens(matched) };
   }
 
-  private async registerPinFailure(businessId: string, now: Date) {
+  /** @returns sisa percobaan sebelum dikunci (0 = baru saja dikunci). */
+  private async registerPinFailure(businessId: string, now: Date): Promise<number> {
     // Increment atomik di DB (bukan baca-tambah-tulis) supaya percobaan paralel tetap terhitung semua.
     const updated = await this.prisma.businessSetting.update({
       where: { business_id: businessId },
@@ -213,7 +221,9 @@ export class AuthService {
         where: { business_id: businessId },
         data: { pin_failed_attempts: 0, pin_locked_until: new Date(now.getTime() + PIN_LOCK_MS) },
       });
+      return 0;
     }
+    return PIN_MAX_ATTEMPTS - updated.pin_failed_attempts;
   }
 
   /** Data user dari token + izin efektif dari DB (untuk menampilkan/menyembunyikan aksi di UI). */

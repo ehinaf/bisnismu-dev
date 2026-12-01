@@ -1,3 +1,4 @@
+import { NormalizeEmail } from "../../../common/utils/email";
 import { IsEmail, IsOptional, IsString, MinLength } from "class-validator";
 
 export class RegisterBusinessDto {
@@ -13,6 +14,7 @@ export class RegisterBusinessDto {
   @MinLength(2)
   owner_name!: string;
 
+  @NormalizeEmail()
   @IsEmail()
   owner_email!: string;
 

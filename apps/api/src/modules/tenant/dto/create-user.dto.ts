@@ -1,4 +1,5 @@
 import { IsEmail, IsIn, IsString, MaxLength, MinLength } from "class-validator";
+import { NormalizeEmail } from "../../../common/utils/email";
 import { STAFF_ROLES, type StaffRole } from "../staff-roles";
 
 export class CreateUserDto {
@@ -7,6 +8,7 @@ export class CreateUserDto {
   @MaxLength(150)
   name!: string;
 
+  @NormalizeEmail()
   @IsEmail()
   @MaxLength(150)
   email!: string;
