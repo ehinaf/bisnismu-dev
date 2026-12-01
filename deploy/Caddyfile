@@ -5,7 +5,9 @@
 	servers {
 		# Hop di jaringan privat (cloudflared, proxy LAN) dipercaya — X-Forwarded-For
 		# dari mereka dipertahankan supaya API melihat IP klien asli.
-		trusted_proxies static private_ranges
+		# TRUSTED_PROXIES: IP/CIDR tambahan (dipisah spasi), mis. LXC cloudflared
+		# di LAN yang bukan rentang privat.
+		trusted_proxies static private_ranges {$TRUSTED_PROXIES}
 	}
 }
 

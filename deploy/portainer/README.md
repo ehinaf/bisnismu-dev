@@ -1,11 +1,12 @@
 # Deploy BisnisMu ke Proxmox (LXC + Portainer)
 
-Stack `deploy/portainer/docker-compose.yml` hanya **menarik image jadi** dari GHCR. Image dibangun GitHub Actions (workflow **Publish images**) setiap kali CI di `main` hijau, jadi LXC tidak perlu RAM besar untuk build Next.js. HTTPS dari luar lewat **Cloudflare Tunnel**.
+Stack `deploy/portainer/docker-compose.yml` hanya **menarik image jadi** dari GHCR. Image dibangun GitHub Actions (workflow **Publish images**) setiap kali CI di `main` hijau, jadi LXC tidak perlu RAM besar untuk build Next.js. HTTPS dari luar lewat **Cloudflare Tunnel** yang berjalan di **LXC terpisah**. Token tunnel diatur di LXC itu, bukan di stack ini.
 
 ```
-HP/tablet kasir ──https──▶ Cloudflare ──tunnel──▶ cloudflared ─▶ caddy:80 ─┬─ /      → web:3000
-                                                                           └─ /api/* → api:3001 ─▶ postgres
-LAN (opsional) ──http://IP-LXC:8080──────────────────────────────▶ caddy:80
+HP/tablet kasir ──https──▶ Cloudflare ──tunnel──▶ LXC cloudflared ──http──▶ LXC BisnisMu :8080 (caddy)
+                                                                              ├─ /      → web:3000
+                                                                              └─ /api/* → api:3001 ─▶ postgres
+LAN (opsional) ──http://IP-LXC-BisnisMu:8080──────────────────────────────▶ caddy
 ```
 
 ## 1. Prasyarat LXC
@@ -28,14 +29,16 @@ LAN (opsional) ──http://IP-LXC:8080─────────────�
    - **Jadikan public** (paling mudah; image tidak berisi rahasia, semua rahasia lewat variabel stack): buka tiap package → **Package settings** → **Change visibility** → Public.
    - **Tetap private**: buat GitHub token (classic) dengan scope `read:packages`, lalu di Portainer → **Registries** → **Add registry** → *Custom registry*: URL `ghcr.io`, username GitHub, password = token.
 
-## 3. Cloudflare Tunnel
+## 3. Cloudflare Tunnel (LXC terpisah)
 
-1. Cloudflare dashboard → **Zero Trust** → **Networks** → **Tunnels** → **Create a tunnel** → *Cloudflared* → beri nama (mis. `bisnismu`).
-2. Di langkah instalasi pilih **Docker**, salin token panjang setelah `--token` (diawali `eyJ…`). Ini nilai `CLOUDFLARE_TUNNEL_TOKEN`. Tidak perlu menjalankan perintahnya, karena container `cloudflared` sudah ada di stack.
-3. Tab **Public Hostname** → Add:
-   - Subdomain `kasir`, domain milik Anda → hasilnya `https://kasir.domain-anda.id`
-   - Service: **HTTP**, URL: **`caddy:80`**
-4. Domain tersebut adalah `PUBLIC_URL`.
+Di tunnel yang dijalankan LXC cloudflared, tambahkan **Public Hostname**:
+
+- Subdomain `kasir`, domain milik Anda → hasilnya `https://kasir.domain-anda.id`. Domain ini menjadi `PUBLIC_URL`.
+- Service: **HTTP**, URL: **`IP-LXC-BisnisMu:8080`** (port = `HTTP_PORT`).
+
+Catat juga **IP LXC cloudflared**. Nilainya dipakai untuk `TRUSTED_PROXIES` di langkah 4. Caddy hanya mempercayai rentang privat (`10.x`, `172.16–31.x`, `192.168.x`). Bila LAN Anda memakai rentang lain, misalnya `11.11.11.x`, IP tunnel harus didaftarkan. Tanpa itu semua kasir terlihat datang dari satu IP, dan pembatasan percobaan login bisa mengunci semuanya sekaligus.
+
+Tips: beri IP statis untuk kedua LXC (atau reservasi DHCP), supaya tujuan tunnel dan `TRUSTED_PROXIES` tidak berubah.
 
 ## 4. Buat stack di Portainer
 
@@ -50,7 +53,7 @@ LAN (opsional) ──http://IP-LXC:8080─────────────�
    - `PUBLIC_URL`: domain dari langkah 3 (tanpa `/` di akhir)
    - `POSTGRES_PASSWORD`: `openssl rand -hex 32`
    - `JWT_ACCESS_SECRET`: `openssl rand -base64 48`
-   - `CLOUDFLARE_TUNNEL_TOKEN`: token dari langkah 3
+   - `TRUSTED_PROXIES`: IP LXC cloudflared (langkah 3)
    - `BACKUP_DIR`: path di LXC (bawaan `/opt/bisnismu/backups`)
    - `IMAGE_REGISTRY`: ganti hanya bila image ada di akun lain
 4. **Deploy the stack**.
@@ -60,7 +63,7 @@ Simpan nilai `POSTGRES_PASSWORD` & `JWT_ACCESS_SECRET` di password manager. Tanp
 ## 5. Setelah deploy pertama
 
 1. Portainer → **Containers** → `bisnismu-migrate-1` → Logs: harus berakhir dengan *All migrations have been successfully applied* (status *exited 0* itu normal).
-2. `bisnismu-cloudflared-1` → Logs: ada *Registered tunnel connection*.
+2. Dari LAN, `http://IP-LXC-BisnisMu:8080` harus menampilkan halaman masuk. Setelah itu cek domain Cloudflare.
 3. Buka `PUBLIC_URL` dan **segera** daftarkan usaha pertama lewat **Daftar**. Dengan `REGISTRATION=first`, pendaftaran tertutup sendiri setelah itu.
 4. Checklist pilot:
    - [ ] Pasang PWA dari Chrome HP/tablet lewat `PUBLIC_URL` (HTTPS, bukan IP LAN)
@@ -117,6 +120,7 @@ docker exec bisnismu-api-1 node dist/cli/reset-password.js email@usaha.com
 
 ## Catatan
 
-- Akses `http://IP-LXC:8080` hanya untuk cek cepat di LAN. Di alamat itu PWA dan printer Bluetooth tidak jalan karena butuh HTTPS. Untuk menutupnya, hapus blok `ports` di service `caddy`.
+- Port `8080` wajib terbuka di LAN karena menjadi tujuan tunnel. Lewat `http://IP-LXC:8080` langsung, PWA dan printer Bluetooth tidak jalan karena butuh HTTPS. Kasir selalu memakai domain Cloudflare.
+- Untuk membatasi port `8080` hanya ke LXC tunnel, pasang firewall Proxmox di LXC BisnisMu: izinkan `8080` dari IP LXC cloudflared saja.
 - Database tidak punya port publik, hanya bisa diakses container di stack.
 - Mengubah `REGISTRATION` atau variabel lain: edit variabel stack → **Update the stack**.

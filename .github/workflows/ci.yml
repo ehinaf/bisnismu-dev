@@ -100,9 +100,7 @@ jobs:
 
       - name: Validasi stack Portainer
         run: |
-          cp deploy/portainer/stack.env.example stack.env
-          sed -i 's/^CLOUDFLARE_TUNNEL_TOKEN=$/CLOUDFLARE_TUNNEL_TOKEN=ci/' stack.env
-          docker compose -f deploy/portainer/docker-compose.yml --env-file stack.env config --quiet
+          docker compose -f deploy/portainer/docker-compose.yml --env-file deploy/portainer/stack.env.example config --quiet
 
       - name: Build image caddy & backup
         run: |

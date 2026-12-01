@@ -1,7 +1,9 @@
 # BisnisMu — stack Portainer (LXC Proxmox). Hanya menarik image jadi dari GHCR
 # (dibangun GitHub Actions, workflow "Publish images"); tidak ada build dan tidak
 # ada bind mount relatif, jadi aman dipakai sebagai stack "Repository" atau
-# ditempel di Web editor Portainer. Panduan: deploy/portainer/README.md
+# ditempel di Web editor Portainer. HTTPS dari luar lewat Cloudflare Tunnel yang
+# berjalan di LXC terpisah → http://IP-LXC-ini:HTTP_PORT.
+# Panduan: deploy/portainer/README.md
 # Variabel: deploy/portainer/stack.env.example
 name: bisnismu
 
@@ -52,7 +54,7 @@ services:
       # first = hanya usaha pertama yang boleh daftar; open | closed.
       REGISTRATION: ${REGISTRATION:-first}
       PUBLIC_RECEIPT_BASE_URL: ${PUBLIC_URL}/r
-      # Hop di jaringan privat (Caddy, cloudflared) dipercaya → req.ip = IP klien asli.
+      # Hop Caddy (jaringan privat stack) dipercaya → req.ip = IP klien asli.
       TRUST_PROXY: ${TRUST_PROXY:-loopback,linklocal,uniquelocal}
       UPLOAD_DIR: /repo/apps/api/uploads
     volumes:
@@ -71,8 +73,12 @@ services:
   caddy:
     image: ${IMAGE_REGISTRY:-ghcr.io/ehinaf}/bisnismu-caddy:${IMAGE_TAG:-latest}
     restart: unless-stopped
-    # Akses LAN langsung (http://IP-LXC:HTTP_PORT) — tanpa HTTPS, jadi PWA &
-    # printer Bluetooth hanya jalan lewat domain Cloudflare.
+    environment:
+      # IP LXC cloudflared — X-Forwarded-For darinya dipercaya (IP klien asli).
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+    # Tujuan Cloudflare Tunnel (LXC lain) & akses LAN langsung. Lewat
+    # http://IP-LXC:HTTP_PORT tidak ada HTTPS, jadi PWA & printer Bluetooth
+    # hanya jalan lewat domain Cloudflare.
     ports:
       - "${HTTP_PORT:-8080}:80"
     volumes:
@@ -80,16 +86,6 @@ services:
     depends_on:
       - api
       - web
-
-  # HTTPS dari luar: public hostname tunnel diarahkan ke http://caddy:80.
-  cloudflared:
-    image: cloudflare/cloudflared:latest
-    restart: unless-stopped
-    command: tunnel --no-autoupdate run
-    environment:
-      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Isi CLOUDFLARE_TUNNEL_TOKEN}
-    depends_on:
-      - caddy
 
   backup:
     image: ${IMAGE_REGISTRY:-ghcr.io/ehinaf}/bisnismu-backup:${IMAGE_TAG:-latest}
