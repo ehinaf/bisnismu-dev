@@ -231,8 +231,8 @@ function Login() {
               <li>
                 <p className="font-medium">Pemilik usaha</p>
                 <p className="text-muted-foreground">
-                  Bila ada admin di usaha Anda, admin bisa membantu. Bila tidak, hubungi pihak yang memasang BisnisMu
-                  untuk usaha Anda.
+                  Hubungi pihak yang memasang BisnisMu untuk usaha Anda. Mereka bisa membuat password sementara dari
+                  server; setelah masuk, ganti lewat menu akun → Ganti password.
                 </p>
               </li>
             </>

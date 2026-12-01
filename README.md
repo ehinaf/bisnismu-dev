@@ -54,6 +54,16 @@ git pull
 docker compose up -d --build   # migrasi baru otomatis diterapkan sebelum API jalan
 ```
 
+### Lupa password pemilik
+
+Password karyawan diganti pemilik atau admin di **Pengaturan → Pengguna & Izin**. Password pemilik hanya bisa dipulihkan dari server:
+
+```bash
+docker compose exec api node dist/cli/reset-password.js email@usaha.com
+```
+
+Perintah ini mencetak password sementara, mengeluarkan akun dari semua perangkat, dan mencatatnya di aktivitas sensitif. Setelah masuk, ganti lewat menu akun → **Ganti password**. Saat development (`pnpm dev` sudah jalan): `pnpm --filter @bisnismu/api reset-password email@usaha.com`.
+
 ### Akses dari luar
 
 - **Cloudflare Tunnel:** isi `CLOUDFLARE_TUNNEL_TOKEN`, arahkan public hostname ke `http://caddy:80`, lalu `docker compose --profile tunnel up -d`.
