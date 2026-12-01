@@ -7,5 +7,6 @@ import { StockOpnameService } from "./stock-opname.service";
 @Module({
   controllers: [InventoryController],
   providers: [InventoryService, StockTransferService, StockOpnameService],
+  exports: [InventoryService],
 })
 export class InventoryModule {}

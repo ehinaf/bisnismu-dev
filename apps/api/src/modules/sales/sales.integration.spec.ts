@@ -17,6 +17,9 @@ import { BookingService } from "../booking/booking.service";
 import { StockOpnameService } from "../inventory/stock-opname.service";
 import { StockTransferService } from "../inventory/stock-transfer.service";
 import { ProcurementService } from "../procurement/procurement.service";
+import { AttentionService } from "../dashboard/attention.service";
+import { DashboardService } from "../dashboard/dashboard.service";
+import { InventoryService } from "../inventory/inventory.service";
 import { PurchaseAttachmentService } from "../procurement/purchase-attachment.service";
 import { OutletService } from "../tenant/outlet.service";
 import { PublicReceiptService } from "../public/public-receipt.service";
@@ -1921,6 +1924,59 @@ describe("SalesService (integration)", () => {
     expect(csv).toContain(second.po_number);
     expect((await procurement.listIncoming(businessId, outlet.id)).map((o) => o.id)).toEqual([second.id]);
     expect(JSON.stringify(await procurement.listIncoming(businessId, outlet.id))).not.toContain("unit_cost");
+  });
+
+  it("Dashboard: angka sama dengan laporan, perhatian, target, dan aktivitas sensitif", async () => {
+    const reports = new ReportService(prisma);
+    const dashboard = new DashboardService(prisma, reports);
+    const attention = new AttentionService(prisma, dashboard, drawer, new InventoryService(prisma));
+    const outlet = await prisma.outlet.create({ data: { business_id: businessId, name: "Outlet Dashboard" } });
+    const item = await createItemWithStock("Item Dashboard", 3, 20000, outlet.id);
+    await createItemWithStock("Item Dashboard Habis", 0, 5000, outlet.id);
+    const sell = () => service.createTransaction(businessId, cashierId, { ...buildDto(item.id, 1, 20000), outlet_id: outlet.id });
+    await sell();
+    const voided = await sell();
+    await service.voidTransaction(businessId, voided.id, "Salah input", actor());
+
+    const view = await dashboard.overview(businessId, { outlet_id: outlet.id, period: "today" });
+    const report = await reports.profitLoss(businessId, { outlet_id: outlet.id, from: view.range.from, to: view.range.to });
+    expect([view.metrics.sales, view.metrics.transaction_count, view.metrics.gross_profit]).toEqual([
+      report.gross_sales.toFixed(2),
+      report.transaction_count,
+      report.gross_profit.toFixed(2),
+    ]);
+    expect(view.metrics.sales).toBe("20000.00");
+    expect(view.hourly).toHaveLength(24);
+    expect(view.hourly!.reduce((n, h) => n + Number(h.sales), 0)).toBe(20000);
+    expect(view.trend.at(-1)).toMatchObject({ date: view.range.to, sales: "20000.00", count: 1 });
+    expect(view.comparisons.map((c) => [c.key, c.sales, c.net_profit])).toEqual([
+      ["yesterday", "0.00", null],
+      ["last_week", "0.00", null],
+    ]);
+    expect(view.staff).toEqual([expect.objectContaining({ user_id: cashierId, transaction_count: 1, void_count: 1, void_amount: "20000.00" })]);
+    expect(view.top_items[0]).toMatchObject({ item_name: "Item Dashboard" });
+    expect(view.targets.daily).toBeNull();
+
+    // Target per outlet; realisasi hanya dari outlet bertarget.
+    await dashboard.updateTarget(businessId, actor(), outlet.id, { daily_amount: 50000, monthly_amount: null });
+    const all = await dashboard.overview(businessId, { period: "month" });
+    expect(all.targets.daily).toEqual({ target: "50000.00", actual: "20000.00", outlet_count: 1 });
+    expect(all.targets.monthly).toBeNull();
+    expect(all.outlets!.rows.find((r) => r.outlet_id === outlet.id)).toMatchObject({ sales: "20000.00" });
+    await expect(dashboard.updateTarget(randomUUID(), actor(), outlet.id, { daily_amount: 1, monthly_amount: null })).rejects.toThrow(NotFoundException);
+    await expect(dashboard.overview(randomUUID(), { outlet_id: outlet.id })).rejects.toThrow(NotFoundException);
+
+    const state = await attention.list(businessId, outlet.id);
+    expect(state.items.find((i) => i.kind === "stock_out")).toMatchObject({ count: 1, severity: "high" });
+    expect(state.items.find((i) => i.kind === "drawer_closed")).toMatchObject({ count: 1 });
+    expect(state.drawers).toEqual([expect.objectContaining({ outlet_id: outlet.id, open: null })]);
+    expect(state.items[0].severity).toBe("high");
+
+    const activity = await dashboard.activity(businessId);
+    const entry = activity.items.find((a) => a.subject?.label === voided.transaction_number)!;
+    expect(entry).toMatchObject({ action: "void_transaction", user: { id: cashierId } });
+    expect(entry.new_value).toMatchObject({ reason: "Salah input" });
+    expect((await dashboard.activity(randomUUID())).items).toEqual([]);
   });
 
   it("PO yang sudah dibayar tidak bisa dibatalkan", async () => {

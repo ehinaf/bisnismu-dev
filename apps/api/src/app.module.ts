@@ -10,6 +10,7 @@ import { CatalogModule } from "./modules/catalog/catalog.module";
 import { CashdrawerModule } from "./modules/cashdrawer/cashdrawer.module";
 import { InventoryModule } from "./modules/inventory/inventory.module";
 import { ReportModule } from "./modules/report/report.module";
+import { DashboardModule } from "./modules/dashboard/dashboard.module";
 import { ExpenseModule } from "./modules/expense/expense.module";
 import { CustomerModule } from "./modules/customer/customer.module";
 import { PromotionModule } from "./modules/promotion/promotion.module";
@@ -37,6 +38,7 @@ import { CommissionModule } from "./modules/commission/commission.module";
     CashdrawerModule,
     InventoryModule,
     ReportModule,
+    DashboardModule,
     ExpenseModule,
     CustomerModule,
     PromotionModule,

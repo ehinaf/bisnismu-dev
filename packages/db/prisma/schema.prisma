@@ -53,6 +53,7 @@ model Business {
   purchase_orders      PurchaseOrder[]
   purchase_payments    PurchaseOrderPayment[]
   purchase_attachments PurchaseOrderAttachment[]
+  sales_targets        OutletSalesTarget[]
   customers            Customer[]
   loyalty_program      LoyaltyProgram?
   customer_receivables CustomerReceivable[]
@@ -225,8 +226,25 @@ model Outlet {
   transactions         Transaction[]
   document_counters    DocumentCounter[]
 
+  sales_target         OutletSalesTarget?
+
   @@index([business_id])
   @@map("outlets")
+}
+
+/// Target omzet per outlet untuk Dashboard. null = tidak ada target.
+model OutletSalesTarget {
+  outlet_id      String   @id @db.Uuid
+  business_id    String   @db.Uuid
+  daily_amount   Decimal? @db.Decimal(14, 2)
+  monthly_amount Decimal? @db.Decimal(14, 2)
+  updated_at     DateTime @updatedAt @db.Timestamptz(6)
+
+  business Business @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  outlet   Outlet   @relation(fields: [outlet_id], references: [id], onDelete: Cascade)
+
+  @@index([business_id])
+  @@map("outlet_sales_targets")
 }
 
 model UserOutlet {

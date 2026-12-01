@@ -58,6 +58,7 @@ export const AUDIT_ACTIONS = {
   DELETE_PRICE_TIER: "delete_price_tier",
   UPDATE_EXPENSE: "update_expense",
   DELETE_EXPENSE: "delete_expense",
+  UPDATE_SALES_TARGET: "update_sales_target",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];

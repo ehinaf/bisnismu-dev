@@ -6,6 +6,8 @@ import { DateRangeQueryDto } from "./dto/date-range-query.dto";
 import { toCsv } from "./csv.util";
 import { COUNTED_STATUSES } from "../../common/utils/transaction-status";
 
+type ScopedRangeQuery = Omit<DateRangeQueryDto, "outlet_id"> & { outlet_id?: string };
+
 @Injectable()
 export class ReportService {
   constructor(private readonly prisma: PrismaService) {}
@@ -67,8 +69,9 @@ export class ReportService {
     return rows.map((r) => ({ ...r, transaction_count: Number(r.transaction_count) }));
   }
 
-  async topItems(business_id: string, query: DateRangeQueryDto) {
-    await this.assertOutletInBusiness(business_id, query.outlet_id);
+  /** `outlet_id` kosong (hanya dari Dashboard) = semua outlet bisnis ini. */
+  async topItems(business_id: string, query: ScopedRangeQuery) {
+    if (query.outlet_id) await this.assertOutletInBusiness(business_id, query.outlet_id);
     const completedAt = this.timestampRange(await this.businessTimeZone(business_id), query.from, query.to);
     const transaction: Prisma.TransactionWhereInput = {
       business_id,
@@ -128,8 +131,8 @@ export class ReportService {
   // Penjualan per cara bayar. Tunai dihitung bersih (setelah kembalian) dan kasbon
   // berdiri sendiri, sehingga jumlah semua baris = total penjualan — rumus yang
   // sama dengan ringkasan shift di Kas & Laci.
-  async paymentMethods(business_id: string, query: DateRangeQueryDto) {
-    await this.assertOutletInBusiness(business_id, query.outlet_id);
+  async paymentMethods(business_id: string, query: ScopedRangeQuery) {
+    if (query.outlet_id) await this.assertOutletInBusiness(business_id, query.outlet_id);
     const completedAt = this.timestampRange(await this.businessTimeZone(business_id), query.from, query.to);
     const transaction: Prisma.TransactionWhereInput = {
       business_id,

@@ -1009,3 +1009,130 @@ export interface PriceTier {
   max_qty: string | null;
   price: string;
 }
+
+// GET /dashboard — angka mengikuti aturan Laporan. Nilai uang = Decimal string.
+export type DashboardPeriod = "today" | "week" | "month";
+
+export interface DashboardMetrics {
+  sales: string;
+  transaction_count: number;
+  average: string;
+  gross_profit: string;
+  /** null pada pembanding "hari ini": pengeluaran tidak punya jam. */
+  expenses: string | null;
+  net_profit: string | null;
+}
+
+export interface DashboardOverview {
+  period: DashboardPeriod;
+  range: { from: string; to: string };
+  generated_at: string;
+  timezone: string;
+  /** false = usaha belum punya penjualan sama sekali. */
+  has_data: boolean;
+  metrics: DashboardMetrics;
+  /** Dipotong pada jam yang sama dengan sekarang. */
+  comparisons: Array<
+    DashboardMetrics & { key: "yesterday" | "last_week" | "previous_week" | "previous_month"; from: string; to: string }
+  >;
+  /** 24 jam, hanya periode "today"; compare_sales = hari yang sama minggu lalu (sehari penuh). */
+  hourly: Array<{ hour: number; sales: string; count: number; compare_sales: string }> | null;
+  trend: Array<{ date: string; sales: string; count: number; gross_profit: string }>;
+  top_items: TopItemRow[];
+  payment_methods: PaymentMethodRow[];
+  staff: Array<{
+    user_id: string;
+    name: string;
+    sales: string;
+    transaction_count: number;
+    discount: string;
+    refund_count: number;
+    refund_amount: string;
+    void_count: number;
+    void_amount: string;
+  }>;
+  targets: {
+    daily: DashboardTargetProgress | null;
+    monthly: DashboardTargetProgress | null;
+    day_of_month: number;
+    days_in_month: number;
+  };
+  /** null bila satu outlet dipilih atau hanya ada satu outlet. */
+  outlets: {
+    rows: Array<DashboardMetrics & { outlet_id: string; name: string }>;
+    unassigned_expenses: string;
+  } | null;
+}
+
+export interface DashboardTargetProgress {
+  target: string;
+  actual: string;
+  /** Jumlah outlet bertarget yang dihitung. */
+  outlet_count: number;
+}
+
+export interface DashboardTarget {
+  outlet_id: string;
+  outlet_name: string;
+  daily_amount: string | null;
+  monthly_amount: string | null;
+}
+
+export type DashboardAttentionKind =
+  | "shift_stale"
+  | "drawer_closed"
+  | "cash_difference"
+  | "stock_out"
+  | "stock_low"
+  | "held_orders"
+  | "supplier_overdue"
+  | "supplier_due"
+  | "delivery_late"
+  | "kasbon_overdue"
+  | "kasbon_due"
+  | "booking_late"
+  | "booking_pending"
+  | "booking_unpaid"
+  | "commission_unpaid";
+
+export interface DashboardAttentionItem {
+  kind: DashboardAttentionKind;
+  severity: "high" | "medium" | "low";
+  count: number;
+  amount: string | null;
+  detail: string | null;
+  outlet_id: string | null;
+}
+
+// GET /dashboard/attention
+export interface DashboardAttention {
+  items: DashboardAttentionItem[];
+  drawers: Array<{
+    outlet_id: string;
+    outlet_name: string;
+    open: {
+      opened_at: string;
+      opened_by: string | null;
+      expected_balance: string;
+      sales_total: string;
+      sale_count: number;
+      /** Dibuka sebelum hari ini. */
+      stale: boolean;
+    } | null;
+    last_closed: { closed_at: string; closed_by: string | null; difference: string | null } | null;
+  }>;
+}
+
+// GET /dashboard/activity (pemilik & admin)
+export interface DashboardActivity {
+  items: Array<{
+    id: string;
+    action: string;
+    created_at: string;
+    user: { id: string; name: string } | null;
+    subject: { label: string; href: string | null; amount?: string } | null;
+    old_value: Record<string, unknown> | null;
+    new_value: Record<string, unknown> | null;
+  }>;
+  next_before: string | null;
+}
