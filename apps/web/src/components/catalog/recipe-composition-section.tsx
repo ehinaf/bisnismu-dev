@@ -9,7 +9,10 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { apiClient, ApiError } from "@/lib/api-client";
 import { toast } from "@/lib/stores/toast-store";
-import type { ItemDetail, ItemVariant } from "@/lib/types";
+import type { CatalogItem, ItemDetail, ItemVariant } from "@/lib/types";
+
+// GET /catalog/items juga mengirim jumlah varian tiap item.
+type Candidate = ItemDetail & Partial<Pick<CatalogItem, "variant_count">>;
 
 type Mode = "recipe" | "bundle";
 
@@ -77,10 +80,15 @@ export function RecipeCompositionSection({
     setError(null);
     try {
       const [catalog, composition] = await Promise.all([
-        apiClient.get<ItemDetail[]>("/catalog/items"),
+        apiClient.get<Candidate[]>("/catalog/items"),
         apiClient.get<CompositionResponse[]>(`/catalog/items/${itemId}/${mode === "recipe" ? "recipe" : "bundle-components"}`),
       ]);
-      setItems(catalog.filter((candidate) => candidate.id !== itemId));
+      // Bahan resep dipotong stoknya saat terjual: hanya produk berstok tanpa varian.
+      setItems(
+        catalog.filter(
+          (candidate) => candidate.id !== itemId && (mode !== "recipe" || (candidate.track_stock && !candidate.variant_count)),
+        ),
+      );
       setLines(composition.map((line) => ({
         id: line.id,
         item_id: (mode === "recipe" ? line.ingredient_item_id : line.component_item_id) ?? "",

@@ -2341,6 +2341,8 @@ export class SalesService {
         });
         for (const recipe of recipes) {
           const ingredient = await tx.item.findUniqueOrThrow({ where: { id: recipe.ingredient_item_id } });
+          // Pelacakan stok bahan bisa dimatikan setelah resep disimpan — sama seperti komponen paket.
+          if (!ingredient.track_stock) continue;
           deductions.push({
             item_id: recipe.ingredient_item_id,
             variant_id: null,
@@ -2362,6 +2364,7 @@ export class SalesService {
       for (const modifier of line.modifiers) {
         if (!modifier.ingredient_item_id || !modifier.ingredient_qty) continue;
         const ingredient = await tx.item.findUniqueOrThrow({ where: { id: modifier.ingredient_item_id } });
+        if (!ingredient.track_stock) continue;
         deductions.push({
           item_id: modifier.ingredient_item_id,
           variant_id: null,

@@ -7,6 +7,7 @@ import { randomUUID } from "node:crypto";
 import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@bisnismu/db";
 import { PrismaService } from "../../prisma/prisma.service";
+import { toHttpException } from "../../common/filters/prisma-exception.filter";
 import { zonedParts, addDays, dateOnly } from "../../common/utils/business-time";
 import { CashdrawerService } from "../cashdrawer/cashdrawer.service";
 import { CustomerService } from "../customer/customer.service";
@@ -628,6 +629,37 @@ describe("SalesService (integration)", () => {
     expect((await stockOf(item.id, outlet.id)).toString()).toBe("8");
     await expect(service.voidTransaction(businessId, today.id, "Salah input", actor())).resolves.toMatchObject({ status: "void" });
     expect((await stockOf(item.id, outlet.id)).toString()).toBe("9");
+  });
+
+  it("bahan resep yang stoknya tidak dilacak dilewati, bukan menggagalkan penjualan", async () => {
+    const stocked = await createItemWithStock("Bahan Dilacak", 10, 1000);
+    const untracked = await prisma.item.create({ data: { business_id: businessId, name: "Air Isi Ulang", track_stock: false } });
+    const menu = await prisma.item.create({
+      data: { business_id: businessId, name: "Menu Resep Campur", base_price: 5000, track_stock: false, use_recipe: true },
+    });
+    await prisma.recipe.createMany({
+      data: [stocked.id, untracked.id].map((id) => ({ item_id: menu.id, ingredient_item_id: id, quantity_used: 2 })),
+    });
+
+    await expect(service.createTransaction(businessId, cashierId, buildDto(menu.id, 1, 5000))).resolves.toMatchObject({ status: "completed" });
+    expect((await stockOf(stocked.id)).toString()).toBe("8");
+  });
+
+  it("email akun aktif unik lintas bisnis di database, tanpa membedakan huruf; akun terhapus tidak dihitung", async () => {
+    const other = await prisma.business.create({ data: { name: `Email Unik ${Date.now()}` } });
+    const email = `unik-${randomUUID()}@integration.test`;
+    const create = (business_id: string, value: string, deleted_at: Date | null = null) =>
+      prisma.user.create({ data: { business_id, name: "U", email: value, password_hash: "x", deleted_at } });
+    try {
+      await create(other.id, email, new Date());
+      await create(businessId, email);
+      const error = await create((await prisma.business.create({ data: { name: "Email Unik 2" } })).id, email.toUpperCase()).catch((e) => e);
+      expect(error.code).toBe("P2002");
+      expect(toHttpException(error)?.message).toBe("Email sudah terdaftar");
+    } finally {
+      await prisma.user.deleteMany({ where: { email: { equals: email, mode: "insensitive" } } });
+      await prisma.business.deleteMany({ where: { OR: [{ id: other.id }, { name: "Email Unik 2" }] } });
+    }
   });
 
   it("void ditolak setelah shift laci transaksi itu ditutup; stok tidak berubah", async () => {

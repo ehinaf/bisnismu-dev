@@ -412,7 +412,7 @@ describe("SalesService", () => {
             base_price: new Prisma.Decimal(20000),
             cost_price: new Prisma.Decimal(11000),
           }),
-          findUniqueOrThrow: jest.fn().mockResolvedValue({ id: "ing-1", name: "Keju" }),
+          findUniqueOrThrow: jest.fn().mockResolvedValue({ id: "ing-1", name: "Keju", track_stock: true }),
         },
       });
       const dto: CreateTransactionDto = {
@@ -1163,7 +1163,7 @@ describe("SalesService", () => {
 
     it("resep: item tanpa varian hanya memakai resep umum (variant_id NULL)", async () => {
       const mockTx = buildMockTx({
-        item: { findFirst: jest.fn().mockResolvedValue(recipeItem), findUniqueOrThrow: jest.fn().mockResolvedValue({ id: "ing-teh", name: "Teh" }) },
+        item: { findFirst: jest.fn().mockResolvedValue(recipeItem), findUniqueOrThrow: jest.fn().mockResolvedValue({ id: "ing-teh", name: "Teh", track_stock: true }) },
         recipe: { findMany: jest.fn().mockResolvedValue([{ ingredient_item_id: "ing-teh", quantity_used: new Prisma.Decimal(5) }]) },
       });
       await run(baseDto, mockTx);
@@ -1173,7 +1173,7 @@ describe("SalesService", () => {
 
     it("resep: item dengan varian memakai resep umum + resep varian itu saja", async () => {
       const mockTx = buildMockTx({
-        item: { findFirst: jest.fn().mockResolvedValue(recipeItem), findUniqueOrThrow: jest.fn().mockResolvedValue({ id: "ing-teh", name: "Teh" }) },
+        item: { findFirst: jest.fn().mockResolvedValue(recipeItem), findUniqueOrThrow: jest.fn().mockResolvedValue({ id: "ing-teh", name: "Teh", track_stock: true }) },
         itemVariant: {
           findFirst: jest.fn().mockResolvedValue({ id: "var-large", name: "Large", price_adjustment: new Prisma.Decimal(0), cost_adjustment: new Prisma.Decimal(0) }),
         },

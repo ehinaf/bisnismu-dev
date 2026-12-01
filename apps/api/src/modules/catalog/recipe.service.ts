@@ -26,6 +26,7 @@ export class RecipeService {
     }
 
     await this.assertItemsAndVariants(businessId, dto.lines.map((line) => ({ itemId: line.ingredient_item_id })));
+    await this.assertStockedIngredients(businessId, dto.lines.map((line) => line.ingredient_item_id));
     for (const variantId of new Set(dto.lines.map((line) => line.variant_id).filter((id): id is string => !!id))) {
       const variant = await this.prisma.itemVariant.findFirst({
         where: { id: variantId, item_id: itemId, deleted_at: null },
@@ -124,6 +125,20 @@ export class RecipeService {
     const item = await this.assertItem(businessId, itemId);
     if (item.item_type !== "bundle") throw new BadRequestException("Item ini bukan paket/bundle");
     return item;
+  }
+
+  /** Penjualan memotong stok tiap bahan, jadi bahan harus berstok tanpa varian (sama dengan modifier). */
+  private async assertStockedIngredients(businessId: string, ids: string[]) {
+    if (ids.length === 0) return;
+    const invalid = await this.prisma.item.findFirst({
+      where: {
+        id: { in: ids },
+        business_id: businessId,
+        OR: [{ track_stock: false }, { variants: { some: { is_active: true, deleted_at: null } } }],
+      },
+      select: { name: true },
+    });
+    if (invalid) throw new BadRequestException(`Bahan "${invalid.name}" harus produk berstok tanpa varian`);
   }
 
   private async assertItemsAndVariants(businessId: string, targets: Array<{ itemId: string; variantId?: string | null }>) {

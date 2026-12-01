@@ -16,7 +16,8 @@ describe("RecipeService", () => {
     };
     prisma = {
       item: {
-        findFirst: jest.fn().mockResolvedValue({ id: "target", item_type: "product" }),
+        // Query berfilter OR = pencarian bahan yang tidak layak (default: tidak ada).
+        findFirst: jest.fn(({ where }) => Promise.resolve(where.OR ? null : { id: "target", item_type: "product" })),
         findMany: jest.fn().mockResolvedValue([{ id: "ingredient" }]),
       },
       itemVariant: { findFirst: jest.fn().mockResolvedValue({ id: "variant" }) },
@@ -54,6 +55,17 @@ describe("RecipeService", () => {
     await expect(service.setRecipe("biz", "target", {
       lines: [{ ingredient_item_id: "target", quantity_used: 1 }],
     }, "user")).rejects.toThrow(BadRequestException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it("menolak bahan yang stoknya tidak dilacak atau punya varian", async () => {
+    prisma.item.findFirst.mockImplementation(({ where }: { where: { OR?: unknown } }) =>
+      Promise.resolve(where.OR ? { name: "Jasa Seduh" } : { id: "target", item_type: "product" }),
+    );
+
+    await expect(service.setRecipe("biz", "target", {
+      lines: [{ ingredient_item_id: "ingredient", quantity_used: 1 }],
+    }, "user")).rejects.toThrow('Bahan "Jasa Seduh" harus produk berstok tanpa varian');
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
