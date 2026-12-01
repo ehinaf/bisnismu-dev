@@ -9,7 +9,6 @@ import {
   Calculator,
   CalendarClock,
   ChevronsLeft,
-  ChevronsUpDown,
   HelpCircle,
   History,
   LayoutGrid,
@@ -37,6 +36,8 @@ import {
 } from "@/components/shell/shift-dialogs";
 import { Kbd } from "@/components/ui/kbd";
 import { Tooltip } from "@/components/ui/tooltip";
+import { Select } from "@/components/ui/select";
+import { toast } from "@/lib/stores/toast-store";
 import { LogoutDialog } from "@/components/shell/logout-dialog";
 
 const MANAGEMENT_ROLES = ["owner", "admin", "manager"];
@@ -726,20 +727,24 @@ function OutletSwitcher() {
   }
 
   return (
-    <div className="relative">
-      <select
+    // pr-9: memberi ruang untuk tombol tutup drawer di kanan atas.
+    <div className="mt-1 pr-9">
+      <Select
         value={active?.id ?? ""}
-        onChange={(e) => setActiveOutlet(e.target.value)}
+        onChange={(e) => {
+          setActiveOutlet(e.target.value);
+          const next = outlets.find((o) => o.id === e.target.value);
+          if (next) toast.success(`Outlet aktif: ${next.name}`);
+        }}
         aria-label="Pilih outlet"
-        className="w-full cursor-pointer appearance-none truncate bg-transparent pr-4 text-xs text-muted-foreground outline-none hover:text-foreground"
+        className="h-8 px-2 text-xs"
       >
         {outlets.map((o) => (
           <option key={o.id} value={o.id}>
             {o.name}
           </option>
         ))}
-      </select>
-      <ChevronsUpDown className="pointer-events-none absolute right-0 top-1/2 h-3 w-3 -translate-y-1/2" />
+      </Select>
     </div>
   );
 }
