@@ -58,7 +58,7 @@ function BulkAdjust() {
   if (!ready) return null;
 
   return (
-    <Page>
+    <Page width="full">
       <PageHeader
         title="Penyesuaian massal"
         description={`${outlet ? `${outlet.name} — ` : ""}banyak barang, satu alasan, disimpan sekaligus`}

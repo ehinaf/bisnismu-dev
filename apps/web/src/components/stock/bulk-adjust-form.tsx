@@ -326,14 +326,16 @@ export function BulkAdjustForm({
     <>
       <form
         noValidate
-        className="flex flex-col gap-5"
+        // Desktop: jenis & alasan di kiri, daftar barang di kanan.
+        className="grid items-start gap-5 xl:grid-cols-[24rem_minmax(0,1fr)]"
         onSubmit={(e) => {
           e.preventDefault();
           requestSave();
         }}
       >
-        <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4 sm:p-5">
-          <div className="sm:max-w-md">
+        <section className="flex flex-col gap-4 rounded-2xl border border-border bg-card p-4 sm:p-5 xl:sticky xl:top-4">
+          {/* Di kolom kiri yang sempit, ikon disembunyikan supaya label tidak patah. */}
+          <div className="sm:max-w-md xl:[&_svg]:hidden">
             <ModeSwitch value={mode} onChange={chooseMode} />
           </div>
           <ReasonPicker
@@ -373,7 +375,7 @@ export function BulkAdjustForm({
           </div>
         </section>
 
-        <section aria-label="Daftar barang" className="rounded-2xl border border-border bg-card">
+        <section aria-label="Daftar barang" className="min-w-0 rounded-2xl border border-border bg-card">
           <div className="relative p-3 sm:p-4">
             <ScanLine
               aria-hidden
@@ -538,7 +540,7 @@ export function BulkAdjustForm({
           )}
         </section>
 
-        <footer className="sticky bottom-3 z-10 flex flex-col gap-2 rounded-2xl border border-border bg-card p-3 shadow-lg sm:px-4">
+        <footer className="sticky bottom-3 z-10 flex flex-col gap-2 rounded-2xl border border-border bg-card p-3 shadow-lg sm:px-4 xl:col-span-2">
           {serverError && (
             <p role="alert" className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
               {serverError}
