@@ -22,12 +22,13 @@ import { lineSubtotal } from "@/lib/pos-pricing";
 import { parseQuantity } from "@/lib/stock";
 import { Tooltip } from "@/components/ui/tooltip";
 
-/** Item yang harus dipilih opsinya dulu (varian, modifier, atau harga manual). */
+/** Item yang dibuka dulu: ada pilihan (varian, modifier, harga manual) atau jumlahnya harus diisi (kg). */
 export function needsOptions(item: CatalogItem): boolean {
   return (
     item.variant_count > 0 ||
     item.modifier_group_count > 0 ||
-    item.pricing_type === "open"
+    item.pricing_type === "open" ||
+    !!item.unit?.allow_decimal
   );
 }
 
@@ -53,10 +54,13 @@ function formatQty(value: number): string {
 // sama dengan validasi server (resolveLineModifiers); harga di sini pratinjau.
 export function ItemOptionsModal({
   item,
+  initialVariantId,
   onClose,
   onAdd,
 }: {
   item: CatalogItem | null;
+  /** Varian yang sudah diketahui, mis. dari scan barcode varian. */
+  initialVariantId?: string | null;
   onClose: () => void;
   onAdd: (line: NewCartLine) => void;
 }) {
@@ -86,13 +90,14 @@ export function ItemOptionsModal({
       .then((o) => {
         setOptions(o);
         if (o.variants.length === 1) setVariantId(o.variants[0].id);
+        else if (o.variants.some((v) => v.id === initialVariantId)) setVariantId(initialVariantId!);
       })
       .catch((err) =>
         setError(
           err instanceof ApiError ? err.message : "Gagal memuat pilihan item.",
         ),
       );
-  }, [item]);
+  }, [item, initialVariantId]);
 
   if (!item) return null;
 
@@ -416,7 +421,8 @@ export function ItemOptionsModal({
                 )}
               </div>
             )}
-            <div className="flex items-center gap-3">
+            {/* Di HP yang sempit tombol Tambah turun ke baris sendiri, tidak terpotong. */}
+            <div className="flex flex-wrap items-center gap-3">
               <div
                 id="opt-section-quantity"
                 className={cn(
@@ -441,6 +447,8 @@ export function ItemOptionsModal({
                     Jumlah{unit ? ` (${unit.symbol})` : ""}
                   </span>
                   <input
+                    // Barang timbangan: langsung ketik beratnya lalu Enter.
+                    autoFocus={decimalQty && !isOpen}
                     value={quantityText}
                     onChange={(e) =>
                       setQuantityText(e.target.value.replace(/[^\d.,]/g, ""))
@@ -465,7 +473,7 @@ export function ItemOptionsModal({
                     aria-invalid={!qtyValid}
                     className={cn(
                       "h-9 bg-transparent text-center text-base font-semibold tabular-nums outline-none",
-                      decimalQty ? "w-12" : "w-9",
+                      decimalQty ? "w-16" : "w-9",
                       !qtyValid && "text-destructive",
                     )}
                   />
@@ -488,7 +496,7 @@ export function ItemOptionsModal({
                 type="button"
                 onClick={handleSubmit}
                 className={cn(
-                  "flex h-12 min-w-0 flex-1 items-center justify-between gap-3 rounded-xl px-4 text-sm font-semibold transition-opacity",
+                  "flex h-12 min-w-[12rem] flex-1 items-center justify-between gap-3 rounded-xl px-4 text-sm font-semibold transition-opacity",
                   valid
                     ? "bg-primary text-primary-foreground shadow-sm hover:opacity-90"
                     : "bg-primary/50 text-primary-foreground",

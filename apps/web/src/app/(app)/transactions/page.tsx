@@ -82,6 +82,7 @@ export default function TransactionsPage() {
   const [voucherModalOpen, setVoucherModalOpen] = useState(false);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [optionsItem, setOptionsItem] = useState<CatalogItem | null>(null);
+  const [scannedVariantId, setScannedVariantId] = useState<string | null>(null);
   const [taxPopoverOpen, setTaxPopoverOpen] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
@@ -208,8 +209,10 @@ export default function TransactionsPage() {
     for (const item of catalogItems) {
       const variant = item.variant_barcodes.find((v) => v.barcode.toLowerCase() === q);
       if (!variant) continue;
-      if (item.modifier_group_count > 0 || item.pricing_type === "open") setOptionsItem(item);
-      else {
+      if (item.modifier_group_count > 0 || item.pricing_type === "open" || item.unit?.allow_decimal) {
+        setScannedVariantId(variant.id);
+        setOptionsItem(item);
+      } else {
         addLine({
           item_id: item.id,
           name: item.name,
@@ -605,10 +608,15 @@ export default function TransactionsPage() {
       />
       <ItemOptionsModal
         item={optionsItem}
-        onClose={() => setOptionsItem(null)}
+        initialVariantId={scannedVariantId}
+        onClose={() => {
+          setOptionsItem(null);
+          setScannedVariantId(null);
+        }}
         onAdd={(line) => {
           addLine(line);
           setOptionsItem(null);
+          setScannedVariantId(null);
         }}
       />
     </div>

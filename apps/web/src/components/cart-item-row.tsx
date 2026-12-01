@@ -1,11 +1,12 @@
-import type { CSSProperties } from "react";
+import { useRef, useState, type CSSProperties } from "react";
 import { Minus, Plus, Trash2 } from "lucide-react";
 import { ServedBySelect } from "@/components/pos/served-by-select";
 import { categoryHue, productInitials } from "@/lib/category-colors";
 import { formatCurrency } from "@/lib/format";
 import type { CartItem } from "@/lib/stores/cart-store";
 import { lineSubtotal } from "@/lib/pos-pricing";
-import { formatQuantity } from "@/lib/stock";
+import { formatQuantity, parseQuantity, quantityToInput } from "@/lib/stock";
+import { toast } from "@/lib/stores/toast-store";
 import { cn } from "@/lib/utils";
 import { assetUrl } from "@/lib/api-client";
 
@@ -18,6 +19,7 @@ export function CartItemRow({
   thumb,
   onIncrease,
   onDecrease,
+  onQuantityChange,
   onRemove,
   onStaffChange,
 }: {
@@ -28,6 +30,8 @@ export function CartItemRow({
   thumb?: { categoryId: string | null; imageUrl: string | null };
   onIncrease: () => void;
   onDecrease: () => void;
+  /** Ketik jumlah langsung — hanya untuk satuan desimal (kg, liter). */
+  onQuantityChange: (quantity: number) => void;
   onRemove: () => void;
   onStaffChange: (staffId: string | null) => void;
 }) {
@@ -79,7 +83,15 @@ export function CartItemRow({
             >
               {single ? <Trash2 className="h-3.5 w-3.5" /> : <Minus className="h-3.5 w-3.5" />}
             </button>
-            <span className="min-w-[1.75rem] text-center text-sm font-semibold tabular-nums">{formatQuantity(item.quantity)}</span>
+            {item.unit?.allow_decimal ? (
+              <QuantityInput
+                label={`Jumlah ${item.name} (${item.unit.symbol})`}
+                value={item.quantity}
+                onCommit={onQuantityChange}
+              />
+            ) : (
+              <span className="min-w-[1.75rem] text-center text-sm font-semibold tabular-nums">{formatQuantity(item.quantity)}</span>
+            )}
             <button
               type="button"
               onClick={onIncrease}
@@ -99,5 +111,50 @@ export function CartItemRow({
         {item.commissionable && <ServedBySelect itemName={item.name} value={item.served_by} onChange={onStaffChange} />}
       </div>
     </div>
+  );
+}
+
+// Disimpan saat fokus pindah atau Enter; Escape membatalkan ketikan.
+function QuantityInput({ label, value, onCommit }: { label: string; value: number; onCommit: (quantity: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const cancelled = useRef(false);
+
+  function commit() {
+    if (draft === null) return;
+    setDraft(null);
+    if (cancelled.current) return;
+    const next = parseQuantity(draft);
+    if (next > 0) onCommit(next);
+    else toast.error("Jumlah tidak valid. Contoh: 3,5");
+  }
+
+  return (
+    <input
+      aria-label={label}
+      inputMode="decimal"
+      autoComplete="off"
+      value={draft ?? formatQuantity(value)}
+      onFocus={(e) => {
+        cancelled.current = false;
+        setDraft(quantityToInput(value));
+        const input = e.currentTarget;
+        requestAnimationFrame(() => input.select());
+      }}
+      onChange={(e) => setDraft(e.target.value.replace(/[^\d.,]/g, ""))}
+      onBlur={commit}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          e.currentTarget.blur();
+        } else if (e.key === "Escape") {
+          // Jangan sampai ikut menutup modal yang membungkus keranjang.
+          e.stopPropagation();
+          cancelled.current = true;
+          e.currentTarget.blur();
+        }
+      }}
+      // Berbingkai supaya terlihat bisa diketuk (beda dari angka satuan bulat).
+      className="h-7 w-14 rounded-md border border-input bg-muted/50 text-center text-sm font-semibold tabular-nums outline-none focus-visible:bg-card focus-visible:ring-2 focus-visible:ring-ring"
+    />
   );
 }

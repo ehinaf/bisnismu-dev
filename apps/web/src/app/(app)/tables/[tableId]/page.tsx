@@ -285,6 +285,7 @@ export default function TableBillPage({ params }: { params: Promise<{ tableId: s
                     thumb={thumbs.get(item.item_id)}
                     onIncrease={() => setPending((p) => setCartLineQuantity(p, item.line_key, item.quantity + 1))}
                     onDecrease={() => setPending((p) => setCartLineQuantity(p, item.line_key, item.quantity - 1))}
+                    onQuantityChange={(quantity) => setPending((p) => setCartLineQuantity(p, item.line_key, quantity))}
                     onRemove={() => setPending((p) => setCartLineQuantity(p, item.line_key, 0))}
                     onStaffChange={(staffId) => setPending((p) => setCartLineStaff(p, item.line_key, staffId))}
                   />

@@ -99,6 +99,7 @@ export function guidesFor(ctx: HelpContext): HelpGuide[] {
       steps: [
         "Di Kasir, ketuk produk. Bisa juga cari nama atau scan barcode, lalu tekan Enter.",
         "Bila diminta, pilih varian, pilihan tambahan, atau isi harga.",
+        "Barang bersatuan desimal (mis. kg): ketik jumlahnya, mis. 3,5, lalu Enter. Di keranjang, ketuk angkanya untuk mengubah.",
         "Tekan Bayar (F9).",
         "Pilih Uang Pas, nominal cepat, atau metode lain. Satu transaksi boleh memakai beberapa metode.",
         "Tekan Simpan (F9). Struk bisa dicetak atau dikirim lewat WhatsApp.",

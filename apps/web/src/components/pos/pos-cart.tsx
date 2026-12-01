@@ -120,6 +120,7 @@ export function PosCart({
               onDecrease={() =>
                 updateQuantity(item.line_key, item.quantity - 1)
               }
+              onQuantityChange={(quantity) => updateQuantity(item.line_key, quantity)}
               onRemove={() => removeItem(item.line_key)}
               onStaffChange={(staffId) => setServedBy(item.line_key, staffId)}
             />

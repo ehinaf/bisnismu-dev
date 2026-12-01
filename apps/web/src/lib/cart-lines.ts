@@ -4,6 +4,7 @@
 // angka final selalu dari server (quote / simpan).
 
 import type { SaleUnit } from "@/lib/types";
+import { decimal } from "@/lib/money";
 
 export interface CartItem {
   line_key: string;
@@ -42,6 +43,11 @@ export interface NewCartLine {
   unit?: SaleUnit | null;
 }
 
+/** Jumlah maksimal 3 desimal (NUMERIC 14,3), dijumlah tanpa galat float (1,1 + 2,2 = 3,3). */
+function sumQuantity(a: number, b = 0): number {
+  return decimal(a).plus(b).toDecimalPlaces(3).toNumber();
+}
+
 /** "3 barang": barang timbangan/takaran (3,5 kg) dihitung satu barang per baris. */
 export function countCartItems(lines: Array<Pick<CartItem, "quantity" | "unit">>): number {
   return lines.reduce((n, line) => n + (line.unit?.allow_decimal ? 1 : line.quantity), 0);
@@ -70,18 +76,19 @@ export function addCartLine(lines: CartItem[], line: NewCartLine): CartItem[] {
   const quantity = line.quantity ?? 1;
 
   if (lines.some((l) => l.line_key === key)) {
-    return lines.map((l) => (l.line_key === key ? { ...l, quantity: l.quantity + quantity } : l));
+    return lines.map((l) => (l.line_key === key ? { ...l, quantity: sumQuantity(l.quantity, quantity) } : l));
   }
   const label = [line.variant_name, ...(line.modifier_names ?? []), notes].filter(Boolean).join(" · ");
   return [
     ...lines,
-    { ...candidate, line_key: key, name: line.name, options_label: label || null, unit_price: line.unit_price, quantity, commissionable: !!line.commissionable, unit: line.unit ?? null },
+    { ...candidate, line_key: key, name: line.name, options_label: label || null, unit_price: line.unit_price, quantity: sumQuantity(quantity), commissionable: !!line.commissionable, unit: line.unit ?? null },
   ];
 }
 
 export function setCartLineQuantity(lines: CartItem[], key: string, quantity: number): CartItem[] {
-  if (quantity <= 0) return lines.filter((l) => l.line_key !== key);
-  return lines.map((l) => (l.line_key === key ? { ...l, quantity } : l));
+  const next = sumQuantity(quantity);
+  if (next <= 0) return lines.filter((l) => l.line_key !== key);
+  return lines.map((l) => (l.line_key === key ? { ...l, quantity: next } : l));
 }
 
 /** Ganti karyawan satu baris; bila jadi identik dengan baris lain, keduanya digabung. */
@@ -94,7 +101,7 @@ export function setCartLineStaff(lines: CartItem[], key: string, servedBy: strin
   if (twin) {
     return lines
       .filter((l) => l.line_key !== key)
-      .map((l) => (l.line_key === nextKey ? { ...l, quantity: l.quantity + target.quantity } : l));
+      .map((l) => (l.line_key === nextKey ? { ...l, quantity: sumQuantity(l.quantity, target.quantity) } : l));
   }
   return lines.map((l) => (l.line_key === key ? { ...l, served_by: servedBy, line_key: nextKey } : l));
 }
