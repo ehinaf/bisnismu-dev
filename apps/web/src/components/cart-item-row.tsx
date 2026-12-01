@@ -5,7 +5,7 @@ import { categoryHue, productInitials } from "@/lib/category-colors";
 import { formatCurrency } from "@/lib/format";
 import type { CartItem } from "@/lib/stores/cart-store";
 import { lineSubtotal } from "@/lib/pos-pricing";
-import { formatQuantity, parseQuantity, quantityToInput } from "@/lib/stock";
+import { formatQuantity, parseWeighedQuantity, quantityToInput } from "@/lib/stock";
 import { toast } from "@/lib/stores/toast-store";
 import { cn } from "@/lib/utils";
 import { assetUrl } from "@/lib/api-client";
@@ -123,7 +123,7 @@ function QuantityInput({ label, value, onCommit }: { label: string; value: numbe
     if (draft === null) return;
     setDraft(null);
     if (cancelled.current) return;
-    const next = parseQuantity(draft);
+    const next = parseWeighedQuantity(draft);
     if (next > 0) onCommit(next);
     else toast.error("Jumlah tidak valid. Contoh: 3,5");
   }
@@ -133,7 +133,8 @@ function QuantityInput({ label, value, onCommit }: { label: string; value: numbe
       aria-label={label}
       inputMode="decimal"
       autoComplete="off"
-      value={draft ?? formatQuantity(value)}
+      // Tanpa titik ribuan: di kolom ini titik berarti desimal.
+      value={draft ?? quantityToInput(value)}
       onFocus={(e) => {
         cancelled.current = false;
         setDraft(quantityToInput(value));

@@ -19,8 +19,7 @@ import { getUser } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { formatCurrency } from "@/lib/format";
 import { elapsedLabel } from "@/lib/elapsed";
-import { formatQuantity } from "@/lib/stock";
-import { addMoney } from "@/lib/money";
+import { billItemCount } from "@/lib/held-orders";
 import { useOpenOrdersCount } from "@/lib/hooks/use-open-orders-count";
 import { useActiveOutlet, useOutletStore } from "@/lib/stores/outlet-store";
 import { useBusinessSettings } from "@/lib/stores/settings-store";
@@ -124,7 +123,6 @@ export default function TablesPage() {
     return () => clearInterval(timer);
   }, []);
 
-  const itemCount = (bill: OpenBillTransaction) => formatQuantity(addMoney(...bill.items.map((i) => i.quantity)));
 
   function billForTable(tableId: string) {
     return openBills.find((b) => b.dining_table_id === tableId);
@@ -308,7 +306,7 @@ export default function TablesPage() {
                         <span className="mt-auto flex items-end justify-between gap-2 border-t border-border px-4 py-3">
                           <span className="flex flex-col text-xs text-muted-foreground">
                             <span>
-                              {itemCount(bill)} item
+                              {billItemCount(bill)} barang
                               {bill.guest_count ? ` · ${bill.guest_count} tamu` : ""}
                             </span>
                             <span className="inline-flex items-center gap-1">

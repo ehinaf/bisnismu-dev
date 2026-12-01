@@ -19,7 +19,7 @@ import { isCommissionable, type NewCartLine } from "@/lib/cart-lines";
 import type { CatalogItem, PosItemOptions } from "@/lib/types";
 import { addMoney, decimal } from "@/lib/money";
 import { lineSubtotal } from "@/lib/pos-pricing";
-import { parseQuantity } from "@/lib/stock";
+import { parseQuantity, parseWeighedQuantity, quantityToInput } from "@/lib/stock";
 import { Tooltip } from "@/components/ui/tooltip";
 
 /** Item yang dibuka dulu: ada pilihan (varian, modifier, harga manual) atau jumlahnya harus diisi (kg). */
@@ -40,7 +40,7 @@ function minRequired(group: Group): number {
 
 /** Jumlah pesanan: satuan non-desimal hanya bilangan bulat; null bila tidak valid atau 0. */
 function readQuantity(text: string, allowDecimal: boolean): number | null {
-  const value = parseQuantity(text);
+  const value = allowDecimal ? parseWeighedQuantity(text) : parseQuantity(text);
   if (!(value > 0) || (!allowDecimal && !Number.isInteger(value))) return null;
   return value;
 }
@@ -126,7 +126,7 @@ export function ItemOptionsModal({
       .plus(direction * qtyStep)
       .toNumber();
     if (next <= 0) return;
-    setQuantityText(formatQty(next));
+    setQuantityText(quantityToInput(next));
   }
 
   const groupInvalid = (g: Group) => {
@@ -455,7 +455,7 @@ export function ItemOptionsModal({
                     }
                     onFocus={(e) => e.currentTarget.select()}
                     onBlur={() =>
-                      quantity !== null && setQuantityText(formatQty(quantity))
+                      quantity !== null && setQuantityText(quantityToInput(quantity))
                     }
                     onKeyDown={(e) => {
                       if (e.key === "ArrowUp") {

@@ -673,7 +673,8 @@ export class SalesService {
       // Halaman Hold Order / Meja menampilkan pelanggan, kasir penahan, dan
       // pilihan tiap item supaya order bisa dikenali tanpa membukanya.
       include: {
-        items: { include: { modifiers: true } },
+        // Satuan (tanpa harga modal) untuk hitungan barang: baris timbangan dihitung satu.
+        items: { include: { modifiers: true, item: { select: { unit: { select: { symbol: true, allow_decimal: true } } } } } },
         dining_table: true,
         customer: { select: { id: true, name: true, phone: true, loyalty_points: true } },
         cashier: { select: { id: true, name: true } },

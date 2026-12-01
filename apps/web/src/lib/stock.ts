@@ -50,6 +50,15 @@ export function parseQuantity(text: string): number {
   return Number.NaN;
 }
 
+/**
+ * Jumlah timbangan/takaran di kasir: titik atau koma sama-sama desimal ("1.250" = 1,25),
+ * mengikuti layar timbangan. Ribuan hanya dikenali bila ada koma ("1.250,5").
+ */
+export function parseWeighedQuantity(text: string): number {
+  const value = text.trim();
+  return /^\d+\.\d{1,3}$/.test(value) ? Number(value) : parseQuantity(value);
+}
+
 /** Angka tersimpan → isi awal input (koma desimal, tanpa titik ribuan) agar dibaca balik sama oleh parseQuantity. */
 export function quantityToInput(value: string | number): string {
   return String(Number(value)).replace(".", ",");

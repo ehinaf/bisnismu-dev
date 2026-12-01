@@ -1,5 +1,4 @@
-import { addMoney } from "@/lib/money";
-import { formatQuantity } from "@/lib/stock";
+import { countCartItems } from "@/lib/cart-lines";
 import type { OpenBillTransaction, TransactionItemDetail } from "@/lib/types";
 
 /**
@@ -22,9 +21,9 @@ export function holdAge(createdAt: string, now = Date.now()): HoldAge {
   return "fresh";
 }
 
-/** Jumlah barang (menjumlah kuantitas, mis. "3,5" untuk laundry kiloan). */
-export function billItemCount(bill: OpenBillTransaction): string {
-  return formatQuantity(addMoney(...bill.items.map((i) => i.quantity)));
+/** Jumlah barang, aturannya sama dengan keranjang kasir. */
+export function billItemCount(bill: OpenBillTransaction): number {
+  return countCartItems(bill.items.map((i) => ({ quantity: Number(i.quantity), unit: i.item?.unit ?? null })));
 }
 
 /** "Large · Pedas, Telur" — varian lalu modifier, seperti di keranjang kasir. */

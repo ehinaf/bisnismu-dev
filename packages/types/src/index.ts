@@ -234,6 +234,8 @@ export interface TransactionItemDetail {
   modifiers: Array<{ modifier_name_snapshot: string }>;
   notes?: string | null;
   item_id?: string | null;
+  /** Satuan jual item saat ini — hanya ikut di GET /transactions/open. */
+  item?: { unit: SaleUnit | null } | null;
   /** Karyawan pengerja (komisi); null = belum dipilih. */
   served_by?: string | null;
   quantity: string;
