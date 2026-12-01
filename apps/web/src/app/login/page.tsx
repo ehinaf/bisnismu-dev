@@ -1,17 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { Delete } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { ArrowLeft, Delete } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AuthShell } from "@/components/auth/auth-shell";
+import { AuthNotice, AuthShell } from "@/components/auth/auth-shell";
+import { FieldError } from "@/components/auth/field-error";
 import { FormError } from "@/components/auth/form-error";
 import { PasswordInput } from "@/components/auth/password-input";
 import { apiClient, ApiError } from "@/lib/api-client";
-import { saveAuth, type AuthUser } from "@/lib/auth";
+import { getToken, saveAuth, type AuthUser } from "@/lib/auth";
+import { getLastEmail, isValidEmail, safeNext, setLastEmail } from "@/lib/auth-redirect";
 import { forgetDeviceBusiness, getDeviceBusiness, rememberDeviceBusiness, type DeviceBusiness } from "@/lib/device";
 import { cn } from "@/lib/utils";
 
@@ -20,45 +22,97 @@ interface LoginResponse {
   accessToken: string;
 }
 
+const PIN_MIN = 4;
 const PIN_MAX = 6;
 const KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 
+// useSearchParams (?next=, ?alasan=, ?email=) butuh batas Suspense saat dirender statis.
 export default function LoginPage() {
+  return (
+    <Suspense fallback={null}>
+      <Login />
+    </Suspense>
+  );
+}
+
+function Login() {
   const router = useRouter();
+  const params = useSearchParams();
+  const next = safeNext(params.get("next"));
+  const reason = params.get("alasan");
+  const [ready, setReady] = useState(false);
   const [device, setDevice] = useState<DeviceBusiness | null>(null);
   const [mode, setMode] = useState<"pin" | "email">("email");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
+  const [capsLock, setCapsLock] = useState(false);
+  const [showForgot, setShowForgot] = useState(false);
   const [pin, setPin] = useState("");
+  /** Naik tiap PIN salah → titik-titik digetarkan ulang. */
+  const [shake, setShake] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
+  const pinRef = useRef("");
 
-  // Perangkat yang sudah pernah login email → langsung tawarkan PIN.
+  // Sudah masuk → langsung ke aplikasi. Perangkat yang dikenal → tawarkan PIN.
   useEffect(() => {
+    if (getToken()) {
+      router.replace(next);
+      return;
+    }
     const known = getDeviceBusiness();
     setDevice(known);
-    if (known) setMode("pin");
+    if (known && !params.get("email")) setMode("pin");
+    setEmail(params.get("email") ?? getLastEmail());
+    setReady(true);
+    // Hanya saat halaman dibuka.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Email sudah terisi → kursor langsung di password.
+  useEffect(() => {
+    if (!ready || mode !== "email") return;
+    const frame = requestAnimationFrame(() => (email ? passwordRef.current : emailRef.current)?.focus());
+    return () => cancelAnimationFrame(frame);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, mode]);
 
   async function handleEmailSubmit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    const errors: typeof fieldErrors = {};
+    if (!email.trim()) errors.email = "Isi email Anda.";
+    else if (!isValidEmail(email)) errors.email = "Format email belum benar, mis. nama@usaha.com.";
+    if (!password) errors.password = "Isi password Anda.";
+    setFieldErrors(errors);
+    if (errors.email) return emailRef.current?.focus();
+    if (errors.password) return passwordRef.current?.focus();
+
     setLoading(true);
     try {
-      const result = await apiClient.post<LoginResponse>("/auth/login", { email, password }, { auth: false });
+      const result = await apiClient.post<LoginResponse>(
+        "/auth/login",
+        { email: email.trim(), password },
+        { auth: false },
+      );
       saveAuth(result.accessToken, result.user);
+      setLastEmail(email);
       await rememberDeviceBusiness();
-      router.replace("/transactions");
+      router.replace(next);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Gagal login. Coba lagi.");
-    } finally {
+      setError(err instanceof ApiError ? err.message : "Gagal masuk. Periksa koneksi, lalu coba lagi.");
+      setPassword("");
+      passwordRef.current?.focus();
       setLoading(false);
     }
   }
 
   const submitPin = useCallback(
     async (value: string) => {
-      if (!device || value.length < 4) return;
+      if (!device || value.length < PIN_MIN) return;
       setError(null);
       setLoading(true);
       try {
@@ -68,41 +122,55 @@ export default function LoginPage() {
           { auth: false },
         );
         saveAuth(result.accessToken, result.user);
-        router.replace("/transactions");
+        router.replace(next);
       } catch (err) {
+        pinRef.current = "";
         setPin("");
-        setError(err instanceof ApiError ? err.message : "Gagal login. Coba lagi.");
-      } finally {
+        setShake((n) => n + 1);
+        setError(err instanceof ApiError ? err.message : "Gagal masuk. Periksa koneksi, lalu coba lagi.");
         setLoading(false);
       }
     },
-    [device, router],
+    [device, router, next],
   );
 
   const pressDigit = useCallback(
     (digit: string) => {
+      if (pinRef.current.length >= PIN_MAX) return;
+      const value = pinRef.current + digit;
+      pinRef.current = value;
       setError(null);
-      setPin((p) => (p.length < PIN_MAX ? p + digit : p));
+      setPin(value);
+      // PIN paling panjang 6 digit — digit ke-6 langsung dicoba.
+      if (value.length === PIN_MAX) void submitPin(value);
     },
-    [],
+    [submitPin],
   );
+
+  const backspace = useCallback(() => {
+    pinRef.current = pinRef.current.slice(0, -1);
+    setPin(pinRef.current);
+  }, []);
 
   // Keyboard fisik: angka, Backspace, Enter (kasir dengan keyboard/scanner).
   useEffect(() => {
-    if (mode !== "pin") return;
+    if (mode !== "pin" || !device) return;
     function onKey(e: KeyboardEvent) {
       if (loading) return;
       if (/^\d$/.test(e.key)) pressDigit(e.key);
-      else if (e.key === "Backspace") setPin((p) => p.slice(0, -1));
-      else if (e.key === "Enter") void submitPin(pin);
+      else if (e.key === "Backspace") backspace();
+      else if (e.key === "Enter") void submitPin(pinRef.current);
     }
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [mode, loading, pin, pressDigit, submitPin]);
+  }, [mode, device, loading, pressDigit, backspace, submitPin]);
 
-  function switchMode(next: "pin" | "email") {
-    setMode(next);
+  function switchMode(value: "pin" | "email") {
+    setMode(value);
     setError(null);
+    setFieldErrors({});
+    setShowForgot(false);
+    pinRef.current = "";
     setPin("");
   }
 
@@ -112,10 +180,79 @@ export default function LoginPage() {
     switchMode("email");
   }
 
+  function checkCaps(e: React.KeyboardEvent<HTMLInputElement>) {
+    setCapsLock(e.getModifierState?.("CapsLock") ?? false);
+  }
+
+  if (!ready) return null;
+
   const pinMode = mode === "pin" && !!device;
+  const notice =
+    reason === "sesi" ? (
+      <AuthNotice>Sesi Anda berakhir. Masuk lagi untuk melanjutkan pekerjaan.</AuthNotice>
+    ) : reason === "keluar" ? (
+      <AuthNotice tone="success">Anda sudah keluar. Sampai jumpa lagi.</AuthNotice>
+    ) : null;
+
+  if (showForgot) {
+    return (
+      <AuthShell
+        notice={notice}
+        title={pinMode ? "Lupa PIN?" : "Lupa password?"}
+        description="Reset lewat email belum tersedia. Ikuti langkah sesuai peran Anda."
+      >
+        <ul className="flex flex-col gap-4 text-sm">
+          {pinMode ? (
+            <>
+              <li>
+                <p className="font-medium">Masuk dengan email</p>
+                <p className="text-muted-foreground">
+                  PIN hanya cara cepat. Pilih tab Email dan masuk dengan email & password akun Anda.
+                </p>
+              </li>
+              <li>
+                <p className="font-medium">Minta PIN baru</p>
+                <p className="text-muted-foreground">
+                  Pemilik atau admin bisa mengganti PIN Anda di Pengaturan → Pengguna & Izin → Ganti PIN.
+                </p>
+              </li>
+            </>
+          ) : (
+            <>
+              <li>
+                <p className="font-medium">Karyawan (kasir, staf, manajer)</p>
+                <p className="text-muted-foreground">
+                  Minta pemilik atau admin mengganti password Anda di Pengaturan → Pengguna & Izin, lalu masuk dengan
+                  password baru.
+                </p>
+              </li>
+              <li>
+                <p className="font-medium">Pemilik usaha</p>
+                <p className="text-muted-foreground">
+                  Bila ada admin di usaha Anda, admin bisa membantu. Bila tidak, hubungi pihak yang memasang BisnisMu
+                  untuk usaha Anda.
+                </p>
+              </li>
+            </>
+          )}
+        </ul>
+        <Button
+          variant="outline"
+          className="h-11 w-full"
+          onClick={() => {
+            setShowForgot(false);
+            if (pinMode) switchMode("email");
+          }}
+        >
+          <ArrowLeft className="h-4 w-4" /> {pinMode ? "Masuk dengan email" : "Kembali ke halaman masuk"}
+        </Button>
+      </AuthShell>
+    );
+  }
 
   return (
     <AuthShell
+      notice={notice}
       title={device ? device.name : "Masuk ke BisnisMu"}
       description={pinMode ? "Masukkan PIN kasir Anda" : "Masuk dengan email dan password"}
       footer={
@@ -130,14 +267,14 @@ export default function LoginPage() {
           <>
             Belum punya akun usaha?{" "}
             <Link href="/register" className="font-medium text-primary hover:underline">
-              Daftar
+              Daftarkan usaha
             </Link>
           </>
         )
       }
     >
       {device && (
-        <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1" role="tablist" aria-label="Cara masuk">
+        <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1" role="tablist" aria-label="Cara masuk">
           {(
             [
               ["pin", "PIN kasir"],
@@ -151,8 +288,8 @@ export default function LoginPage() {
               aria-selected={mode === value}
               onClick={() => switchMode(value)}
               className={cn(
-                "h-9 rounded-md text-sm font-medium transition-colors",
-                mode === value ? "bg-card text-foreground" : "text-muted-foreground hover:text-foreground",
+                "h-9 rounded-lg text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                mode === value ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
               )}
             >
               {label}
@@ -163,13 +300,24 @@ export default function LoginPage() {
 
       {pinMode ? (
         <div className="flex flex-col gap-5">
-          <div className="flex justify-center gap-3" aria-label={`${pin.length} digit PIN diisi`} role="status">
+          <div
+            key={shake}
+            className={cn("flex justify-center gap-3", shake > 0 && "pin-shake")}
+            aria-label={`${pin.length} dari ${PIN_MAX} digit PIN diisi`}
+            role="status"
+          >
             {Array.from({ length: PIN_MAX }, (_, i) => (
               <span
                 key={i}
                 className={cn(
-                  "h-3 w-3 rounded-full border-2 transition-colors",
-                  i < pin.length ? "border-primary bg-primary" : i < 4 ? "border-primary/50" : "border-border",
+                  "h-3.5 w-3.5 rounded-full border-2 transition-colors",
+                  i < pin.length
+                    ? error
+                      ? "border-destructive bg-destructive"
+                      : "border-primary bg-primary"
+                    : i < PIN_MIN
+                      ? "border-primary/50"
+                      : "border-border",
                 )}
               />
             ))}
@@ -179,50 +327,86 @@ export default function LoginPage() {
             {KEYS.map((k) => (
               <PinKey key={k} label={k} disabled={loading} onPress={() => pressDigit(k)} />
             ))}
-            <PinKey label="Hapus" disabled={loading || pin.length === 0} onPress={() => setPin((p) => p.slice(0, -1))}>
+            <PinKey label="Hapus satu digit" disabled={loading || pin.length === 0} onPress={backspace}>
               <Delete className="h-5 w-5" />
             </PinKey>
             <PinKey label="0" disabled={loading} onPress={() => pressDigit("0")} />
             <button
               type="button"
-              disabled={loading || pin.length < 4}
-              onClick={() => submitPin(pin)}
-              className="h-14 rounded-lg bg-primary text-base font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:opacity-50"
+              disabled={loading || pin.length < PIN_MIN}
+              onClick={() => void submitPin(pin)}
+              className="h-14 rounded-xl bg-primary text-base font-semibold text-primary-foreground transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             >
-              {loading ? "..." : "Masuk"}
+              {loading ? "Memeriksa…" : "Masuk"}
             </button>
           </div>
           <p className="text-center text-xs text-muted-foreground">
-            Belum punya PIN? Minta pemilik mengaturnya di Pengaturan → Pengguna.
+            PIN 4–6 digit. Bisa juga diketik dengan keyboard.{" "}
+            <button type="button" onClick={() => setShowForgot(true)} className="font-medium text-primary hover:underline">
+              Lupa PIN?
+            </button>
           </p>
         </div>
       ) : (
-        <form onSubmit={handleEmailSubmit} className="flex flex-col gap-4">
+        <form noValidate onSubmit={handleEmailSubmit} className="flex flex-col gap-4">
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="email">Email</Label>
             <Input
+              ref={emailRef}
               id="email"
               type="email"
-              required
-              autoFocus
               autoComplete="email"
               inputMode="email"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
               placeholder="nama@usaha.com"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              className="h-11"
+              aria-invalid={!!fieldErrors.email}
+              aria-describedby={fieldErrors.email ? "email-error" : undefined}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                setFieldErrors((f) => ({ ...f, email: undefined }));
+              }}
+              className={cn("h-11", fieldErrors.email && "border-destructive")}
             />
+            <FieldError id="email-error" message={fieldErrors.email} />
           </div>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor="password">Password</Label>
+            <div className="flex items-baseline justify-between gap-3">
+              <Label htmlFor="password">Password</Label>
+              <button
+                type="button"
+                onClick={() => setShowForgot(true)}
+                className="text-xs font-medium text-primary hover:underline"
+              >
+                Lupa password?
+              </button>
+            </div>
             <PasswordInput
+              ref={passwordRef}
               id="password"
-              required
               autoComplete="current-password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="h-11"
+              aria-invalid={!!fieldErrors.password}
+              aria-describedby={
+                [fieldErrors.password && "password-error", capsLock && "caps-lock"].filter(Boolean).join(" ") || undefined
+              }
+              onKeyDown={checkCaps}
+              onKeyUp={checkCaps}
+              onBlur={() => setCapsLock(false)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                setFieldErrors((f) => ({ ...f, password: undefined }));
+              }}
+              className={cn("h-11", fieldErrors.password && "border-destructive")}
             />
+            <FieldError id="password-error" message={fieldErrors.password} />
+            {capsLock && (
+              <p id="caps-lock" className="text-xs text-warning">
+                Caps Lock menyala — password membedakan huruf besar dan kecil.
+              </p>
+            )}
           </div>
           <FormError message={error} />
           <Button type="submit" disabled={loading} className="mt-1 h-11 w-full">
@@ -251,7 +435,7 @@ function PinKey({
       aria-label={label}
       disabled={disabled}
       onClick={onPress}
-      className="flex h-14 items-center justify-center rounded-lg border border-border bg-card text-xl font-semibold transition-colors hover:bg-muted active:bg-muted disabled:opacity-40"
+      className="flex h-14 items-center justify-center rounded-xl border border-border bg-card text-xl font-semibold transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-muted disabled:opacity-40"
     >
       {children ?? label}
     </button>

@@ -163,7 +163,23 @@
   }
 }
 
+/* PIN salah: titik-titik bergetar sebentar ke kiri-kanan. */
+@keyframes pin-shake {
+  20%,
+  60% {
+    transform: translateX(-6px);
+  }
+  40%,
+  80% {
+    transform: translateX(6px);
+  }
+}
+
 @layer components {
+  .pin-shake {
+    animation: pin-shake 360ms ease-in-out;
+  }
+
   .modal-backdrop {
     animation: modal-fade 180ms ease-out;
   }
@@ -186,7 +202,8 @@
     .modal-backdrop,
     .modal-panel,
     .dropdown-pop,
-    .tooltip-pop {
+    .tooltip-pop,
+    .pin-shake {
       animation: none;
     }
   }

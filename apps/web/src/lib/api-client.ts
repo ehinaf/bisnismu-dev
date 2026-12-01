@@ -1,4 +1,5 @@
 import { clearAuth, getToken, saveToken } from "./auth";
+import { currentPath, loginHref } from "./auth-redirect";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
 
@@ -73,7 +74,8 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     // Refresh gagal → sesi benar-benar habis. Bersihkan & arahkan ke login.
     clearAuth();
     if (typeof window !== "undefined" && !window.location.pathname.startsWith("/login")) {
-      window.location.href = "/login";
+      // Beri tahu alasannya dan kembalikan ke halaman ini setelah masuk lagi.
+      window.location.href = loginHref({ reason: "sesi", next: currentPath() });
     }
   }
 

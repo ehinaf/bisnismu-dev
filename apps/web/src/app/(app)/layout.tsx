@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { getToken } from "@/lib/auth";
+import { currentPath, loginHref } from "@/lib/auth-redirect";
 import { apiClient } from "@/lib/api-client";
 import { useOutletStore } from "@/lib/stores/outlet-store";
 import { useOpenOrdersCount } from "@/lib/hooks/use-open-orders-count";
@@ -31,7 +32,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!getToken()) {
-      router.replace("/login");
+      router.replace(loginHref({ next: currentPath() }));
       return;
     }
     setReady(true);

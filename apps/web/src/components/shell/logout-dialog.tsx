@@ -11,6 +11,7 @@ import { useCashdrawer } from "@/lib/hooks/use-cashdrawer";
 import { useCartStore } from "@/lib/stores/cart-store";
 import { formatQuantity } from "@/lib/stock";
 import { initials, ROLE_LABELS } from "@/components/shell/sidebar";
+import { loginHref } from "@/lib/auth-redirect";
 
 /**
  * Konfirmasi keluar (dipakai sidebar & menu akun di topbar). Mengingatkan hal
@@ -42,7 +43,7 @@ export function LogoutDialog({
     try {
       await logout();
       clearAll();
-      router.replace("/login");
+      router.replace(loginHref({ reason: "keluar" }));
     } finally {
       setBusy(false);
     }
