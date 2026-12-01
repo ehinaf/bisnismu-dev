@@ -1,8 +1,10 @@
 import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
-import { APP_GUARD } from "@nestjs/core";
+import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from "@nestjs/core";
 import { PrismaModule } from "./prisma/prisma.module";
+import { PrismaExceptionFilter } from "./common/filters/prisma-exception.filter";
+import { HideCostInterceptor } from "./common/interceptors/hide-cost.interceptor";
 import { AuthModule } from "./modules/auth/auth.module";
 import { TenantModule } from "./modules/tenant/tenant.module";
 import { SalesModule } from "./modules/sales/sales.module";
@@ -47,6 +49,12 @@ import { CommissionModule } from "./modules/commission/commission.module";
     BookingModule,
     CommissionModule,
   ],
-  providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],
+  providers: [
+    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    // Harga modal disembunyikan dari kasir/staf di semua endpoint.
+    { provide: APP_INTERCEPTOR, useClass: HideCostInterceptor },
+    // Data ganda / referensi salah → 4xx berbahasa Indonesia, bukan 500.
+    { provide: APP_FILTER, useClass: PrismaExceptionFilter },
+  ],
 })
 export class AppModule {}
