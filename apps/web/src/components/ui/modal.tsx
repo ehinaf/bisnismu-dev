@@ -19,6 +19,7 @@ export function Modal({
   children,
   className,
   bodyClassName,
+  dismissible = true,
 }: {
   open: boolean;
   onClose: () => void;
@@ -28,6 +29,8 @@ export function Modal({
   children: React.ReactNode;
   className?: string;
   bodyClassName?: string;
+  /** false = sedang memproses: tombol tutup hilang, Escape & klik latar diabaikan. */
+  dismissible?: boolean;
 }) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
@@ -65,6 +68,12 @@ export function Modal({
     };
   }, [open]);
 
+  // Isi yang sedang terfokus biasanya hilang saat modal dikunci — pindahkan fokus
+  // ke panel supaya Tab tetap terjebak di dalam modal.
+  useEffect(() => {
+    if (open && !dismissible) panelRef.current?.focus();
+  }, [open, dismissible]);
+
   if (!open) return null;
 
   // Escape & Tab ditangani di panel (bukan document) supaya modal bertumpuk
@@ -72,7 +81,7 @@ export function Modal({
   function handleKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
     if (e.key === "Escape") {
       e.stopPropagation();
-      onClose();
+      if (dismissible) onClose();
       return;
     }
     if (e.key !== "Tab" || !panelRef.current) return;
@@ -96,7 +105,12 @@ export function Modal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4">
-      <div className="modal-backdrop absolute inset-0 bg-slate-950/45 backdrop-blur-[2px]" onClick={onClose} />
+      <div
+        className="modal-backdrop absolute inset-0 bg-slate-950/45 backdrop-blur-[2px]"
+        onClick={dismissible ? onClose : undefined}
+        // Klik latar saat terkunci tidak boleh melempar fokus keluar modal.
+        onMouseDown={dismissible ? undefined : (e) => e.preventDefault()}
+      />
       <div
         ref={panelRef}
         role="dialog"
@@ -116,14 +130,16 @@ export function Modal({
             </h2>
             {description && <p className="mt-1 truncate text-sm text-muted-foreground">{description}</p>}
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Tutup"
-            className="-mr-1.5 -mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <X className="h-5 w-5" />
-          </button>
+          {dismissible && (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Tutup"
+              className="-mr-1.5 -mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          )}
         </header>
         <div className={cn("min-h-0 flex-1 overflow-y-auto overscroll-contain p-5", bodyClassName)}>{children}</div>
       </div>

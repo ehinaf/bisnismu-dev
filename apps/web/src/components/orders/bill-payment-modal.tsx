@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { Modal } from "@/components/ui/modal";
 import { MoneyInput } from "@/components/ui/money-input";
+import { CheckoutProgress, type CheckoutState } from "@/components/pos/checkout-progress";
 import { CustomerPickerModal } from "@/components/pos/customer-picker-modal";
 import { DiscountLines } from "@/components/pos/discount-lines";
 import { MethodTile, QuickCash } from "@/components/pos/payment-panel";
@@ -73,7 +74,9 @@ export function BillPaymentModal({
   const [voucherCode, setVoucherCode] = useState<string | null>(null);
   const [voucherOpen, setVoucherOpen] = useState(false);
   const [points, setPoints] = useState(0);
-  const [submitting, setSubmitting] = useState(false);
+  // Terisi sejak "Bayar" ditekan sampai halaman struk terbuka.
+  const [checkout, setCheckout] = useState<CheckoutState | null>(null);
+  const submitting = checkout !== null;
   const [error, setError] = useState<string | null>(null);
   // Pengerja yang dipilih sekarang untuk baris yang ditahan tanpa pengerja.
   const [staff, setStaff] = useState<Record<string, string | null>>({});
@@ -195,10 +198,11 @@ export function BillPaymentModal({
 
   async function submit(action: BillPayAction) {
     if (!canSubmit) return;
-    setSubmitting(true);
+    setCheckout({ status: "saving", total: quote?.total ?? null });
     setError(null);
     try {
-      const result = await apiClient.post<{ transaction: { id: string } }>(`/transactions/${bill.id}/close`, {
+      type CloseResponse = { transaction: { id: string; total: string; change_due: string } };
+      const result = await apiClient.post<CloseResponse>(`/transactions/${bill.id}/close`, {
         customer_id: pickedId,
         voucher_code: voucherCode ?? undefined,
         loyalty_points_to_redeem: points > 0 ? points : undefined,
@@ -207,10 +211,11 @@ export function BillPaymentModal({
           .map((p) => ({ payment_channel_id: p.payment_channel_id, amount: p.amount, is_receivable: p.is_receivable })),
         item_staff: staffLines.flatMap((line) => (line.served_by ? [{ item_id: line.key, staff_id: line.served_by }] : [])),
       });
+      setCheckout({ status: "saved", total: result.transaction.total, change: result.transaction.change_due });
       onPaid(result.transaction.id, action);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal menutup & membayar order.");
-      setSubmitting(false);
+      setCheckout(null);
     }
   }
 
@@ -221,7 +226,7 @@ export function BillPaymentModal({
     function onKey(e: KeyboardEvent) {
       if (e.key !== "F9" && e.key !== "F5") return;
       e.preventDefault();
-      if (voucherOpen || pickerOpen) return;
+      if (voucherOpen || pickerOpen || submitting) return;
       if (e.key === "F5") setVoucherOpen(true);
       else void submit("save");
     }
@@ -262,13 +267,20 @@ export function BillPaymentModal({
     <>
       <Modal
         open={open}
-        onClose={() => !submitting && onClose()}
+        onClose={onClose}
         title="Pembayaran"
-        description={[title, `${billItemCount(bill)} barang`, customer ? customer.name : "Pelanggan umum"].join(" · ")}
+        description={
+          checkout
+            ? undefined
+            : [title, `${billItemCount(bill)} barang`, customer ? customer.name : "Pelanggan umum"].join(" · ")
+        }
+        dismissible={!submitting}
         className="sm:max-w-lg md:h-[min(48rem,calc(100dvh-2rem))] md:max-h-[calc(100dvh-2rem)] md:max-w-4xl"
         bodyClassName="p-0 md:overflow-hidden"
       >
-        <div className="flex min-h-0 flex-col md:h-full md:flex-row">
+        {checkout && <CheckoutProgress state={checkout} />}
+        {/* Disembunyikan, bukan dilepas: bila gagal, isian pembayaran kembali apa adanya. */}
+        <div className={checkout ? "hidden" : "flex min-h-0 flex-col md:h-full md:flex-row"}>
           {/* Kiri: ringkasan order */}
           <aside className="hidden min-h-0 flex-col border-r border-border bg-muted/40 md:flex md:w-[42%]">
             <div className="flex items-center justify-between px-5 pb-2 pt-4">
@@ -490,17 +502,11 @@ export function BillPaymentModal({
                 onClick={() => void submit("save")}
                 className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 text-base font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
               >
-                {submitting ? (
-                  "Memproses..."
-                ) : (
-                  <>
-                    <CircleCheck className="h-5 w-5" />
-                    Bayar &amp; Tutup Order
-                    <Kbd className="hidden border-primary-foreground/30 bg-primary-foreground/10 text-primary-foreground md:inline-flex">
-                      F9
-                    </Kbd>
-                  </>
-                )}
+                <CircleCheck className="h-5 w-5" />
+                Bayar &amp; Tutup Order
+                <Kbd className="hidden border-primary-foreground/30 bg-primary-foreground/10 text-primary-foreground md:inline-flex">
+                  F9
+                </Kbd>
               </button>
               <div className="grid grid-cols-2 gap-2">
                 <Button variant="outline" className="h-10 rounded-xl" disabled={!canSubmit} onClick={() => void submit("print")}>

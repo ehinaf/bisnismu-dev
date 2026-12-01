@@ -580,17 +580,11 @@ export function PaymentPanel({
             onClick={() => onSubmit("save")}
             className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 text-base font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {submitting ? (
-              "Memproses..."
-            ) : (
-              <>
-                <CircleCheck className="h-5 w-5" />
-                Simpan Transaksi
-                <Kbd className="hidden border-primary-foreground/30 bg-primary-foreground/10 text-primary-foreground md:inline-flex">
-                  F9
-                </Kbd>
-              </>
-            )}
+            <CircleCheck className="h-5 w-5" />
+            Simpan Transaksi
+            <Kbd className="hidden border-primary-foreground/30 bg-primary-foreground/10 text-primary-foreground md:inline-flex">
+              F9
+            </Kbd>
           </button>
           <div className="grid grid-cols-2 gap-2">
             <Button

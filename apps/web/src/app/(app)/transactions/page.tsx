@@ -11,6 +11,7 @@ import { CategoryChips } from "@/components/pos/category-chips";
 import { OpenShiftDialog } from "@/components/shell/shift-dialogs";
 import { PosCart } from "@/components/pos/pos-cart";
 import { PaymentPanel } from "@/components/pos/payment-panel";
+import { CheckoutProgress, type CheckoutState } from "@/components/pos/checkout-progress";
 import { PosActionBar } from "@/components/pos/pos-action-bar";
 import { CustomerPickerModal, type CustomerPickerMode } from "@/components/pos/customer-picker-modal";
 import { CustomerCard } from "@/components/pos/customer-card";
@@ -35,7 +36,7 @@ import { stockTotals, tileStock } from "@/lib/pos-stock";
 const PAGE_SIZE = 24;
 
 interface CreateTransactionResponse {
-  transaction: { id: string };
+  transaction: { id: string; total: string; change_due: string };
   receipt_url: string;
 }
 
@@ -85,7 +86,9 @@ export default function TransactionsPage() {
   const [scannedVariantId, setScannedVariantId] = useState<string | null>(null);
   const [taxPopoverOpen, setTaxPopoverOpen] = useState(false);
 
-  const [submitting, setSubmitting] = useState(false);
+  // Terisi sejak "Simpan Transaksi" ditekan sampai halaman struk terbuka.
+  const [checkout, setCheckout] = useState<CheckoutState | null>(null);
+  const submitting = checkout !== null;
   const [holding, setHolding] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -244,7 +247,7 @@ export default function TransactionsPage() {
   const canTransact = items.length > 0 && !!activeOutletId;
 
   async function handleHoldOrder() {
-    if (!activeOutletId) return;
+    if (!activeOutletId || submitting) return;
     if (items.length === 0) {
       toast.info("Keranjang masih kosong — tidak ada order yang bisa ditahan.");
       return;
@@ -275,7 +278,8 @@ export default function TransactionsPage() {
 
   const handleSubmit = useCallback(
     async (action: "save" | "print" | "wa") => {
-      if (!activeOutletId || items.length === 0) return;
+      // submitting: F9 ditekan lagi saat transaksi masih disimpan.
+      if (!activeOutletId || items.length === 0 || submitting) return;
       // Baris Rp 0 wajar sebagai keadaan sementara (mis. metode kedua ditambah
       // setelah tagihan tertutup) — tidak dikirim, server menolak nominal 0.
       const filledPayments = payments.filter((p) => p.amount > 0);
@@ -284,7 +288,7 @@ export default function TransactionsPage() {
         toast.info(payments.length === 0 ? "Pilih metode pembayaran dulu." : "Isi nominal pembayaran dulu.");
         return;
       }
-      setSubmitting(true);
+      setCheckout({ status: "saving", total: quote?.total ?? null });
       setSubmitError(null);
       try {
         const result = await apiClient.post<CreateTransactionResponse>("/transactions", {
@@ -304,15 +308,17 @@ export default function TransactionsPage() {
             is_receivable: p.is_receivable,
           })),
         });
+        // Status "saved" dipasang bersamaan dengan keranjang dikosongkan dan
+        // dibiarkan sampai halaman berganti ke struk.
+        setCheckout({ status: "saved", total: result.transaction.total, change: result.transaction.change_due });
         clearAll();
-        await refreshOpenOrders();
+        void refreshOpenOrders();
         // paid=1 → layar "Pembayaran berhasil" (kembalian besar + Transaksi baru).
         const extra = action === "print" ? "&print=1" : action === "wa" ? "&share=wa" : "";
         router.push(`/receipt/${result.transaction.id}?paid=1${extra}`);
       } catch (err) {
         setSubmitError(err instanceof ApiError ? err.message : "Gagal menyimpan transaksi.");
-      } finally {
-        setSubmitting(false);
+        setCheckout(null);
       }
     },
     [
@@ -325,6 +331,8 @@ export default function TransactionsPage() {
       voucherCode,
       loyaltyPointsToRedeem,
       booking,
+      quote,
+      submitting,
       clearAll,
       ensureClientRef,
       refreshOpenOrders,
@@ -334,7 +342,10 @@ export default function TransactionsPage() {
 
   usePosHotkeys({
     enabled: !customerModalOpen && !tableModalOpen && !voucherModalOpen && !optionsItem,
-    onVoucher: () => setVoucherModalOpen(true),
+    // Selama menyimpan, tombol fungsi tetap ditangkap (F5 tidak memuat ulang) tapi tanpa aksi.
+    onVoucher: () => {
+      if (!submitting) setVoucherModalOpen(true);
+    },
     onTax: () => setTaxPopoverOpen((v) => !v),
     onHoldOrder: handleHoldOrder,
     // F9: buka panel Bayar; di dalam panel Bayar, F9 menyimpan transaksi.
@@ -578,15 +589,23 @@ export default function TransactionsPage() {
         open={payOpen}
         onClose={() => setPayOpen(false)}
         title="Pembayaran"
-        description={[
-          `${itemCount} barang`,
-          customer ? customer.name : "Pelanggan umum",
-          ...(table ? [table.name] : []),
-        ].join(" · ")}
+        // Keranjang sudah kosong saat status "saved" — keterangannya disembunyikan.
+        description={
+          checkout
+            ? undefined
+            : [`${itemCount} barang`, customer ? customer.name : "Pelanggan umum", ...(table ? [table.name] : [])].join(
+                " · ",
+              )
+        }
+        dismissible={!submitting}
         className="sm:max-w-lg md:h-[min(48rem,calc(100dvh-2rem))] md:max-h-[calc(100dvh-2rem)] md:max-w-4xl"
         bodyClassName="p-0 md:overflow-hidden"
       >
-        <PaymentPanel section="payment" {...paymentProps} />
+        {checkout && <CheckoutProgress state={checkout} />}
+        {/* Disembunyikan, bukan dilepas: bila gagal, isian pembayaran kembali apa adanya. */}
+        <div className={checkout ? "hidden" : "contents"}>
+          <PaymentPanel section="payment" {...paymentProps} />
+        </div>
       </Modal>
       <OpenShiftDialog open={shiftDialogOpen} onClose={() => setShiftDialogOpen(false)} />
 
