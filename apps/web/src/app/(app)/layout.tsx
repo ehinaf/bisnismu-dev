@@ -13,6 +13,7 @@ import { useSidebarStore } from "@/lib/stores/sidebar-store";
 import { Sidebar, SIDEBAR_TRANSITION } from "@/components/shell/sidebar";
 import { Topbar } from "@/components/shell/topbar";
 import { MobileSidebar } from "@/components/shell/mobile-sidebar";
+import { ConnectionBanner } from "@/components/shell/connection-banner";
 import { cn } from "@/lib/utils";
 import type { Outlet } from "@/lib/types";
 
@@ -71,6 +72,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
       />
       <div className="flex min-h-screen flex-col">
         <Topbar onOpenMenu={() => setMenuOpen(true)} />
+        <ConnectionBanner />
         <main className="flex flex-1 flex-col">{children}</main>
       </div>
     </div>

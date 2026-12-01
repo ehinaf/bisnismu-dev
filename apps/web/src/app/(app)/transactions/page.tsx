@@ -18,7 +18,7 @@ import { CustomerCard } from "@/components/pos/customer-card";
 import { TablePickerModal } from "@/components/pos/table-picker-modal";
 import { VoucherModal } from "@/components/pos/voucher-modal";
 import { ItemOptionsModal, needsOptions } from "@/components/pos/item-options-modal";
-import { apiClient, ApiError } from "@/lib/api-client";
+import { apiClient, ApiError, isConnectionError } from "@/lib/api-client";
 import { formatCurrency } from "@/lib/format";
 import { usePosHotkeys } from "@/lib/hooks/use-pos-hotkeys";
 import { useCheckoutQuote } from "@/lib/hooks/use-checkout-quote";
@@ -317,7 +317,13 @@ export default function TransactionsPage() {
         const extra = action === "print" ? "&print=1" : action === "wa" ? "&share=wa" : "";
         router.push(`/receipt/${result.transaction.id}?paid=1${extra}`);
       } catch (err) {
-        setSubmitError(err instanceof ApiError ? err.message : "Gagal menyimpan transaksi.");
+        setSubmitError(
+          isConnectionError(err)
+            ? "Koneksi terputus saat menyimpan, jadi belum pasti tersimpan. Tekan Simpan lagi setelah tersambung — transaksi tidak akan tercatat ganda."
+            : err instanceof ApiError
+              ? err.message
+              : "Gagal menyimpan transaksi.",
+        );
         setCheckout(null);
       }
     },

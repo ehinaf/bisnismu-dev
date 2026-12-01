@@ -1,5 +1,6 @@
 import { clearAuth, getToken, saveToken } from "./auth";
 import { currentPath, loginHref } from "./auth-redirect";
+import { markServerReachable } from "./stores/connection-store";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001";
 
@@ -11,6 +12,36 @@ export class ApiError extends Error {
     super(message);
     this.name = "ApiError";
   }
+}
+
+/** Status 0 = permintaan tidak sampai/tidak terjawab (internet putus, server mati). */
+export const NETWORK_ERROR_STATUS = 0;
+const NETWORK_MESSAGE = "Tidak ada koneksi ke server. Periksa internet, lalu coba lagi.";
+const SERVER_DOWN_MESSAGE = "Server BisnisMu sedang tidak bisa dihubungi. Tunggu sebentar, lalu coba lagi.";
+// Dari proxy (Caddy/Next) saat API mati atau sedang dimulai ulang.
+const GATEWAY_STATUSES = new Set([502, 503, 504]);
+
+/** Ada masalah jaringan/server (bukan penolakan aturan): aman dicoba lagi nanti. */
+export const isConnectionError = (err: unknown) =>
+  err instanceof ApiError && (err.status === NETWORK_ERROR_STATUS || GATEWAY_STATUSES.has(err.status));
+
+/** fetch yang mencatat status koneksi; gagal jaringan → ApiError(0) berpesan jelas. */
+async function send(url: string, init: RequestInit): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetch(url, init);
+  } catch (err) {
+    // Dibatalkan sengaja (AbortController) bukan masalah koneksi.
+    if (err instanceof DOMException && err.name === "AbortError") throw err;
+    markServerReachable(false);
+    throw new ApiError(NETWORK_ERROR_STATUS, NETWORK_MESSAGE);
+  }
+  if (GATEWAY_STATUSES.has(res.status)) {
+    markServerReachable(false);
+    throw new ApiError(res.status, SERVER_DOWN_MESSAGE);
+  }
+  markServerReachable(true);
+  return res;
 }
 
 interface RequestOptions {
@@ -28,7 +59,7 @@ async function refreshAccessToken(): Promise<string | null> {
   if (!refreshPromise) {
     refreshPromise = (async () => {
       try {
-        const res = await fetch(`${API_BASE_URL}/auth/refresh`, {
+        const res = await send(`${API_BASE_URL}/auth/refresh`, {
           method: "POST",
           credentials: "include", // kirim cookie refresh httpOnly
         });
@@ -37,7 +68,10 @@ async function refreshAccessToken(): Promise<string | null> {
         if (!data.accessToken) return null;
         saveToken(data.accessToken);
         return data.accessToken;
-      } catch {
+      } catch (err) {
+        // Server tak terjangkau ≠ sesi habis: teruskan galat koneksi supaya
+        // pengguna tidak dikeluarkan hanya karena internet putus sesaat.
+        if (isConnectionError(err)) throw err;
         return null;
       } finally {
         refreshPromise = null;
@@ -58,7 +92,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
     if (token) headers.Authorization = `Bearer ${token}`;
   }
 
-  const res = await fetch(`${API_BASE_URL}${path}`, {
+  const res = await send(`${API_BASE_URL}${path}`, {
     method,
     headers,
     body: isForm ? (body as FormData) : body ? JSON.stringify(body) : undefined,
@@ -80,7 +114,14 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
   }
 
   const text = await res.text();
-  const data = text ? JSON.parse(text) : undefined;
+  let data: { message?: string | string[] } | undefined;
+  try {
+    data = text ? JSON.parse(text) : undefined;
+  } catch {
+    // Halaman galat HTML/teks dari proxy, bukan JSON API.
+    if (!res.ok) throw new ApiError(res.status, res.statusText || "Server mengembalikan galat.");
+    throw new ApiError(res.status, "Jawaban server tidak bisa dibaca.");
+  }
 
   if (!res.ok) {
     const message = Array.isArray(data?.message) ? data.message.join(", ") : (data?.message ?? res.statusText);
@@ -92,7 +133,7 @@ async function request<T>(path: string, options: RequestOptions = {}): Promise<T
 
 async function download(path: string, retried = false): Promise<Blob> {
   const token = getToken();
-  const res = await fetch(`${API_BASE_URL}${path}`, {
+  const res = await send(`${API_BASE_URL}${path}`, {
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
     credentials: "include",
   });
@@ -121,4 +162,13 @@ export const apiClient = {
   delete: <T>(path: string) => request<T>(path, { method: "DELETE" }),
   upload: <T>(path: string, form: FormData) => request<T>(path, { method: "POST", body: form }),
   download,
+  /** Cek server hidup (GET /health) tanpa login; juga memperbarui status koneksi. */
+  ping: async (): Promise<boolean> => {
+    try {
+      const res = await send(`${API_BASE_URL}/health`, { cache: "no-store" });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  },
 };

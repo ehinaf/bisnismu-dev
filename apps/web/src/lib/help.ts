@@ -447,6 +447,18 @@ export function guidesFor(ctx: HelpContext): HelpGuide[] {
       when: isManager,
     },
 
+    {
+      id: "pasang-aplikasi",
+      topic: "pengaturan",
+      title: "Memasang BisnisMu di tablet atau HP kasir",
+      steps: [
+        "Buka BisnisMu di Chrome (Android/Windows) atau Safari (iPad/iPhone) memakai alamat https usaha Anda.",
+        "Chrome: menu ⋮ → Instal aplikasi / Tambahkan ke layar utama. Safari: tombol Bagikan → Tambahkan ke Layar Utama.",
+        "Buka dari ikon BisnisMu di layar utama — tampil layar penuh tanpa bilah alamat.",
+      ],
+      note: "Bila internet atau server terputus, muncul peringatan kuning di atas layar. Jangan muat ulang halaman selama itu; setelah tersambung tekan Simpan lagi — transaksi tidak akan tercatat ganda.",
+    },
+
     // -------------------------------------------------------------- pengaturan
     {
       id: "atur-usaha",
