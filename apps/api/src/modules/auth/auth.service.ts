@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import {
+  BadRequestException,
   ConflictException,
   HttpException,
   HttpStatus,
@@ -18,6 +19,7 @@ import { RegisterBusinessDto } from "./dto/register-business.dto";
 import { LoginDto } from "./dto/login.dto";
 import { LoginPinDto } from "./dto/login-pin.dto";
 import { SetPinDto } from "./dto/set-pin.dto";
+import { ChangePasswordDto } from "./dto/change-password.dto";
 import { assertPinAvailable, hashPin } from "./pin";
 import { emailEquals, normalizeEmail } from "../../common/utils/email";
 
@@ -272,6 +274,40 @@ export class AuthService {
     if (!refreshToken) return;
     const record = await this.prisma.refreshToken.findUnique({ where: { token_hash: hashToken(refreshToken) } });
     if (record) await this.revokeFamily(record.family_id);
+  }
+
+  /**
+   * Ganti password sendiri (konfirmasi password lama). Semua sesi dicabut —
+   * termasuk yang mungkin dipegang orang lain — lalu perangkat ini diberi sesi
+   * baru supaya tidak ikut keluar. Salah password = 400, bukan 401: 401 dibaca
+   * web sebagai sesi habis.
+   */
+  async changePassword(actor: JwtPayload, dto: ChangePasswordDto, ip: string | null = null): Promise<AuthTokens> {
+    const user = await this.prisma.user.findFirst({
+      where: { id: actor.sub, business_id: actor.business_id, deleted_at: null, is_active: true },
+    });
+    if (!user || !(await argon2.verify(user.password_hash, dto.current_password))) {
+      throw new BadRequestException("Password lama salah");
+    }
+    if (dto.new_password === dto.current_password) {
+      throw new BadRequestException("Password baru harus berbeda dari password lama");
+    }
+
+    const password_hash = await argon2.hash(dto.new_password, { type: argon2.argon2id });
+    await this.prisma.$transaction(async (tx) => {
+      await tx.user.update({ where: { id: user.id }, data: { password_hash } });
+      await tx.refreshToken.updateMany({ where: { user_id: user.id, revoked_at: null }, data: { revoked_at: new Date() } });
+      // Password tidak pernah dicatat — hanya fakta bahwa password diganti.
+      await writeAuditLog(tx, {
+        businessId: actor.business_id,
+        userId: user.id,
+        action: AUDIT_ACTIONS.CHANGE_PASSWORD,
+        entityType: "user",
+        entityId: user.id,
+        ip,
+      });
+    });
+    return this.issueTokens(user);
   }
 
   /**

@@ -6,6 +6,7 @@ import { RegisterBusinessDto } from "./dto/register-business.dto";
 import { LoginDto } from "./dto/login.dto";
 import { LoginPinDto } from "./dto/login-pin.dto";
 import { SetPinDto } from "./dto/set-pin.dto";
+import { ChangePasswordDto } from "./dto/change-password.dto";
 import { CREDENTIAL_THROTTLE } from "./pin";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { RolesGuard } from "../../common/guards/roles.guard";
@@ -86,6 +87,20 @@ export class AuthController {
   @Throttle(CREDENTIAL_THROTTLE)
   setPin(@CurrentUser() user: JwtPayload, @Body() dto: SetPinDto, @Ip() ip: string) {
     return this.authService.setPin(user, dto, ip);
+  }
+
+  @UseGuards(JwtAuthGuard)
+  @Put("password")
+  @Throttle(CREDENTIAL_THROTTLE)
+  async changePassword(
+    @CurrentUser() user: JwtPayload,
+    @Body() dto: ChangePasswordDto,
+    @Ip() ip: string,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    const tokens = await this.authService.changePassword(user, dto, ip);
+    this.setRefreshCookie(res, tokens);
+    return { accessToken: tokens.accessToken };
   }
 
   @UseGuards(JwtAuthGuard)

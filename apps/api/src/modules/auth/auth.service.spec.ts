@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { Test } from "@nestjs/testing";
 import { ConfigService } from "@nestjs/config";
 import { JwtService } from "@nestjs/jwt";
-import { ConflictException, HttpException, HttpStatus, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, ConflictException, HttpException, HttpStatus, UnauthorizedException } from "@nestjs/common";
 import * as argon2 from "argon2";
 import { AuthService, PIN_LOCK_MS, PIN_MAX_ATTEMPTS, REFRESH_ROTATION_GRACE_MS } from "./auth.service";
 import { PrismaService } from "../../prisma/prisma.service";
@@ -379,6 +379,53 @@ describe("AuthService", () => {
       const audit = tx.auditLog.create.mock.calls[0][0].data;
       expect(audit.action).toBe("set_pin");
       expect(JSON.stringify(audit)).not.toContain("4321");
+    });
+  });
+
+  describe("changePassword", () => {
+    const actor = { sub: "user-1", business_id: "biz-1", role: "owner" as const, email: "owner@example.com" };
+    let tx: { user: { update: jest.Mock }; refreshToken: { updateMany: jest.Mock }; auditLog: { create: jest.Mock } };
+    let password_hash: string;
+
+    beforeAll(async () => {
+      password_hash = await argon2.hash("password-lama", { type: argon2.argon2id });
+    });
+
+    beforeEach(() => {
+      tx = { user: { update: jest.fn() }, refreshToken: { updateMany: jest.fn() }, auditLog: { create: jest.fn() } };
+      prisma.$transaction.mockImplementation((run: (client: typeof tx) => unknown) => run(tx));
+      prisma.user.findFirst.mockResolvedValue({ ...activeUser, role: "owner", password_hash });
+    });
+
+    it("password lama salah → 400 (bukan 401) dan tidak ada yang berubah", async () => {
+      await expect(
+        service.changePassword(actor, { current_password: "salah", new_password: "password-baru" }),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it("password baru sama dengan lama → ditolak", async () => {
+      await expect(
+        service.changePassword(actor, { current_password: "password-lama", new_password: "password-lama" }),
+      ).rejects.toThrow(/harus berbeda/);
+    });
+
+    it("berhasil: hash baru, semua sesi dicabut, tercatat di audit, dapat sesi baru", async () => {
+      const tokens = await service.changePassword(
+        actor,
+        { current_password: "password-lama", new_password: "password-baru" },
+        "127.0.0.1",
+      );
+
+      const saved = tx.user.update.mock.calls[0][0].data.password_hash;
+      await expect(argon2.verify(saved, "password-baru")).resolves.toBe(true);
+      expect(tx.refreshToken.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { user_id: "user-1", revoked_at: null } }),
+      );
+      expect(tx.auditLog.create.mock.calls[0][0].data.action).toBe("change_password");
+      expect(JSON.stringify(tx.auditLog.create.mock.calls)).not.toContain("password-baru");
+      expect(prisma.refreshToken.create).toHaveBeenCalled();
+      expect(tokens.accessToken).toEqual(expect.any(String));
     });
   });
 
