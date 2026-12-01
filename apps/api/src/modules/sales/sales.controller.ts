@@ -62,20 +62,20 @@ export class SalesController {
   }
 
   @Get(":id")
-  getOne(@CurrentUser() user: JwtPayload, @Param("id") id: string) {
+  getOne(@CurrentUser() user: JwtPayload, @Param("id", ParseUUIDPipe) id: string) {
     return this.salesService.getTransactionById(user.business_id, id);
   }
 
   @Post(":id/items")
   @HttpCode(HttpStatus.CREATED)
-  addItems(@CurrentUser() user: JwtPayload, @Param("id") id: string, @Body() dto: AddBillItemsDto) {
+  addItems(@CurrentUser() user: JwtPayload, @Param("id", ParseUUIDPipe) id: string, @Body() dto: AddBillItemsDto) {
     return this.salesService.addBillItems(user.business_id, user.sub, id, dto);
   }
 
   // Pratinjau total open bill bila ditutup sekarang — tampilkan sebelum input pembayaran.
   @Post(":id/quote")
   @HttpCode(HttpStatus.OK)
-  quoteBill(@CurrentUser() user: JwtPayload, @Param("id") id: string, @Body() dto: QuoteBillDto) {
+  quoteBill(@CurrentUser() user: JwtPayload, @Param("id", ParseUUIDPipe) id: string, @Body() dto: QuoteBillDto) {
     return this.salesService.quoteBill(user.business_id, id, dto);
   }
 
@@ -130,7 +130,7 @@ export class SalesController {
   }
 
   @Post(":id/close")
-  async closeBill(@CurrentUser() user: JwtPayload, @Param("id") id: string, @Body() dto: CloseBillDto) {
+  async closeBill(@CurrentUser() user: JwtPayload, @Param("id", ParseUUIDPipe) id: string, @Body() dto: CloseBillDto) {
     const transaction = await this.salesService.closeBill(user.business_id, user.sub, id, dto);
     const receiptBaseUrl = process.env.PUBLIC_RECEIPT_BASE_URL ?? "http://localhost:3000/r";
     return {
