@@ -106,6 +106,8 @@ const ACTIVITY_LABELS: Record<string, string> = {
   update_user_permissions: "Mengubah izin",
   change_password: "Mengganti password",
   cash_movement: "Kas masuk/keluar manual",
+  cancel_receivable_payment: "Membatalkan cicilan kasbon",
+  reset_password: "Reset password dari server",
 };
 
 const text = (value: unknown) => (typeof value === "string" && value.trim() ? value : null);
@@ -157,6 +159,7 @@ export function describeActivity(entry: Activity) {
     case "delete_expense":
     case "cancel_purchase_payment":
     case "cancel_commission_payment":
+    case "cancel_receivable_payment":
       if (amountText(before.amount)) details.push(amountText(before.amount)!);
       break;
     default:

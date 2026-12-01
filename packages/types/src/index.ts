@@ -451,6 +451,10 @@ export interface ReceivablePayment {
   payment_method: string;
   paid_at: string;
   notes: string | null;
+  paid_to_drawer: boolean;
+  /** Terisi bila cicilan dibatalkan — tidak lagi dihitung di amount_paid. */
+  deleted_at: string | null;
+  cancel_reason: string | null;
 }
 
 export interface CustomerReceivable {

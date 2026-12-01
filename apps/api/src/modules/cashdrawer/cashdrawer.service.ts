@@ -15,6 +15,14 @@ export interface ExpenseCashEntry {
   label: string;
 }
 
+export interface InstallmentCashEntry {
+  business_id: string;
+  userId: string;
+  receivable_payment_id: string;
+  /** Keterangan singkat untuk daftar kas masuk/keluar, mis. "Pelanggan · INV-…". */
+  label: string;
+}
+
 export interface PurchaseCashEntry {
   business_id: string;
   userId: string;
@@ -283,7 +291,7 @@ export class CashdrawerService {
    */
   async receiveInstallment(
     tx: Prisma.TransactionClient,
-    entry: { business_id: string; userId: string; outlet_id: string; amount: Prisma.Decimal; label: string },
+    entry: InstallmentCashEntry & { outlet_id: string; amount: Prisma.Decimal },
   ) {
     const sessions = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT s.id FROM cash_drawer_sessions s
@@ -304,8 +312,44 @@ export class CashdrawerService {
         // Kolom reason VarChar(150).
         reason: `Cicilan kasbon: ${entry.label}`.slice(0, 150),
         created_by: entry.userId,
+        receivable_payment_id: entry.receivable_payment_id,
       },
     });
+  }
+
+  /**
+   * Cicilan dibatalkan: keluarkan lagi kasnya lewat baris Kas Keluar bila
+   * shift-nya masih terbuka. Shift yang sudah ditutup tidak disentuh.
+   * @returns true bila kas dikeluarkan dari laci.
+   */
+  async cancelInstallment(tx: Prisma.TransactionClient, entry: InstallmentCashEntry): Promise<boolean> {
+    const original = await tx.cashDrawerMovement.findFirst({
+      where: {
+        receivable_payment_id: entry.receivable_payment_id,
+        flow_type: "cash_in",
+        cash_drawer_session: { outlet: { business_id: entry.business_id } },
+      },
+      select: { cash_drawer_session_id: true, amount: true },
+    });
+    if (!original) return false;
+    // FOR SHARE, alasan sama dengan receiveInstallment.
+    const open = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM cash_drawer_sessions
+      WHERE id = ${original.cash_drawer_session_id} AND status = 'open'
+      FOR SHARE
+    `;
+    if (!open[0]) return false;
+    await tx.cashDrawerMovement.create({
+      data: {
+        cash_drawer_session_id: open[0].id,
+        flow_type: "cash_out",
+        amount: original.amount,
+        reason: `Batal cicilan kasbon: ${entry.label}`.slice(0, 150),
+        created_by: entry.userId,
+        receivable_payment_id: entry.receivable_payment_id,
+      },
+    });
+    return true;
   }
 
   /**

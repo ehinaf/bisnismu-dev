@@ -36,6 +36,8 @@ const SENSITIVE_ACTIONS: string[] = [
   AUDIT_ACTIONS.UPDATE_USER_PERMISSIONS,
   AUDIT_ACTIONS.CHANGE_PASSWORD,
   AUDIT_ACTIONS.CASH_MOVEMENT,
+  AUDIT_ACTIONS.CANCEL_RECEIVABLE_PAYMENT,
+  AUDIT_ACTIONS.RESET_PASSWORD,
 ];
 const ACTIVITY_PAGE = 20;
 
@@ -194,7 +196,7 @@ export class DashboardService {
     });
     const ids = (type: string) => logs.flatMap((l) => (l.entity_type === type && l.entity_id ? [l.entity_id] : []));
     // outlet_item_price memakai id produk sebagai entity_id.
-    const [transactions, items, variants, users, orders, inventory] = await Promise.all([
+    const [transactions, items, variants, users, orders, inventory, customers] = await Promise.all([
       this.prisma.transaction.findMany({
         where: { business_id: businessId, id: { in: ids("transaction") } },
         select: { id: true, transaction_number: true, total: true },
@@ -216,6 +218,7 @@ export class DashboardService {
         where: { id: { in: ids("inventory") }, outlet: { business_id: businessId } },
         select: { id: true, item: { select: { name: true } }, variant: { select: { name: true } }, outlet: { select: { name: true } } },
       }),
+      this.prisma.customer.findMany({ where: { business_id: businessId, id: { in: ids("customer") } }, select: { id: true, name: true } }),
     ]);
 
     const subjects = new Map<string, { label: string; href: string | null; amount?: string }>();
@@ -224,6 +227,7 @@ export class DashboardService {
     for (const v of variants) subjects.set(v.id, { label: `${v.item.name} · ${v.name}`, href: "/catalog" });
     for (const u of users) subjects.set(u.id, { label: u.name, href: "/settings#pengguna" });
     for (const o of orders) subjects.set(o.id, { label: o.po_number, href: `/purchases/${o.id}` });
+    for (const c of customers) subjects.set(c.id, { label: c.name ?? "Pelanggan", href: `/customers/${c.id}` });
     for (const row of inventory) {
       subjects.set(row.id, {
         label: `${row.item.name}${row.variant ? ` · ${row.variant.name}` : ""} (${row.outlet.name})`,

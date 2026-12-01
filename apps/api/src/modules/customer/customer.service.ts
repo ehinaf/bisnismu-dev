@@ -2,6 +2,7 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { Prisma } from "@bisnismu/db";
 import { PrismaService } from "../../prisma/prisma.service";
 import { CashdrawerService } from "../cashdrawer/cashdrawer.service";
+import { CancelReceivablePaymentDto } from "./dto/cancel-receivable-payment.dto";
 import { CreateCustomerDto } from "./dto/create-customer.dto";
 import { UpdateCustomerDto } from "./dto/update-customer.dto";
 import { CreateReceivablePaymentDto } from "./dto/create-receivable-payment.dto";
@@ -247,6 +248,7 @@ export class CustomerService {
           payment_method: dto.payment_method ?? "cash",
           received_by: userId,
           notes: dto.notes,
+          paid_to_drawer: !!dto.paid_to_drawer,
         },
       });
 
@@ -259,18 +261,87 @@ export class CustomerService {
       });
 
       if (dto.paid_to_drawer && dto.outlet_id) {
-        const number = receivable.transaction?.transaction_number;
         await this.cashdrawer.receiveInstallment(tx, {
           business_id,
           userId,
           outlet_id: dto.outlet_id,
           amount: paymentAmount,
-          // Nama pelanggan boleh kosong di skema.
-          label: [customer.name ?? "Pelanggan", number].filter(Boolean).join(" · "),
+          receivable_payment_id: payment.id,
+          label: this.installmentLabel(customer.name, receivable.transaction?.transaction_number),
         });
       }
 
       return payment;
     });
+  }
+
+  /**
+   * Batalkan cicilan yang salah catat: piutang terbuka lagi, kas laci dikembalikan
+   * bila shift-nya masih buka. Barisnya tetap tersimpan (soft delete + alasan).
+   */
+  async cancelReceivablePayment(
+    business_id: string,
+    customerId: string,
+    receivableId: string,
+    paymentId: string,
+    actor: AuditActor,
+    dto: CancelReceivablePaymentDto,
+  ) {
+    const customer = await this.getOne(business_id, customerId);
+
+    return this.prisma.$transaction(async (tx) => {
+      // Kunci yang sama dengan pencatatan cicilan: dua pembatalan paralel antre.
+      await tx.$queryRaw`
+        SELECT id FROM customer_receivables
+        WHERE id = ${receivableId} AND customer_id = ${customerId} AND business_id = ${business_id}
+        FOR NO KEY UPDATE
+      `;
+      const receivable = await tx.customerReceivable.findFirst({
+        where: { id: receivableId, customer_id: customerId, business_id },
+        include: { transaction: { select: { transaction_number: true } } },
+      });
+      if (!receivable) throw new NotFoundException("Piutang tidak ditemukan");
+      const payment = await tx.receivablePayment.findFirst({ where: { id: paymentId, receivable_id: receivableId } });
+      if (!payment) throw new NotFoundException("Cicilan tidak ditemukan");
+      if (payment.deleted_at) throw new ConflictException("Cicilan ini sudah dibatalkan");
+      if (receivable.status === "written_off") throw new BadRequestException("Piutang ini sudah ditutup");
+
+      await tx.receivablePayment.update({
+        where: { id: paymentId },
+        data: { deleted_at: new Date(), cancel_reason: dto.reason },
+      });
+      const amountPaid = new Prisma.Decimal(receivable.amount_paid).minus(payment.amount);
+      const status = amountPaid.greaterThanOrEqualTo(receivable.amount)
+        ? "paid"
+        : amountPaid.greaterThan(0)
+          ? "partially_paid"
+          : "outstanding";
+      await tx.customerReceivable.update({ where: { id: receivableId }, data: { amount_paid: amountPaid, status } });
+
+      const returnedFromDrawer = await this.cashdrawer.cancelInstallment(tx, {
+        business_id,
+        userId: actor.userId,
+        receivable_payment_id: paymentId,
+        label: this.installmentLabel(customer.name, receivable.transaction?.transaction_number),
+      });
+
+      await writeAuditLog(tx, {
+        businessId: business_id,
+        userId: actor.userId,
+        action: AUDIT_ACTIONS.CANCEL_RECEIVABLE_PAYMENT,
+        entityType: "customer",
+        entityId: customerId,
+        oldValue: { amount: payment.amount.toString(), payment_id: paymentId, receivable_id: receivableId },
+        newValue: { reason: dto.reason, returned_from_drawer: returnedFromDrawer },
+        ip: actor.ip,
+      });
+
+      return { id: paymentId, paid_to_drawer: payment.paid_to_drawer, returned_from_drawer: returnedFromDrawer };
+    });
+  }
+
+  /** Nama pelanggan boleh kosong di skema. */
+  private installmentLabel(name: string | null, transactionNumber: string | undefined) {
+    return [name ?? "Pelanggan", transactionNumber].filter(Boolean).join(" · ");
   }
 }

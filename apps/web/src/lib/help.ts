@@ -340,6 +340,7 @@ export function guidesFor(ctx: HelpContext): HelpGuide[] {
         "Isi Limit kasbon lewat ubah data pelanggan.",
         "Saat pelanggan membayar, tekan Terima cicilan dan isi nominalnya.",
         "Bila dibayar tunai dan shift terbuka, centang Masuk ke laci sudah aktif — uangnya tercatat sebagai Kas Masuk. Tidak perlu dicatat ulang di Kas & Laci.",
+        "Salah catat? Tekan Batalkan di baris cicilannya dan tulis alasannya. Kasbon terbuka lagi, dan uangnya keluar dari laci bila shift-nya masih buka.",
       ],
       link: { href: "/customers", label: "Buka Pelanggan" },
       when: all(isManager, feature("enable_kasbon")),

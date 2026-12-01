@@ -7,6 +7,7 @@ import type { JwtPayload } from "../../common/interfaces/jwt-payload.interface";
 import { CustomerService } from "./customer.service";
 import { CreateCustomerDto } from "./dto/create-customer.dto";
 import { UpdateCustomerDto } from "./dto/update-customer.dto";
+import { CancelReceivablePaymentDto } from "./dto/cancel-receivable-payment.dto";
 import { CreateReceivablePaymentDto } from "./dto/create-receivable-payment.dto";
 import { UpdateLoyaltyProgramDto } from "./dto/update-loyalty-program.dto";
 import { PRIVILEGED_ROLES } from "../../common/permissions/permissions";
@@ -87,5 +88,20 @@ export class CustomerController {
     @Body() dto: CreateReceivablePaymentDto,
   ) {
     return this.customerService.addReceivablePayment(user.business_id, id, receivableId, user.sub, dto);
+  }
+
+  // Menghapus uang yang sudah tercatat diterima — khusus manajemen, tercatat di audit.
+  @UseGuards(RolesGuard)
+  @Roles("owner", "admin", "manager")
+  @Post(":id/receivables/:receivableId/payments/:paymentId/cancel")
+  cancelReceivablePayment(
+    @CurrentUser() user: JwtPayload,
+    @Param("id") id: string,
+    @Param("receivableId") receivableId: string,
+    @Param("paymentId") paymentId: string,
+    @Body() dto: CancelReceivablePaymentDto,
+    @Ip() ip: string,
+  ) {
+    return this.customerService.cancelReceivablePayment(user.business_id, id, receivableId, paymentId, { userId: user.sub, ip }, dto);
   }
 }

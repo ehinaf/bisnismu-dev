@@ -464,6 +464,59 @@ describe("SalesService (integration)", () => {
     await drawer.close(businessId, cashierId, session.id, { closing_balance: 120000 });
   });
 
+  it("batal cicilan: kasbon terbuka lagi, kas keluar lagi selama shift buka; shift tertutup tidak diubah; paralel hanya sekali", async () => {
+    const outlet = await prisma.outlet.create({ data: { business_id: businessId, name: "Outlet Batal Cicilan" } });
+    const item = await createItemWithStock("Item Batal Cicilan", 10, 50000, outlet.id);
+    const customer = await prisma.customer.create({ data: { business_id: businessId, name: "Pak Batal", credit_limit: 500000 } });
+    await prisma.businessSetting.upsert({
+      where: { business_id: businessId },
+      create: { business_id: businessId, enable_kasbon: true },
+      update: { enable_kasbon: true },
+    });
+    const sale = await service.createTransaction(businessId, cashierId, {
+      ...buildDto(item.id, 1, 50000),
+      outlet_id: outlet.id,
+      customer_id: customer.id,
+      payments: [{ payment_channel_id: paymentChannelId, amount: 50000, is_receivable: true }],
+    });
+    const receivable = await prisma.customerReceivable.findFirstOrThrow({ where: { customer_id: customer.id } });
+    const current = () => prisma.customerReceivable.findUniqueOrThrow({ where: { id: receivable.id } });
+    const pay = (amount: number) =>
+      customers.addReceivablePayment(businessId, customer.id, receivable.id, cashierId, { amount, paid_to_drawer: true, outlet_id: outlet.id });
+    const cancel = (paymentId: string, business = businessId) =>
+      customers.cancelReceivablePayment(business, customer.id, receivable.id, paymentId, actor(), { reason: "Salah nominal" });
+
+    const session = await drawer.open(businessId, cashierId, { outlet_id: outlet.id, opening_balance: 100000 });
+    const first = await pay(20000);
+    const second = await pay(30000);
+    expect((await current()).status).toBe("paid");
+    await expect(cancel(second.id, randomUUID())).rejects.toThrow(NotFoundException);
+
+    const results = await Promise.allSettled([cancel(second.id), cancel(second.id), cancel(second.id)]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(rejectionMessages(results)).toEqual(["Cicilan ini sudah dibatalkan", "Cicilan ini sudah dibatalkan"]);
+    expect(await current()).toMatchObject({ status: "partially_paid", amount_paid: new Prisma.Decimal(20000) });
+    const open = await drawer.getOne(businessId, session.id);
+    expect(open.summary.expected_balance).toBe("120000.00");
+    expect(open.movements.filter((m) => m.flow_type === "cash_out")).toHaveLength(1);
+    // Barisnya tetap ada sebagai riwayat.
+    await expect(prisma.receivablePayment.findUniqueOrThrow({ where: { id: second.id } })).resolves.toMatchObject({
+      cancel_reason: "Salah nominal",
+      deleted_at: expect.any(Date),
+    });
+    await expect(
+      prisma.auditLog.count({ where: { business_id: businessId, action: "cancel_receivable_payment", entity_id: customer.id } }),
+    ).resolves.toBe(1);
+
+    await drawer.close(businessId, cashierId, session.id, { closing_balance: 120000 });
+    await expect(cancel(first.id)).resolves.toMatchObject({ paid_to_drawer: true, returned_from_drawer: false });
+    expect(await current()).toMatchObject({ status: "outstanding", amount_paid: new Prisma.Decimal(0) });
+    expect((await drawer.getOne(businessId, session.id)).movements).toHaveLength(3);
+    // Tanpa cicilan aktif, penjualan salah input bisa dibatalkan seperti biasa.
+    await prisma.transaction.update({ where: { id: sale.id }, data: { cash_drawer_session_id: null } });
+    await expect(service.voidTransaction(businessId, sale.id, "Salah input", actor())).resolves.toMatchObject({ status: "void" });
+  });
+
   it("aturan bayar: QRIS melebihi total ditolak, stok tidak berubah", async () => {
     const item = await createItemWithStock("Item QRIS Lebih", 5);
 

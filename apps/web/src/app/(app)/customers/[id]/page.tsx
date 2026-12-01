@@ -14,6 +14,7 @@ import { ErrorBanner } from "@/components/ui/error-banner";
 import { FilterChips } from "@/components/ui/filter-chips";
 import { Page } from "@/components/ui/page";
 import { PageHeader } from "@/components/ui/page-header";
+import { ReasonDialog } from "@/components/ui/reason-dialog";
 import { Skeleton, SkeletonCard, SkeletonRegion, SkeletonStatCards } from "@/components/ui/skeleton";
 import { StatCard } from "@/components/ui/stat-card";
 import { apiClient, ApiError } from "@/lib/api-client";
@@ -29,9 +30,16 @@ import {
   RECEIVABLE_STATUS,
   remainingOf,
 } from "@/lib/receivables";
+import { toast } from "@/lib/stores/toast-store";
 import { toWhatsAppNumber, whatsAppLink } from "@/lib/whatsapp";
 import { cn } from "@/lib/utils";
-import type { Customer, CustomerPurchase, CustomerReceivable, LoyaltyPointEntry } from "@/lib/types";
+import type {
+  Customer,
+  CustomerPurchase,
+  CustomerReceivable,
+  LoyaltyPointEntry,
+  ReceivablePayment,
+} from "@/lib/types";
 
 const dateTimeOf = (iso: string) =>
   new Date(iso).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -48,6 +56,7 @@ export default function CustomerDetailPage({ params }: { params: Promise<{ id: s
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [paying, setPaying] = useState<CustomerReceivable | null>(null);
+  const [cancelling, setCancelling] = useState<{ receivableId: string; payment: ReceivablePayment } | null>(null);
   const [filter, setFilter] = useState<"open" | "all">("open");
 
   const load = useCallback(async () => {
@@ -255,11 +264,29 @@ export default function CustomerDetailPage({ params }: { params: Promise<{ id: s
                     {r.payments.length > 0 && (
                       <ul className="divide-y divide-border border-t border-border text-sm">
                         {r.payments.map((p) => (
-                          <li key={p.id} className="flex justify-between gap-3 px-4 py-2">
-                            <span className="text-muted-foreground">
+                          <li key={p.id} className="flex items-center justify-between gap-3 px-4 py-2">
+                            <span className="min-w-0 text-muted-foreground">
                               {dateTimeOf(p.paid_at)} · {methodLabel(p.payment_method)}
+                              {p.paid_to_drawer && " · masuk laci"}
+                              {p.deleted_at && (
+                                <span className="block text-xs">Dibatalkan: {p.cancel_reason}</span>
+                              )}
                             </span>
-                            <span className="tabular-nums">{formatCurrency(p.amount)}</span>
+                            <span className="flex shrink-0 items-center gap-3">
+                              <span className={cn("tabular-nums", p.deleted_at && "text-muted-foreground line-through")}>
+                                {formatCurrency(p.amount)}
+                              </span>
+                              {!p.deleted_at && r.status !== "written_off" && (
+                                <button
+                                  type="button"
+                                  onClick={() => setCancelling({ receivableId: r.id, payment: p })}
+                                  aria-label={`Batalkan cicilan ${formatCurrency(p.amount)}`}
+                                  className="text-xs font-medium text-destructive hover:underline"
+                                >
+                                  Batalkan
+                                </button>
+                              )}
+                            </span>
                           </li>
                         ))}
                       </ul>
@@ -300,6 +327,32 @@ export default function CustomerDetailPage({ params }: { params: Promise<{ id: s
 
       {editing && (
         <CustomerFormModal customer={customer} onSaved={() => void load()} onClose={() => setEditing(false)} />
+      )}
+      {cancelling && (
+        <ReasonDialog
+          title="Batalkan cicilan?"
+          description={`Cicilan ${formatCurrency(cancelling.payment.amount)} tidak lagi dihitung dan sisa kasbon bertambah lagi.${
+            cancelling.payment.paid_to_drawer ? " Uangnya dikeluarkan dari laci bila shift-nya masih buka." : ""
+          }`}
+          label="Alasan pembatalan"
+          placeholder="mis. Salah nominal"
+          confirmLabel="Batalkan cicilan"
+          destructive
+          onConfirm={async (reason) => {
+            const result = await apiClient.post<{ paid_to_drawer: boolean; returned_from_drawer: boolean }>(
+              `/customers/${id}/receivables/${cancelling.receivableId}/payments/${cancelling.payment.id}/cancel`,
+              { reason },
+            );
+            // Shift sudah ditutup: saldonya tidak diubah diam-diam, jadi beri tahu.
+            if (result.paid_to_drawer && !result.returned_from_drawer) {
+              toast.success("Cicilan dibatalkan. Shift-nya sudah ditutup, jadi kas laci tidak diubah.");
+            } else {
+              toast.success("Cicilan dibatalkan.");
+            }
+            await load();
+          }}
+          onClose={() => setCancelling(null)}
+        />
       )}
       {paying && (
         <InstallmentModal

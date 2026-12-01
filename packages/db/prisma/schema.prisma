@@ -964,10 +964,16 @@ model ReceivablePayment {
   received_by    String?  @db.Uuid
   paid_at        DateTime @default(now()) @db.Timestamptz(6)
   notes          String?
+  paid_to_drawer Boolean  @default(false)
+  // Cicilan yang dibatalkan tetap tersimpan sebagai riwayat; tidak dihitung di amount_paid.
+  deleted_at     DateTime? @db.Timestamptz(6)
+  cancel_reason  String?   @db.VarChar(255)
 
-  receivable CustomerReceivable @relation(fields: [receivable_id], references: [id], onDelete: Cascade)
-  receiver   User?              @relation("ReceivablePaymentReceivedBy", fields: [received_by], references: [id])
+  receivable     CustomerReceivable   @relation(fields: [receivable_id], references: [id], onDelete: Cascade)
+  receiver       User?                @relation("ReceivablePaymentReceivedBy", fields: [received_by], references: [id])
+  cash_movements CashDrawerMovement[]
 
+  @@index([receivable_id])
   @@map("receivable_payments")
 }
 
@@ -1140,15 +1146,18 @@ model CashDrawerMovement {
   created_by              String?        @db.Uuid
   expense_id              String?        @db.Uuid // diisi bila kas keluar/koreksi berasal dari pengeluaran
   purchase_payment_id     String?        @db.Uuid // diisi bila kas keluar/koreksi berasal dari bayar supplier
+  receivable_payment_id   String?        @db.Uuid // diisi bila kas masuk/koreksi berasal dari cicilan kasbon
   created_at              DateTime       @default(now()) @db.Timestamptz(6)
 
   cash_drawer_session CashDrawerSession @relation(fields: [cash_drawer_session_id], references: [id], onDelete: Cascade)
   creator             User?             @relation("CashDrawerMovementCreatedBy", fields: [created_by], references: [id])
   expense             Expense?          @relation(fields: [expense_id], references: [id], onDelete: SetNull)
   purchase_payment    PurchaseOrderPayment? @relation(fields: [purchase_payment_id], references: [id], onDelete: SetNull)
+  receivable_payment  ReceivablePayment?    @relation(fields: [receivable_payment_id], references: [id], onDelete: SetNull)
 
   @@index([expense_id])
   @@index([purchase_payment_id])
+  @@index([receivable_payment_id])
   @@map("cash_drawer_movements")
 }
 

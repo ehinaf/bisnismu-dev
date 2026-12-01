@@ -11,6 +11,8 @@ export const AUDIT_ACTIONS = {
   SET_PIN: "set_pin",
   CHANGE_PASSWORD: "change_password",
   CASH_MOVEMENT: "cash_movement",
+  CANCEL_RECEIVABLE_PAYMENT: "cancel_receivable_payment",
+  RESET_PASSWORD: "reset_password",
   CREATE_USER: "create_user",
   UPDATE_USER: "update_user",
   CREATE_PAYMENT_CHANNEL: "create_payment_channel",
