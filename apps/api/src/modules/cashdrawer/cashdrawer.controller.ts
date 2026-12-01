@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Query, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, Ip, Param, Post, Query, UseGuards } from "@nestjs/common";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { CurrentUser } from "../../common/decorators/current-user.decorator";
 import type { JwtPayload } from "../../common/interfaces/jwt-payload.interface";
@@ -39,7 +39,7 @@ export class CashdrawerController {
   }
 
   @Post(":id/movements")
-  addMovement(@CurrentUser() user: JwtPayload, @Param("id") id: string, @Body() dto: CreateMovementDto) {
-    return this.cashdrawerService.addMovement(user.business_id, user.sub, id, dto);
+  addMovement(@CurrentUser() user: JwtPayload, @Param("id") id: string, @Body() dto: CreateMovementDto, @Ip() ip: string) {
+    return this.cashdrawerService.addMovement(user.business_id, user.sub, id, dto, ip);
   }
 }

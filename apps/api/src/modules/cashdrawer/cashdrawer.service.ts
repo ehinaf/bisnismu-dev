@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@bisnismu/db";
+import { AUDIT_ACTIONS, writeAuditLog } from "../../common/audit/audit-log";
 import { COUNTED_STATUSES } from "../../common/utils/transaction-status";
 import { PrismaService } from "../../prisma/prisma.service";
 import { OpenCashDrawerDto } from "./dto/open-cash-drawer.dto";
@@ -225,7 +226,7 @@ export class CashdrawerService {
     });
   }
 
-  async addMovement(business_id: string, userId: string, sessionId: string, dto: CreateMovementDto) {
+  async addMovement(business_id: string, userId: string, sessionId: string, dto: CreateMovementDto, ip: string | null = null) {
     return this.prisma.$transaction(async (tx) => {
       await this.lockSession(tx, business_id, sessionId);
       const session = await tx.cashDrawerSession.findFirst({
@@ -234,7 +235,7 @@ export class CashdrawerService {
       if (!session) throw new NotFoundException("Sesi laci tidak ditemukan");
       if (session.status !== "open") throw new BadRequestException("Laci sudah ditutup, tidak bisa mencatat kas masuk/keluar");
 
-      return tx.cashDrawerMovement.create({
+      const movement = await tx.cashDrawerMovement.create({
         data: {
           cash_drawer_session_id: sessionId,
           flow_type: dto.flow_type,
@@ -243,6 +244,17 @@ export class CashdrawerService {
           created_by: userId,
         },
       });
+      // Uang masuk/keluar tanpa dokumen pendukung = aksi sensitif (CLAUDE.md #7).
+      await writeAuditLog(tx, {
+        businessId: business_id,
+        userId,
+        action: AUDIT_ACTIONS.CASH_MOVEMENT,
+        entityType: "cash_drawer_session",
+        entityId: sessionId,
+        newValue: { movement_id: movement.id, flow_type: dto.flow_type, amount: String(dto.amount), reason: dto.reason },
+        ip,
+      });
+      return movement;
     });
   }
 

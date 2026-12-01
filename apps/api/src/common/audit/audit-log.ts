@@ -10,6 +10,7 @@ export const AUDIT_ACTIONS = {
   UPDATE_USER_PERMISSIONS: "update_user_permissions",
   SET_PIN: "set_pin",
   CHANGE_PASSWORD: "change_password",
+  CASH_MOVEMENT: "cash_movement",
   CREATE_USER: "create_user",
   UPDATE_USER: "update_user",
   CREATE_PAYMENT_CHANNEL: "create_payment_channel",

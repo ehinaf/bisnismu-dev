@@ -105,6 +105,7 @@ const ACTIVITY_LABELS: Record<string, string> = {
   update_user: "Mengubah pengguna",
   update_user_permissions: "Mengubah izin",
   change_password: "Mengganti password",
+  cash_movement: "Kas masuk/keluar manual",
 };
 
 const text = (value: unknown) => (typeof value === "string" && value.trim() ? value : null);
@@ -145,6 +146,11 @@ export function describeActivity(entry: Activity) {
       if (from && to) details.push(`Stok ${formatQuantity(from)} → ${formatQuantity(to)}`);
       break;
     }
+    case "cash_movement":
+      if (amountText(after.amount)) {
+        details.push(`${after.flow_type === "cash_in" ? "Masuk" : "Keluar"} ${amountText(after.amount)}`);
+      }
+      break;
     case "update_expense":
       change("amount", "Nominal");
       break;

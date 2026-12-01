@@ -12,6 +12,7 @@ describe("CashdrawerService", () => {
     cashDrawerMovement: { create: jest.Mock; findFirst: jest.Mock; findMany: jest.Mock };
     payment: { aggregate: jest.Mock };
     transaction: { aggregate: jest.Mock };
+    auditLog: { create: jest.Mock };
     $queryRaw: jest.Mock;
     $transaction: jest.Mock;
   };
@@ -23,6 +24,7 @@ describe("CashdrawerService", () => {
       cashDrawerMovement: { create: jest.fn(), findFirst: jest.fn(), findMany: jest.fn() },
       payment: { aggregate: jest.fn().mockResolvedValue({ _sum: { amount: null } }) },
       transaction: { aggregate: jest.fn().mockResolvedValue({ _sum: { change_due: null } }) },
+      auditLog: { create: jest.fn() },
       // Kunci baris (outlet / sesi) — default: baris ditemukan.
       $queryRaw: jest.fn().mockResolvedValue([{ id: "locked-row" }]),
       $transaction: jest.fn(),
@@ -184,6 +186,13 @@ describe("CashdrawerService", () => {
           reason: "Beli galon",
           created_by: "user-1",
         },
+      });
+      expect(prisma.auditLog.create.mock.calls[0][0].data).toMatchObject({
+        business_id: "biz-1",
+        user_id: "user-1",
+        action: "cash_movement",
+        entity_id: "session-1",
+        new_value: { movement_id: "mv-1", flow_type: "cash_out", amount: "15000", reason: "Beli galon" },
       });
     });
   });
