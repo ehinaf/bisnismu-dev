@@ -24,4 +24,16 @@ describe("toCsv", () => {
     const csv = toCsv([{ a: null, b: undefined }]);
     expect(csv).toBe("a,b\n,");
   });
+
+  it.each(["=HYPERLINK(1)", "+62812", "-cmd|calc", "@SUM(A1)", "\tx"])("%j ditulis sebagai teks, bukan rumus", (value) => {
+    expect(toCsv([{ a: value }])).toBe(`a\n'${value}`);
+  });
+
+  it("angka negatif tetap angka", () => {
+    expect(toCsv([{ a: "-5000.00", b: -3 }])).toBe("a,b\n-5000.00,-3");
+  });
+
+  it("carriage return dibungkus tanda kutip", () => {
+    expect(toCsv([{ a: "x\ry" }])).toBe('a\n"x\ry"');
+  });
 });
