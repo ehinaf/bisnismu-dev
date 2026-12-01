@@ -21,7 +21,9 @@ function uniqueFields(meta: Record<string, unknown> | undefined): string[] {
 export function toHttpException(error: Prisma.PrismaClientKnownRequestError): HttpException | null {
   switch (error.code) {
     case "P2002": {
-      const field = uniqueFields(error.meta).find((name) => DUPLICATE_MESSAGES[name]);
+      // Indeks ekspresi melaporkan kolomnya sebagai "lower(email::text)" — cocokkan per kata.
+      const fields = uniqueFields(error.meta);
+      const field = Object.keys(DUPLICATE_MESSAGES).find((name) => fields.some((value) => new RegExp(`\\b${name}\\b`).test(value)));
       return new ConflictException(field ? DUPLICATE_MESSAGES[field] : "Data yang sama sudah ada");
     }
     case "P2003":

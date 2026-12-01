@@ -155,6 +155,8 @@ model User {
   audit_logs                     AuditLog[]
   refresh_tokens                 RefreshToken[]
 
+  // Selain ini ada indeks unik lower(email) untuk akun belum terhapus (lintas
+  // bisnis) — hanya di migrasi users_email_unique, tidak bisa ditulis di sini.
   @@unique([business_id, email])
   @@index([business_id])
   @@map("users")
