@@ -1136,6 +1136,14 @@ export interface DashboardAttention {
   }>;
 }
 
+/** Data yang disentuh sebuah baris audit: nama yang bisa dibaca + halaman tujuannya. */
+export interface AuditSubject {
+  label: string;
+  href: string | null;
+  /** Nominal transaksi (void/batal) — string desimal. */
+  amount?: string;
+}
+
 // GET /dashboard/activity (pemilik & admin)
 export interface DashboardActivity {
   items: Array<{
@@ -1143,9 +1151,33 @@ export interface DashboardActivity {
     action: string;
     created_at: string;
     user: { id: string; name: string } | null;
-    subject: { label: string; href: string | null; amount?: string } | null;
+    subject: AuditSubject | null;
     old_value: Record<string, unknown> | null;
     new_value: Record<string, unknown> | null;
   }>;
   next_before: string | null;
+}
+
+// GET /tenant/audit-logs (pemilik & admin)
+export interface AuditLogEntry {
+  id: string;
+  action: string;
+  entity_type: string;
+  entity_id: string | null;
+  old_value: Record<string, unknown> | null;
+  new_value: Record<string, unknown> | null;
+  ip_address: string | null;
+  created_at: string;
+  /** null = dilakukan dari server (mis. reset password lewat CLI). */
+  user: { id: string; name: string; role: UserRole } | null;
+  subject: AuditSubject | null;
+}
+
+export interface AuditLogPage {
+  rows: AuditLogEntry[];
+  total: number;
+  page: number;
+  page_size: number;
+  /** Pelaku yang punya aktivitas pada rentang & jenis ini. */
+  actors: Array<{ id: string; name: string }>;
 }

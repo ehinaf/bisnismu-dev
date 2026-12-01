@@ -1,7 +1,6 @@
 import { formatCurrency } from "@/lib/format";
 import { formatQuantity } from "@/lib/stock";
 import type {
-  DashboardActivity,
   DashboardAttentionItem,
   DashboardAttentionKind,
   DashboardOverview,
@@ -86,95 +85,6 @@ export const ATTENTION: Record<
     href: "/bookings?tab=commission",
   },
 };
-
-type Activity = DashboardActivity["items"][number];
-
-const ACTIVITY_LABELS: Record<string, string> = {
-  void_transaction: "Membatalkan transaksi",
-  cancel_open_bill: "Membatalkan order ditahan",
-  refund_transaction: "Refund",
-  update_item_price: "Mengubah harga",
-  update_outlet_item_price: "Mengubah harga outlet",
-  adjust_stock: "Menyesuaikan stok",
-  update_expense: "Mengubah pengeluaran",
-  delete_expense: "Menghapus pengeluaran",
-  cancel_purchase_payment: "Membatalkan pembayaran supplier",
-  return_purchase_order: "Retur ke supplier",
-  cancel_commission_payment: "Membatalkan pembayaran komisi",
-  create_user: "Menambah pengguna",
-  update_user: "Mengubah pengguna",
-  update_user_permissions: "Mengubah izin",
-  change_password: "Mengganti password",
-  cash_movement: "Kas masuk/keluar manual",
-  cancel_receivable_payment: "Membatalkan cicilan kasbon",
-  reset_password: "Reset password dari server",
-};
-
-const text = (value: unknown) => (typeof value === "string" && value.trim() ? value : null);
-const amountText = (value: unknown) =>
-  typeof value === "string" || typeof value === "number" ? formatCurrency(value) : null;
-
-/** Satu baris "Aktivitas sensitif": apa, terhadap apa, dan rinciannya. */
-export function describeActivity(entry: Activity) {
-  const before = entry.old_value ?? {};
-  const after = entry.new_value ?? {};
-  const details: string[] = [];
-  const change = (key: string, label: string) => {
-    const from = amountText(before[key]);
-    const to = amountText(after[key]);
-    if (to && from !== to) details.push(from ? `${label} ${from} → ${to}` : `${label} ${to}`);
-  };
-
-  switch (entry.action) {
-    case "void_transaction":
-    case "cancel_open_bill":
-      if (entry.subject?.amount) details.push(formatCurrency(entry.subject.amount));
-      break;
-    case "refund_transaction":
-      if (amountText(after.amount)) details.push(amountText(after.amount)!);
-      break;
-    case "update_item_price":
-      change("base_price", "Harga jual");
-      change("cost_price", "Modal");
-      change("price_adjustment", "Selisih harga");
-      change("cost_adjustment", "Selisih modal");
-      break;
-    case "update_outlet_item_price":
-      change("price", "Harga");
-      break;
-    case "adjust_stock": {
-      const from = text(before.quantity_on_hand);
-      const to = text(after.quantity_on_hand);
-      if (from && to) details.push(`Stok ${formatQuantity(from)} → ${formatQuantity(to)}`);
-      break;
-    }
-    case "cash_movement":
-      if (amountText(after.amount)) {
-        details.push(`${after.flow_type === "cash_in" ? "Masuk" : "Keluar"} ${amountText(after.amount)}`);
-      }
-      break;
-    case "update_expense":
-      change("amount", "Nominal");
-      break;
-    case "delete_expense":
-    case "cancel_purchase_payment":
-    case "cancel_commission_payment":
-    case "cancel_receivable_payment":
-      if (amountText(before.amount)) details.push(amountText(before.amount)!);
-      break;
-    default:
-      break;
-  }
-  const reason = text(after.reason);
-  if (reason) details.push(`“${reason}”`);
-
-  return {
-    title: ACTIVITY_LABELS[entry.action] ?? entry.action,
-    subject: entry.subject?.label ?? text(before.description) ?? null,
-    href: entry.subject?.href ?? null,
-    detail: details.join(" · "),
-  };
-}
 
 const dateLabel = (iso: string) =>
   new Date(`${iso}T00:00:00`).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" });

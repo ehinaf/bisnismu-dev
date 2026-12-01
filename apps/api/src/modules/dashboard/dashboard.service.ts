@@ -2,6 +2,7 @@ import { Injectable, NotFoundException } from "@nestjs/common";
 import { Prisma } from "@bisnismu/db";
 import { PrismaService } from "../../prisma/prisma.service";
 import { AUDIT_ACTIONS, writeAuditLog, type AuditActor } from "../../common/audit/audit-log";
+import { auditSubjectKey, resolveAuditSubjects } from "../../common/audit/audit-subjects";
 import { addDays, dateOnly, resolveTimeZone } from "../../common/utils/business-time";
 import { COUNTED_STATUSES } from "../../common/utils/transaction-status";
 import { ReportService } from "../report/report.service";
@@ -194,46 +195,7 @@ export class DashboardService {
       orderBy: { created_at: "desc" },
       take: ACTIVITY_PAGE,
     });
-    const ids = (type: string) => logs.flatMap((l) => (l.entity_type === type && l.entity_id ? [l.entity_id] : []));
-    // outlet_item_price memakai id produk sebagai entity_id.
-    const [transactions, items, variants, users, orders, inventory, customers] = await Promise.all([
-      this.prisma.transaction.findMany({
-        where: { business_id: businessId, id: { in: ids("transaction") } },
-        select: { id: true, transaction_number: true, total: true },
-      }),
-      this.prisma.item.findMany({
-        where: { business_id: businessId, id: { in: [...ids("item"), ...ids("outlet_item_price")] } },
-        select: { id: true, name: true },
-      }),
-      this.prisma.itemVariant.findMany({
-        where: { id: { in: ids("item_variant") }, item: { business_id: businessId } },
-        select: { id: true, name: true, item: { select: { name: true } } },
-      }),
-      this.prisma.user.findMany({ where: { business_id: businessId, id: { in: ids("user") } }, select: { id: true, name: true } }),
-      this.prisma.purchaseOrder.findMany({
-        where: { business_id: businessId, id: { in: ids("purchase_order") } },
-        select: { id: true, po_number: true },
-      }),
-      this.prisma.inventory.findMany({
-        where: { id: { in: ids("inventory") }, outlet: { business_id: businessId } },
-        select: { id: true, item: { select: { name: true } }, variant: { select: { name: true } }, outlet: { select: { name: true } } },
-      }),
-      this.prisma.customer.findMany({ where: { business_id: businessId, id: { in: ids("customer") } }, select: { id: true, name: true } }),
-    ]);
-
-    const subjects = new Map<string, { label: string; href: string | null; amount?: string }>();
-    for (const t of transactions) subjects.set(t.id, { label: t.transaction_number, href: `/receipt/${t.id}`, amount: t.total.toFixed(2) });
-    for (const i of items) subjects.set(i.id, { label: i.name, href: "/catalog" });
-    for (const v of variants) subjects.set(v.id, { label: `${v.item.name} · ${v.name}`, href: "/catalog" });
-    for (const u of users) subjects.set(u.id, { label: u.name, href: "/settings#pengguna" });
-    for (const o of orders) subjects.set(o.id, { label: o.po_number, href: `/purchases/${o.id}` });
-    for (const c of customers) subjects.set(c.id, { label: c.name ?? "Pelanggan", href: `/customers/${c.id}` });
-    for (const row of inventory) {
-      subjects.set(row.id, {
-        label: `${row.item.name}${row.variant ? ` · ${row.variant.name}` : ""} (${row.outlet.name})`,
-        href: "/stock",
-      });
-    }
+    const subjects = await resolveAuditSubjects(this.prisma, businessId, logs);
 
     return {
       items: logs.map((log) => ({
@@ -241,7 +203,7 @@ export class DashboardService {
         action: log.action,
         created_at: log.created_at.toISOString(),
         user: log.user,
-        subject: (log.entity_id && subjects.get(log.entity_id)) || null,
+        subject: (log.entity_id && subjects.get(auditSubjectKey(log.entity_type, log.entity_id))) || null,
         old_value: log.old_value,
         new_value: log.new_value,
       })),

@@ -13,6 +13,8 @@ import { UserPermissionController } from "./user-permission.controller";
 import { UserPermissionService } from "./user-permission.service";
 import { UserService } from "./user.service";
 import { StaffController } from "./staff.controller";
+import { AuditLogController } from "./audit-log.controller";
+import { AuditLogService } from "./audit-log.service";
 
 @Module({
   controllers: [
@@ -23,6 +25,7 @@ import { StaffController } from "./staff.controller";
     TaxController,
     UserPermissionController,
     StaffController,
+    AuditLogController,
   ],
   providers: [
     BusinessService,
@@ -32,6 +35,7 @@ import { StaffController } from "./staff.controller";
     TaxService,
     UserPermissionService,
     UserService,
+    AuditLogService,
   ],
 })
 export class TenantModule {}

@@ -7,6 +7,7 @@ import {
   Gift,
   Percent,
   Receipt,
+  ScrollText,
   ShieldAlert,
   SlidersHorizontal,
   Store,
@@ -24,6 +25,7 @@ import { PaymentChannelsCard } from "@/components/settings/payment-channels-card
 import { TaxesCard } from "@/components/settings/taxes-card";
 import { UsersCard } from "@/components/settings/users-card";
 import { LoyaltyProgramCard } from "@/components/settings/loyalty-program-card";
+import { AuditLogCard } from "@/components/settings/audit-log-card";
 import { UnsavedContext, type SectionId } from "@/components/settings/unsaved";
 import { getUser } from "@/lib/auth";
 import { cn } from "@/lib/utils";
@@ -37,6 +39,7 @@ const SECTIONS: Array<{ id: SectionId; label: string; hint: string; icon: Lucide
   { id: "pengguna", label: "Pengguna & Izin", hint: "Akun, peran, PIN", icon: Users },
   { id: "pembayaran", label: "Metode Pembayaran", hint: "Tunai, QRIS, transfer", icon: CreditCard },
   { id: "loyalti", label: "Program Loyalti", hint: "Perolehan & nilai poin", icon: Gift },
+  { id: "aktivitas", label: "Log Aktivitas", hint: "Siapa mengubah apa & kapan", icon: ScrollText },
 ];
 
 const isSection = (value: string): value is SectionId => SECTIONS.some((s) => s.id === value);
@@ -186,6 +189,8 @@ export default function SettingsPage() {
               <div hidden={section !== "loyalti"}>
                 <LoyaltyProgramCard onOpenSection={choose} />
               </div>
+              {/* Hanya dibaca (tidak ada isian), jadi baru dimuat saat dibuka. */}
+              {section === "aktivitas" && <AuditLogCard />}
             </div>
           </div>
 

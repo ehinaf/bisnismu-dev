@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { Panel, Empty } from "@/components/reports/report-panels";
+import { Panel, PanelLink, Empty } from "@/components/reports/report-panels";
 import { Button } from "@/components/ui/button";
 import { SkeletonRows, SkeletonRegion } from "@/components/ui/skeleton";
 import { apiClient, ApiError } from "@/lib/api-client";
-import { describeActivity } from "@/lib/dashboard";
+import { describeActivity } from "@/lib/audit";
 import type { DashboardActivity } from "@/lib/types";
 
 const when = (iso: string) =>
@@ -47,7 +47,11 @@ export function ActivityPanel({ refreshKey }: { refreshKey: string }) {
   const shown = expanded ? (items ?? []) : (items ?? []).slice(0, INITIAL);
 
   return (
-    <Panel title="Aktivitas sensitif" hint="Pembatalan, refund, ubah harga, stok, dan izin — semua outlet">
+    <Panel
+      title="Aktivitas sensitif"
+      hint="Pembatalan, refund, ubah harga, stok, dan izin — semua outlet"
+      action={<PanelLink href="/settings#aktivitas">Log lengkap</PanelLink>}
+    >
       {error ? (
         <p className="text-sm text-destructive">{error}</p>
       ) : items === null ? (

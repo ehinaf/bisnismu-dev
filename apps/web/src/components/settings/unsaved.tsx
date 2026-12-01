@@ -4,7 +4,7 @@ import { createContext, useContext, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { CardFooter } from "@/components/ui/card";
 
-export type SectionId = "usaha" | "fitur" | "pajak" | "outlet" | "pengguna" | "pembayaran" | "loyalti";
+export type SectionId = "usaha" | "fitur" | "pajak" | "outlet" | "pengguna" | "pembayaran" | "loyalti" | "aktivitas";
 
 /** Bagian yang punya isian belum disimpan — dipakai penanda di menu & penjaga keluar halaman. */
 export const UnsavedContext = createContext<(section: SectionId, dirty: boolean) => void>(() => {});

@@ -469,6 +469,19 @@ export function guidesFor(ctx: HelpContext): HelpGuide[] {
       link: { href: "/settings#fitur", label: "Buka Pengaturan" },
       when: canOpenSettings,
     },
+    {
+      id: "log-aktivitas",
+      topic: "pengaturan",
+      title: "Memeriksa siapa membatalkan, refund, atau mengubah harga",
+      steps: [
+        "Di Pengaturan, buka bagian Log Aktivitas.",
+        "Pilih tanggal, lalu saring jenisnya (mis. Batal & refund) atau penggunanya.",
+        "Tekan satu baris untuk melihat nilai sebelum dan sesudah diubah, lalu tekan nama datanya untuk membuka struk, produk, atau pembelian terkait.",
+      ],
+      note: "Yang ditandai merah adalah aksi yang paling perlu diperiksa: batal, refund, ubah harga, penyesuaian stok, dan kas manual. Catatan ini tidak bisa diubah atau dihapus dari aplikasi.",
+      link: { href: "/settings#aktivitas", label: "Buka Log Aktivitas" },
+      when: canOpenSettings,
+    },
   ];
   return guides.filter((g) => !g.when || g.when(ctx));
 }
