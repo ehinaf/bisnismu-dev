@@ -57,7 +57,7 @@ export class SalesController {
   }
 
   @Get("open")
-  listOpenBills(@CurrentUser() user: JwtPayload, @Query("outlet_id") outletId: string) {
+  listOpenBills(@CurrentUser() user: JwtPayload, @Query("outlet_id", new ParseUUIDPipe({ optional: true })) outletId: string) {
     return this.salesService.listOpenBills(user.business_id, outletId);
   }
 

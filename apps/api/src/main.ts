@@ -6,6 +6,7 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import cookieParser from "cookie-parser";
 import { AppModule } from "./app.module";
 import { parseTrustProxy } from "./common/utils/trust-proxy";
+import { UuidParamPipe } from "./common/pipes/uuid-param.pipe";
 import { UPLOAD_URL_PREFIX, uploadDir } from "./common/utils/uploads";
 
 async function bootstrap() {
@@ -30,6 +31,8 @@ async function bootstrap() {
     setHeaders: (res) => res.setHeader("X-Content-Type-Options", "nosniff"),
   });
   app.useGlobalPipes(
+    // ID di alamat yang salah format → 400, bukan 500 dari Prisma.
+    new UuidParamPipe(),
     new ValidationPipe({
       whitelist: true,
       forbidNonWhitelisted: true,
