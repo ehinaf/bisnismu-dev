@@ -13,6 +13,7 @@ import {
   Plus,
   Printer,
   ReceiptText,
+  Settings2,
   Undo2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -23,6 +24,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { VoidDialog } from "@/components/pos/void-dialog";
 import { RefundDialog } from "@/components/pos/refund-dialog";
 import { ReceiptPaper, ReceiptPaperSkeleton } from "@/components/receipt/receipt-paper";
+import { PrinterDialog } from "@/components/receipt/printer-dialog";
+import { Tooltip } from "@/components/ui/tooltip";
+import { usePrintReceipt } from "@/lib/printer/use-print-receipt";
 import {
   DetailsPanel,
   PanelsSkeleton,
@@ -99,6 +103,8 @@ function ReceiptPageContent({ params }: { params: Promise<{ id: string }> }) {
   const permissions = usePermissions();
   const [voidOpen, setVoidOpen] = useState(false);
   const [refundOpen, setRefundOpen] = useState(false);
+  const [printerOpen, setPrinterOpen] = useState(false);
+  const { print, mode: printMode, busy: printing } = usePrintReceipt(receipt);
 
   // ?paid=1 = baru saja dibayar (dari kasir / order ditahan) → layar sukses ala
   // Square: kembalian besar + "Transaksi baru". Tanpa itu = melihat transaksi lama.
@@ -139,7 +145,7 @@ function ReceiptPageContent({ params }: { params: Promise<{ id: string }> }) {
   useEffect(() => {
     if (!transaction || autoActionDone.current) return;
     autoActionDone.current = true;
-    if (searchParams.get("print") === "1") window.print();
+    if (searchParams.get("print") === "1") void print({ auto: true });
     else if (searchParams.get("share") === "wa") handleShareWhatsApp();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [transaction]);
@@ -209,11 +215,28 @@ function ReceiptPageContent({ params }: { params: Promise<{ id: string }> }) {
       {transaction.customer?.phone ? `WhatsApp ke ${customerFirstName}` : "Kirim WhatsApp"}
     </Button>
   );
+  const printerSettings = (className?: string) => (
+    <Tooltip content="Atur printer">
+      <Button
+        variant="outline"
+        size="icon"
+        className={className}
+        aria-label="Atur printer struk"
+        onClick={() => setPrinterOpen(true)}
+      >
+        <Settings2 className="h-4 w-4" />
+      </Button>
+    </Tooltip>
+  );
+  const printLabel = printing ? "Mencetak..." : printMode === "bluetooth" ? "Cetak (Bluetooth)" : "Cetak struk";
   const printButton = (
-    <Button variant="outline" className="h-12 rounded-xl px-5" onClick={() => window.print()}>
-      <Printer className="h-4 w-4" />
-      Cetak struk
-    </Button>
+    <span className="flex gap-2">
+      <Button variant="outline" className="h-12 rounded-xl px-5" disabled={printing} onClick={() => void print()}>
+        <Printer className="h-4 w-4" />
+        {printLabel}
+      </Button>
+      {printerSettings("h-12 w-12 rounded-xl")}
+    </span>
   );
 
   return (
@@ -243,9 +266,10 @@ function ReceiptPageContent({ params }: { params: Promise<{ id: string }> }) {
           </div>
           {!showSuccess && (
             <div className="flex flex-wrap gap-2">
-              <Button variant="outline" onClick={() => window.print()}>
-                <Printer className="h-4 w-4" /> Cetak
+              <Button variant="outline" disabled={printing} onClick={() => void print()}>
+                <Printer className="h-4 w-4" /> {printing ? "Mencetak..." : "Cetak"}
               </Button>
+              {printerSettings()}
               <Button variant="outline" onClick={handleShareWhatsApp}>
                 <MessageCircle className="h-4 w-4" /> WhatsApp
               </Button>
@@ -390,6 +414,7 @@ function ReceiptPageContent({ params }: { params: Promise<{ id: string }> }) {
           }}
         />
       )}
+      <PrinterDialog open={printerOpen} onClose={() => setPrinterOpen(false)} />
       {canVoid && (
         <VoidDialog
           open={voidOpen}

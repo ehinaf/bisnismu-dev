@@ -448,6 +448,18 @@ export function guidesFor(ctx: HelpContext): HelpGuide[] {
     },
 
     {
+      id: "printer-bluetooth",
+      topic: "jual",
+      title: "Mencetak struk ke printer thermal Bluetooth",
+      steps: [
+        "Nyalakan printer thermal dan dekatkan ke tablet/HP (tidak perlu dipasangkan lewat pengaturan Bluetooth Android).",
+        "Buka menu akun (pojok kanan atas) → Printer struk, pilih Printer Bluetooth dan lebar kertasnya (58 atau 80 mm).",
+        "Tekan Hubungkan, pilih nama printer, lalu Cetak halaman tes.",
+        "Setelah itu tombol Cetak struk dan Simpan & Cetak di kasir langsung mencetak tanpa dialog.",
+      ],
+      note: "Butuh Chrome/Edge di Android atau Windows dan alamat https; belum bisa di iPad/iPhone. Setelah halaman dimuat ulang, tekan Cetak struk sekali untuk menghubungkan lagi. Printer Bluetooth lama tanpa BLE tetap bisa dipakai lewat dialog cetak browser bila sudah terpasang di perangkat.",
+    },
+    {
       id: "pasang-aplikasi",
       topic: "pengaturan",
       title: "Memasang BisnisMu di tablet atau HP kasir",

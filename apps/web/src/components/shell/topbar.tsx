@@ -9,6 +9,7 @@ import {
   ChevronDown,
   HelpCircle,
   KeyRound,
+  Printer,
   LogOut,
   Menu,
   Settings,
@@ -24,6 +25,7 @@ import { initials, ROLE_LABELS } from "@/components/shell/sidebar";
 import { toast } from "@/lib/stores/toast-store";
 import { LogoutDialog } from "@/components/shell/logout-dialog";
 import { ChangePasswordDialog } from "@/components/shell/change-password-dialog";
+import { PrinterDialog } from "@/components/receipt/printer-dialog";
 import { CloseShiftDialog } from "@/components/shell/shift-dialogs";
 import { Tooltip } from "@/components/ui/tooltip";
 import { helpHrefFor } from "@/lib/help";
@@ -360,7 +362,7 @@ function OutletPill() {
 function UserMenu() {
   const [open, setOpen] = useState(false);
   // Keluar selalu lewat dialog konfirmasi (shift terbuka / keranjang berisi diingatkan).
-  const [dialog, setDialog] = useState<"logout" | "close-shift" | "password" | null>(null);
+  const [dialog, setDialog] = useState<"logout" | "close-shift" | "password" | "printer" | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const user = getUser();
 
@@ -450,6 +452,18 @@ function UserMenu() {
             role="menuitem"
             onClick={() => {
               setOpen(false);
+              setDialog("printer");
+            }}
+            className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:bg-muted focus-visible:outline-none"
+          >
+            <Printer className="h-4 w-4" />
+            Printer struk
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
               setDialog("logout");
             }}
             className="flex min-h-9 w-full items-center gap-2 rounded-lg px-2.5 py-2 text-sm text-destructive transition-colors hover:bg-destructive/10 focus-visible:bg-destructive/10 focus-visible:outline-none"
@@ -461,6 +475,7 @@ function UserMenu() {
       )}
 
       <ChangePasswordDialog open={dialog === "password"} onClose={() => setDialog(null)} />
+      <PrinterDialog open={dialog === "printer"} onClose={() => setDialog(null)} />
       <LogoutDialog
         open={dialog === "logout"}
         onClose={() => setDialog(null)}
