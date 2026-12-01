@@ -176,6 +176,8 @@ function Login() {
 
   function handleForgetDevice() {
     forgetDeviceBusiness();
+    // Cabut juga izin login PIN perangkat ini di server (cookie httpOnly).
+    void apiClient.post("/auth/forget-device", undefined, { auth: false }).catch(() => undefined);
     setDevice(null);
     switchMode("email");
   }

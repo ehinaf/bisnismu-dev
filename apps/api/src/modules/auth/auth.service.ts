@@ -1,7 +1,8 @@
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID } from "node:crypto";
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   HttpException,
   HttpStatus,
   Injectable,
@@ -36,6 +37,7 @@ export const REFRESH_TOKEN_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const REFRESH_ROTATION_GRACE_MS = 30_000;
 export const PIN_MAX_ATTEMPTS = 5;
 export const PIN_LOCK_MS = 5 * 60_000;
+export const DEVICE_TOKEN_TTL_DAYS = 180;
 
 // Metode bawaan bisnis baru — tanpa ini kasir tidak bisa menerima pembayaran.
 // Biaya QRIS 0: MDR usaha mikro untuk transaksi ≤ Rp500rb memang 0%.
@@ -155,11 +157,40 @@ export class AuthService {
   }
 
   /**
-   * Login cepat kasir. PIN tidak menunjuk user sebelum cocok, jadi percobaan
-   * gagal dihitung per BISNIS: PIN_MAX_ATTEMPTS salah → login PIN bisnis itu
-   * dikunci PIN_LOCK_MS (login email/password tetap bisa dipakai).
+   * Kunci tanda tangan token perangkat sengaja BERBEDA dari access token: token
+   * perangkat tidak boleh pernah diterima JwtStrategy sebagai login.
    */
-  async loginPin(dto: LoginPinDto): Promise<{ user: SafeUser; tokens: AuthTokens }> {
+  private deviceSecret(): string {
+    const secret = this.config.get<string>("JWT_ACCESS_SECRET");
+    if (!secret) throw new Error("JWT_ACCESS_SECRET belum diisi");
+    return createHmac("sha256", secret).update("pin-device").digest("hex");
+  }
+
+  /** Bukti bahwa perangkat ini pernah dipakai masuk dengan email & password usaha tsb. */
+  signDeviceToken(businessId: string): string {
+    return this.jwt.sign({ device_business_id: businessId }, { secret: this.deviceSecret(), expiresIn: `${DEVICE_TOKEN_TTL_DAYS}d` });
+  }
+
+  private isKnownDevice(token: string | undefined, businessId: string): boolean {
+    if (!token) return false;
+    try {
+      return this.jwt.verify<{ device_business_id?: string }>(token, { secret: this.deviceSecret() }).device_business_id === businessId;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Login cepat kasir. Hanya dari perangkat yang sudah terdaftar — tanpa itu
+   * siapa pun yang tahu business_id bisa menebak PIN atau terus-menerus mengunci
+   * login PIN toko. PIN tidak menunjuk user sebelum cocok, jadi percobaan gagal
+   * dihitung per BISNIS: PIN_MAX_ATTEMPTS salah → login PIN bisnis itu dikunci
+   * PIN_LOCK_MS (login email/password tetap bisa dipakai).
+   */
+  async loginPin(dto: LoginPinDto, deviceToken: string | undefined): Promise<{ user: SafeUser; tokens: AuthTokens }> {
+    if (!this.isKnownDevice(deviceToken, dto.business_id)) {
+      throw new ForbiddenException("Login PIN belum aktif di perangkat ini. Masuk sekali dengan email & password.");
+    }
     const now = new Date();
     const settings = await this.prisma.businessSetting.findUnique({ where: { business_id: dto.business_id } });
     if (settings?.pin_locked_until && settings.pin_locked_until > now) {

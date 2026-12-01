@@ -561,7 +561,7 @@ export function faqsFor(ctx: HelpContext): HelpFaq[] {
       topic: "pengaturan",
       question: "Tidak bisa masuk dengan PIN.",
       answer:
-        "Login PIN hanya ada di perangkat yang pernah dipakai masuk dengan email. Setelah 5 kali salah, login PIN usaha ini dikunci 5 menit — masuk dengan email dan password tetap bisa. PIN diatur pemilik di Pengaturan → Pengguna & Izin.",
+        "Login PIN hanya ada di perangkat yang pernah dipakai masuk dengan email; perangkat yang lama tidak dipakai (6 bulan) atau diminta server perlu masuk dengan email sekali lagi. Setelah 5 kali salah, login PIN usaha ini dikunci 5 menit — masuk dengan email dan password tetap bisa. PIN diatur pemilik di Pengaturan → Pengguna & Izin.",
     },
     {
       id: "faq-ganti-password",

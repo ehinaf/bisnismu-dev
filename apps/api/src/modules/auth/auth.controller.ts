@@ -1,7 +1,7 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Ip, Post, Put, Req, Res, UnauthorizedException, UseGuards } from "@nestjs/common";
 import { Throttle } from "@nestjs/throttler";
 import type { Request, Response } from "express";
-import { AuthService, REFRESH_TOKEN_TTL_MS } from "./auth.service";
+import { AuthService, DEVICE_TOKEN_TTL_DAYS, REFRESH_TOKEN_TTL_MS } from "./auth.service";
 import { RegisterBusinessDto } from "./dto/register-business.dto";
 import { LoginDto } from "./dto/login.dto";
 import { LoginPinDto } from "./dto/login-pin.dto";
@@ -16,6 +16,8 @@ import type { JwtPayload } from "../../common/interfaces/jwt-payload.interface";
 import type { AuthTokens } from "./auth.service";
 
 const REFRESH_COOKIE = "refresh_token";
+// Perangkat yang boleh memakai login PIN; bertahan walau pengguna keluar.
+const DEVICE_COOKIE = "pin_device";
 // Batas ketat untuk endpoint yang menerima kredensial (tebak password/PIN).
 
 @Controller("auth")
@@ -30,11 +32,19 @@ export class AuthController {
     res.cookie(REFRESH_COOKIE, tokens.refreshToken, { ...this.cookieOptions(), maxAge: REFRESH_TOKEN_TTL_MS });
   }
 
+  private setDeviceCookie(res: Response, businessId: string) {
+    res.cookie(DEVICE_COOKIE, this.authService.signDeviceToken(businessId), {
+      ...this.cookieOptions(),
+      maxAge: DEVICE_TOKEN_TTL_DAYS * 24 * 60 * 60 * 1000,
+    });
+  }
+
   @Post("register")
   @Throttle(CREDENTIAL_THROTTLE)
   async register(@Body() dto: RegisterBusinessDto, @Res({ passthrough: true }) res: Response) {
     const { user, tokens } = await this.authService.registerBusiness(dto);
     this.setRefreshCookie(res, tokens);
+    this.setDeviceCookie(res, user.business_id);
     return { user, accessToken: tokens.accessToken };
   }
 
@@ -44,15 +54,18 @@ export class AuthController {
   async login(@Body() dto: LoginDto, @Res({ passthrough: true }) res: Response) {
     const { user, tokens } = await this.authService.login(dto);
     this.setRefreshCookie(res, tokens);
+    this.setDeviceCookie(res, user.business_id);
     return { user, accessToken: tokens.accessToken };
   }
 
   @Post("login-pin")
   @HttpCode(HttpStatus.OK)
   @Throttle(CREDENTIAL_THROTTLE)
-  async loginPin(@Body() dto: LoginPinDto, @Res({ passthrough: true }) res: Response) {
-    const { user, tokens } = await this.authService.loginPin(dto);
+  async loginPin(@Body() dto: LoginPinDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const { user, tokens } = await this.authService.loginPin(dto, req.cookies?.[DEVICE_COOKIE]);
     this.setRefreshCookie(res, tokens);
+    // Perangkat yang terus dipakai tidak pernah kedaluwarsa.
+    this.setDeviceCookie(res, user.business_id);
     return { user, accessToken: tokens.accessToken };
   }
 
@@ -80,6 +93,13 @@ export class AuthController {
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     await this.authService.logout(req.cookies?.[REFRESH_COOKIE]);
     res.clearCookie(REFRESH_COOKIE, this.cookieOptions());
+  }
+
+  /** "Ganti usaha" di layar masuk: perangkat ini tidak lagi boleh login PIN. */
+  @Post("forget-device")
+  @HttpCode(HttpStatus.NO_CONTENT)
+  forgetDevice(@Res({ passthrough: true }) res: Response) {
+    res.clearCookie(DEVICE_COOKIE, this.cookieOptions());
   }
 
   @UseGuards(JwtAuthGuard)

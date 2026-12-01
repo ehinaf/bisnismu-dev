@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { Test } from "@nestjs/testing";
 import { ConfigService } from "@nestjs/config";
 import { JwtService } from "@nestjs/jwt";
-import { BadRequestException, ConflictException, HttpException, HttpStatus, UnauthorizedException } from "@nestjs/common";
+import { BadRequestException, ConflictException, ForbiddenException, HttpException, HttpStatus, UnauthorizedException } from "@nestjs/common";
 import * as argon2 from "argon2";
 import { AuthService, PIN_LOCK_MS, PIN_MAX_ATTEMPTS, REFRESH_ROTATION_GRACE_MS } from "./auth.service";
 import { PrismaService } from "../../prisma/prisma.service";
@@ -182,7 +182,7 @@ describe("AuthService", () => {
         { id: "user-2", business_id: "biz-1", pin_code, role: "cashier" },
       ]);
 
-      const result = await service.loginPin({ business_id: "biz-1", pin_code: "1234" });
+      const result = await service.loginPin({ business_id: "biz-1", pin_code: "1234" }, service.signDeviceToken({ business_id: "biz-1", pin_code: "1234" }.business_id));
 
       expect(result.user.id).toBe("user-2");
     });
@@ -190,7 +190,7 @@ describe("AuthService", () => {
     it("menolak jika tidak ada PIN yang cocok", async () => {
       prisma.user.findMany.mockResolvedValue([]);
 
-      await expect(service.loginPin({ business_id: "biz-1", pin_code: "0000" })).rejects.toThrow(
+      await expect(service.loginPin({ business_id: "biz-1", pin_code: "0000" }, service.signDeviceToken({ business_id: "biz-1", pin_code: "0000" }.business_id))).rejects.toThrow(
         UnauthorizedException,
       );
     });
@@ -200,7 +200,7 @@ describe("AuthService", () => {
       prisma.businessSetting.update.mockResolvedValue({ pin_failed_attempts: 2 });
       prisma.user.findMany.mockResolvedValue([]);
 
-      await expect(service.loginPin({ business_id: "biz-1", pin_code: "0000" })).rejects.toThrow(
+      await expect(service.loginPin({ business_id: "biz-1", pin_code: "0000" }, service.signDeviceToken({ business_id: "biz-1", pin_code: "0000" }.business_id))).rejects.toThrow(
         `PIN salah · sisa ${PIN_MAX_ATTEMPTS - 2} percobaan sebelum dikunci`,
       );
       expect(prisma.businessSetting.update).toHaveBeenCalledTimes(1);
@@ -216,7 +216,7 @@ describe("AuthService", () => {
       prisma.user.findMany.mockResolvedValue([]);
       const before = Date.now();
 
-      const error = await service.loginPin({ business_id: "biz-1", pin_code: "0000" }).catch((e: unknown) => e);
+      const error = await service.loginPin({ business_id: "biz-1", pin_code: "0000" }, service.signDeviceToken({ business_id: "biz-1", pin_code: "0000" }.business_id)).catch((e: unknown) => e);
       expect((error as HttpException).getStatus()).toBe(HttpStatus.TOO_MANY_REQUESTS);
       expect((error as HttpException).message).toMatch(/dikunci/);
 
@@ -232,7 +232,7 @@ describe("AuthService", () => {
         pin_locked_until: new Date(Date.now() + 3 * 60_000),
       });
 
-      const error = await service.loginPin({ business_id: "biz-1", pin_code: "1234" }).catch((e: unknown) => e);
+      const error = await service.loginPin({ business_id: "biz-1", pin_code: "1234" }, service.signDeviceToken({ business_id: "biz-1", pin_code: "1234" }.business_id)).catch((e: unknown) => e);
       expect(error).toBeInstanceOf(HttpException);
       expect((error as HttpException).getStatus()).toBe(HttpStatus.TOO_MANY_REQUESTS);
       expect(prisma.user.findMany).not.toHaveBeenCalled();
@@ -244,12 +244,31 @@ describe("AuthService", () => {
         { ...activeUser, pin_code: await argon2.hash("1234", { type: argon2.argon2id }) },
       ]);
 
-      await service.loginPin({ business_id: "biz-1", pin_code: "1234" });
+      await service.loginPin({ business_id: "biz-1", pin_code: "1234" }, service.signDeviceToken({ business_id: "biz-1", pin_code: "1234" }.business_id));
 
       expect(prisma.businessSetting.update).toHaveBeenCalledWith({
         where: { business_id: "biz-1" },
         data: { pin_failed_attempts: 0, pin_locked_until: null },
       });
+    });
+  });
+
+  describe("loginPin — perangkat terdaftar", () => {
+    const dto = { business_id: "biz-1", pin_code: "1234" };
+
+    it.each([
+      ["tanpa token", () => undefined],
+      ["token usaha lain", () => service.signDeviceToken("biz-2")],
+      ["token rusak", () => "bukan-jwt"],
+      ["access token biasa", () => new JwtService().sign({ device_business_id: "biz-1" }, { secret: config.JWT_ACCESS_SECRET })],
+    ])("%s → ditolak sebelum PIN diperiksa atau hitungan gagal bertambah", async (_label, token) => {
+      await expect(service.loginPin(dto, token())).rejects.toThrow(ForbiddenException);
+      expect(prisma.user.findMany).not.toHaveBeenCalled();
+      expect(prisma.businessSetting.update).not.toHaveBeenCalled();
+    });
+
+    it("token perangkat tidak berlaku sebagai access token", () => {
+      expect(() => new JwtService().verify(service.signDeviceToken("biz-1"), { secret: config.JWT_ACCESS_SECRET })).toThrow();
     });
   });
 
