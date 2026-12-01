@@ -12,8 +12,8 @@ import { FieldError } from "@/components/auth/field-error";
 import { FormError } from "@/components/auth/form-error";
 import { PasswordInput } from "@/components/auth/password-input";
 import { apiClient, ApiError } from "@/lib/api-client";
-import { getToken, saveAuth, type AuthUser } from "@/lib/auth";
-import { getLastEmail, isValidEmail, safeNext, setLastEmail } from "@/lib/auth-redirect";
+import { getToken, getUser, saveAuth, type AuthUser } from "@/lib/auth";
+import { getLastEmail, homeFor, isValidEmail, safeNext, setLastEmail } from "@/lib/auth-redirect";
 import { forgetDeviceBusiness, getDeviceBusiness, rememberDeviceBusiness, type DeviceBusiness } from "@/lib/device";
 import { cn } from "@/lib/utils";
 
@@ -60,7 +60,7 @@ function Login() {
   // Sudah masuk → langsung ke aplikasi. Perangkat yang dikenal → tawarkan PIN.
   useEffect(() => {
     if (getToken()) {
-      router.replace(next);
+      router.replace(next ?? homeFor(getUser()?.role));
       return;
     }
     const known = getDeviceBusiness();
@@ -101,7 +101,7 @@ function Login() {
       saveAuth(result.accessToken, result.user);
       setLastEmail(email);
       await rememberDeviceBusiness();
-      router.replace(next);
+      router.replace(next ?? homeFor(result.user.role));
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Gagal masuk. Periksa koneksi, lalu coba lagi.");
       setPassword("");
@@ -122,7 +122,7 @@ function Login() {
           { auth: false },
         );
         saveAuth(result.accessToken, result.user);
-        router.replace(next);
+        router.replace(next ?? homeFor(result.user.role));
       } catch (err) {
         pinRef.current = "";
         setPin("");

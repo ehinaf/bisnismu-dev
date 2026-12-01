@@ -60,6 +60,11 @@ export default function StockPage() {
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  // Tautan dari Dashboard: ?status=low|out
+  useEffect(() => {
+    const status = new URLSearchParams(window.location.search).get("status");
+    if (status === "low" || status === "out") setFilter(status);
+  }, []);
   const [sort, setSort] = useState<Sort>("name");
   const [selected, setSelected] = useState<InventoryRow | null>(null);
   // Urutan daftar saat dialog dibuka — dibekukan supaya "Simpan & lanjut" tidak

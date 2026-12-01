@@ -99,6 +99,13 @@ function Purchases() {
   const [payFilter, setPayFilter] = useState<PaymentFilter>("all");
   const [outletFilter, setOutletFilter] = useState("all");
   const [period, setPeriod] = useState<Period>("all");
+  // Tautan dari Dashboard: ?bayar=unpaid|overdue, ?status=incoming
+  useEffect(() => {
+    const query = new URLSearchParams(window.location.search);
+    const pay = query.get("bayar");
+    if (pay === "unpaid" || pay === "overdue") setPayFilter(pay);
+    if (query.get("status") === "incoming") setFilter("incoming");
+  }, []);
   const [supplierQuery, setSupplierQuery] = useState("");
 
   const [receiving, setReceiving] = useState<PurchaseOrder | null>(null);

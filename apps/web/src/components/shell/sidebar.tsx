@@ -23,6 +23,7 @@ import {
   Wallet,
   type LucideIcon,
   PackageCheck,
+  LayoutDashboard,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { getUser } from "@/lib/auth";
@@ -40,7 +41,7 @@ import { LogoutDialog } from "@/components/shell/logout-dialog";
 
 const MANAGEMENT_ROLES = ["owner", "admin", "manager"];
 
-type NavGroupId = "sales" | "business" | "reports" | "other";
+type NavGroupId = "home" | "sales" | "business" | "reports" | "other";
 
 interface NavItem {
   label: string;
@@ -62,6 +63,7 @@ interface NavItem {
 // Dikelompokkan menurut pekerjaan: jualan harian, mengelola usaha, melihat
 // angka, lalu pengaturan/bantuan.
 const NAV_ITEMS: NavItem[] = [
+  { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard, managementOnly: true, group: "home" },
   {
     label: "Kasir (POS)",
     href: "/transactions",
@@ -150,7 +152,9 @@ const NAV_ITEMS: NavItem[] = [
   { label: "Bantuan", href: "/help", icon: HelpCircle, group: "other" },
 ];
 
-const NAV_GROUPS: Array<{ id: NavGroupId; label: string }> = [
+const NAV_GROUPS: Array<{ id: NavGroupId; label: string; hideTitle?: boolean }> = [
+  // Dashboard berdiri sendiri di paling atas, tanpa judul grup.
+  { id: "home", label: "Ringkasan", hideTitle: true },
   { id: "sales", label: "Penjualan" },
   { id: "business", label: "Bisnis" },
   { id: "reports", label: "Laporan & Keuangan" },
@@ -308,7 +312,7 @@ export function SidebarContent({
       )}
     >
       {/* Logo + nama. Logo di x=12 → tepat di tengah rail 64px. */}
-      <div className="flex shrink-0 items-center gap-3 px-3 pb-2 pt-4 [@media(max-height:820px)]:pb-1 [@media(max-height:820px)]:pt-3">
+      <div className="flex shrink-0 items-center gap-3 px-3 pb-2 pt-4 [@media(max-height:930px)]:pb-1 [@media(max-height:930px)]:pt-3">
         <Tooltip
           content={compact ? "BisnisMu · Point of Sale" : null}
           side="right"
@@ -347,19 +351,19 @@ export function SidebarContent({
                 role="group"
                 aria-label={group.label}
                 className={cn(
-                  "flex flex-col gap-px [@media(max-height:820px)]:gap-0",
-                  groupIndex > 0 && "mt-1.5 [@media(max-height:820px)]:mt-0.5",
+                  "flex flex-col gap-px [@media(max-height:930px)]:gap-0",
+                  groupIndex > 0 && "mt-1.5 [@media(max-height:930px)]:mt-0.5",
                 )}
               >
                 {/* Judul grup; saat rail berganti garis pemisah. */}
-                <div
+                {!group.hideTitle && <div
                   className={cn(
                     "relative flex items-end transition-[height]",
                     SIDEBAR_TRANSITION,
                     // Rail: judul grup tak terlihat → cukup ruang untuk garis pemisah.
                     compact
                       ? "h-3"
-                      : "h-7 pb-1 [@media(max-height:820px)]:h-6 [@media(max-height:820px)]:pb-0.5",
+                      : "h-7 pb-1 [@media(max-height:930px)]:h-6 [@media(max-height:930px)]:pb-0.5",
                   )}
                 >
                   <p
@@ -378,7 +382,7 @@ export function SidebarContent({
                       compact && groupIndex > 0 ? "opacity-100" : "opacity-0",
                     )}
                   />
-                </div>
+                </div>}
                 {groupItems.map((item) => (
                   <NavLink
                     key={item.label}
@@ -406,7 +410,7 @@ export function SidebarContent({
       {/* Ciut/lebar: bentuk & ukuran sama dengan item menu, posisinya tetap di
           kedua mode — ikon berputar, teks memudar bersama animasi lebar. */}
       {onToggleCompact && (
-        <div className="shrink-0 border-t border-border px-3 py-2 [@media(max-height:820px)]:py-1.5">
+        <div className="shrink-0 border-t border-border px-3 py-2 [@media(max-height:930px)]:py-1.5">
           <Tooltip
             content={compact ? "Lebarkan menu" : null}
             side="right"
@@ -420,7 +424,7 @@ export function SidebarContent({
               aria-label={compact ? "Lebarkan menu" : "Ciutkan menu"}
               aria-expanded={!compact}
               className={cn(
-                "flex h-10 items-center gap-3 rounded-xl px-[11px] text-sm font-medium transition-[background-color,color,width] [@media(max-height:820px)]:h-9",
+                "flex h-10 items-center gap-3 rounded-xl px-[11px] text-sm font-medium transition-[background-color,color,width] [@media(max-height:930px)]:h-9",
                 SIDEBAR_TRANSITION,
                 compact ? "w-10" : "w-full",
                 "hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -491,7 +495,7 @@ function NavLink({
         }
         aria-current={active ? "page" : undefined}
         className={cn(
-          "group/nav relative flex h-9 shrink-0 items-center [@media(max-height:820px)]:h-8 gap-3 rounded-xl px-[11px] text-sm font-medium transition-[background-color,color,width,box-shadow]",
+          "group/nav relative flex h-9 shrink-0 items-center [@media(max-height:930px)]:h-[1.875rem] gap-3 rounded-xl px-[11px] text-sm font-medium transition-[background-color,color,width,box-shadow]",
           SIDEBAR_TRANSITION,
           compact ? "w-10" : "w-full",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
@@ -633,7 +637,7 @@ function AccountCard({
   }
 
   return (
-    <div className="shrink-0 border-t border-border p-2.5 [@media(max-height:820px)]:p-2">
+    <div className="shrink-0 border-t border-border p-2.5 [@media(max-height:930px)]:p-2">
       <div className="flex items-center gap-2.5 rounded-xl bg-muted/60 p-2">
         <Tooltip
           content={

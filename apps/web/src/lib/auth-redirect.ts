@@ -2,19 +2,26 @@
 // (diawali satu "/"), supaya tautan masuk tidak bisa dipakai mengalihkan ke situs lain.
 
 const HOME = "/transactions";
+const OWNER_HOME = "/dashboard";
 const LAST_EMAIL_KEY = "bisnismu-last-email";
 
-export function safeNext(value: string | null | undefined): string {
-  if (!value || !value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\")) return HOME;
-  if (value.startsWith("/login") || value.startsWith("/register")) return HOME;
+export function safeNext(value: string | null | undefined): string | null {
+  if (!value || !value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\")) return null;
+  if (value.startsWith("/login") || value.startsWith("/register")) return null;
   return value;
+}
+
+/** Halaman awal sesudah masuk: manajemen ke Dashboard, kasir & staf ke layar Kasir. */
+export function homeFor(role: string | null | undefined): string {
+  return role === "owner" || role === "admin" || role === "manager" ? OWNER_HOME : HOME;
 }
 
 /** /login?… dengan alasan (sesi habis / baru keluar) dan halaman tujuan setelah masuk. */
 export function loginHref(options: { reason?: "sesi" | "keluar"; next?: string; email?: string } = {}): string {
   const params = new URLSearchParams();
   if (options.reason) params.set("alasan", options.reason);
-  if (options.next && safeNext(options.next) !== HOME) params.set("next", options.next);
+  // "/" hanya mengalihkan ke halaman awal — tidak perlu disimpan.
+  if (options.next && options.next !== "/" && safeNext(options.next)) params.set("next", options.next);
   if (options.email) params.set("email", options.email);
   const query = params.toString();
   return query ? `/login?${query}` : "/login";
@@ -22,7 +29,7 @@ export function loginHref(options: { reason?: "sesi" | "keluar"; next?: string; 
 
 /** Halaman saat ini (jalur + query) untuk dikembalikan setelah masuk lagi. */
 export function currentPath(): string {
-  if (typeof window === "undefined") return HOME;
+  if (typeof window === "undefined") return "/";
   return window.location.pathname + window.location.search;
 }
 

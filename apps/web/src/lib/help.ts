@@ -388,6 +388,20 @@ export function guidesFor(ctx: HelpContext): HelpGuide[] {
 
     // ----------------------------------------------------------------- laporan
     {
+      id: "laporan-dashboard",
+      topic: "laporan",
+      title: "Memantau usaha di Dashboard",
+      steps: [
+        "Buka Dashboard lalu pilih Hari ini, 7 hari, atau Bulan ini. Bila punya beberapa outlet, pilih cakupannya.",
+        "Panah pada angka membandingkan dengan periode sebelumnya sampai jam yang sama.",
+        "Selesaikan butir di Perlu perhatian — mengetuknya membuka halaman terkait.",
+        "Tekan Kirim ringkasan untuk mengirim rangkuman lewat WhatsApp.",
+      ],
+      note: "Pemilik dan admin bisa mengatur target omzet lewat tombol Target dan melihat Aktivitas sensitif.",
+      link: { href: "/dashboard", label: "Buka Dashboard" },
+      when: isManager,
+    },
+    {
       id: "laporan-baca",
       topic: "laporan",
       title: "Membaca laporan",
@@ -627,6 +641,7 @@ export function matchesQuery(query: string, ...parts: Array<string | string[] | 
 }
 
 const PATH_TOPICS: Array<[string, TopicId]> = [
+  ["/dashboard", "laporan"],
   ["/transactions", "jual"],
   ["/tables", "jual"],
   ["/history", "jual"],

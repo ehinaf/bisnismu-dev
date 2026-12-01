@@ -11,8 +11,8 @@ import { FieldError } from "@/components/auth/field-error";
 import { FormError } from "@/components/auth/form-error";
 import { PasswordInput } from "@/components/auth/password-input";
 import { apiClient, ApiError } from "@/lib/api-client";
-import { getToken, saveAuth, type AuthUser } from "@/lib/auth";
-import { isValidEmail, loginHref, setLastEmail } from "@/lib/auth-redirect";
+import { getToken, getUser, saveAuth, type AuthUser } from "@/lib/auth";
+import { homeFor, isValidEmail, loginHref, setLastEmail } from "@/lib/auth-redirect";
 import { rememberDeviceBusiness } from "@/lib/device";
 import { BUSINESS_TYPES } from "@/lib/settings";
 import { toast } from "@/lib/stores/toast-store";
@@ -64,7 +64,7 @@ export default function RegisterPage() {
 
   // Sudah masuk → tidak perlu mendaftar lagi.
   useEffect(() => {
-    if (getToken()) router.replace("/transactions");
+    if (getToken()) router.replace(homeFor(getUser()?.role));
     else setReady(true);
   }, [router]);
 

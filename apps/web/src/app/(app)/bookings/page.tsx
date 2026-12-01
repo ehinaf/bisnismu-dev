@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { CalendarClock, Plus } from "lucide-react";
 import { BookingBoard } from "@/components/bookings/booking-board";
 import { CommissionTab } from "@/components/commissions/commission-tab";
@@ -23,6 +23,10 @@ export default function BookingsPage() {
   const outlet = useActiveOutlet();
   const settings = useBusinessSettings();
   const [selectedTab, setTab] = useState("bookings");
+  // Tautan dari Dashboard: ?tab=commission
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("tab") === "commission") setTab("commission");
+  }, []);
   const [creating, setCreating] = useState(false);
 
   if (!role) return null;

@@ -32,7 +32,7 @@ const PILL =
 
 const PAGE_TITLES: Array<{ prefix: string; title: string; subtitle?: string }> =
   [
-    { prefix: "/dashboard", title: "Transaksi Penjualan", subtitle: "Kasir" },
+    { prefix: "/dashboard", title: "Dashboard" },
     {
       prefix: "/transactions",
       title: "Transaksi Penjualan",

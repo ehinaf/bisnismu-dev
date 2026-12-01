@@ -66,6 +66,11 @@ export default function CustomersPage() {
 
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
+  // Tautan dari Dashboard: ?filter=debt|overdue
+  useEffect(() => {
+    const wanted = new URLSearchParams(window.location.search).get("filter");
+    if (wanted === "debt" || wanted === "overdue") setFilter(wanted);
+  }, []);
   const [sort, setSort] = useState<Sort>("name");
 
   const load = useCallback(async () => {
