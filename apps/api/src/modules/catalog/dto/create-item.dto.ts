@@ -27,6 +27,7 @@ export class CreateItemDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(2000)
   description?: string;
 
   @IsOptional()
@@ -56,6 +57,7 @@ export class CreateItemDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(500)
   image_url?: string;
 
   /** Lama pengerjaan jasa (menit), untuk perkiraan jadwal booking; null = tidak diisi. */

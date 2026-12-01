@@ -8,6 +8,8 @@ import {
   IsString,
   IsUUID,
   ValidateNested,
+  ArrayMaxSize,
+  MaxLength,
 } from "class-validator";
 import { CreateTransactionItemDto } from "./create-transaction-item.dto";
 
@@ -25,6 +27,7 @@ export class QuoteTransactionDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(50)
   voucher_code?: string;
 
   @IsOptional()
@@ -41,5 +44,6 @@ export class QuoteTransactionDto {
   @ArrayMinSize(1)
   @ValidateNested({ each: true })
   @Type(() => CreateTransactionItemDto)
+  @ArrayMaxSize(500)
   items!: CreateTransactionItemDto[];
 }

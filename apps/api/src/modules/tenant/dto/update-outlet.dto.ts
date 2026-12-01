@@ -9,6 +9,7 @@ export class UpdateOutletDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(1000)
   address?: string;
 
   @IsOptional()

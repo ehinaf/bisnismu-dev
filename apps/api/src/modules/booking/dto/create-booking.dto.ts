@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { ArrayMinSize, IsArray, IsDateString, IsInt, IsNumber, IsOptional, IsPositive, IsString, IsUUID, MaxLength, ValidateNested } from "class-validator";
+import { ArrayMinSize, IsArray, IsDateString, IsInt, IsNumber, IsOptional, IsPositive, IsString, IsUUID, MaxLength, ValidateNested, ArrayMaxSize } from "class-validator";
 
 export class BookingItemDto {
   @IsUUID()
@@ -44,5 +44,6 @@ export class CreateBookingDto {
   @ArrayMinSize(1)
   @ValidateNested({ each: true })
   @Type(() => BookingItemDto)
+  @ArrayMaxSize(100)
   items!: BookingItemDto[];
 }

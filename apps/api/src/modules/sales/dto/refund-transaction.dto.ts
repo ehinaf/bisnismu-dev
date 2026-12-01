@@ -11,6 +11,7 @@ import {
   MaxLength,
   MinLength,
   ValidateNested,
+  ArrayMaxSize,
 } from "class-validator";
 
 export class RefundLineDto {
@@ -33,6 +34,7 @@ export class RefundQuoteDto {
   @ArrayMinSize(1)
   @ValidateNested({ each: true })
   @Type(() => RefundLineDto)
+  @ArrayMaxSize(500)
   lines!: RefundLineDto[];
 }
 

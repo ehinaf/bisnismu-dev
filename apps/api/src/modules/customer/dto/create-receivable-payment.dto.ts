@@ -12,5 +12,6 @@ export class CreateReceivablePaymentDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(500)
   notes?: string;
 }

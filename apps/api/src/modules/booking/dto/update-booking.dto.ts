@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { ArrayMinSize, IsArray, IsDateString, IsEnum, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested } from "class-validator";
+import { ArrayMinSize, IsArray, IsDateString, IsEnum, IsInt, IsOptional, IsString, IsUUID, MaxLength, Min, ValidateNested, ArrayMaxSize } from "class-validator";
 import { booking_status } from "@bisnismu/db";
 import { BookingItemDto } from "./create-booking.dto";
 
@@ -36,5 +36,6 @@ export class UpdateBookingDto {
   @ArrayMinSize(1)
   @ValidateNested({ each: true })
   @Type(() => BookingItemDto)
+  @ArrayMaxSize(100)
   items?: BookingItemDto[];
 }

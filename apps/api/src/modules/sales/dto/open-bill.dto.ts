@@ -1,12 +1,15 @@
 import { Type } from "class-transformer";
 import {
+  ArrayMaxSize,
   ArrayMinSize,
   IsArray,
   IsEnum,
-  IsNumber,
+  IsInt,
   IsOptional,
   IsString,
   IsUUID,
+  Max,
+  MaxLength,
   Min,
   ValidateNested,
 } from "class-validator";
@@ -39,12 +42,14 @@ export class OpenBillDto {
   order_type?: order_type;
 
   @IsOptional()
-  @IsNumber()
+  @IsInt()
   @Min(1)
+  @Max(1000)
   guest_count?: number;
 
   @IsOptional()
   @IsString()
+  @MaxLength(1000)
   notes?: string;
 
   // Boleh kosong — buka bill dulu, pesanan menyusul lewat POST /transactions/:id/items
@@ -53,5 +58,6 @@ export class OpenBillDto {
   @ArrayMinSize(1)
   @ValidateNested({ each: true })
   @Type(() => CreateTransactionItemDto)
+  @ArrayMaxSize(500)
   items?: CreateTransactionItemDto[];
 }

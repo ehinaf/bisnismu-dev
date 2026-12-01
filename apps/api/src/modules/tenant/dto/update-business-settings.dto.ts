@@ -1,17 +1,20 @@
-import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, IsUUID, Max, Min, ValidateIf } from "class-validator";
+import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, IsUUID, Max, Min, ValidateIf, MaxLength } from "class-validator";
 import { rounding_mode } from "@bisnismu/db";
 
 export class UpdateBusinessSettingsDto {
   @IsOptional()
   @IsString()
+  @MaxLength(500)
   receipt_header?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(500)
   receipt_footer?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(500)
   logo_url?: string;
 
   @IsOptional()

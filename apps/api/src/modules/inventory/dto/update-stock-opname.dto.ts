@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { ArrayMinSize, ArrayUnique, IsArray, IsNumber, IsUUID, Min, ValidateNested } from "class-validator";
+import { ArrayMinSize, ArrayUnique, IsArray, IsNumber, IsUUID, Min, ValidateNested, ArrayMaxSize } from "class-validator";
 
 export class StockOpnameCountDto {
   @IsUUID()
@@ -16,5 +16,6 @@ export class UpdateStockOpnameDto {
   @ArrayUnique((line: StockOpnameCountDto) => line.id)
   @ValidateNested({ each: true })
   @Type(() => StockOpnameCountDto)
+  @ArrayMaxSize(10000)
   items!: StockOpnameCountDto[];
 }

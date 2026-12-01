@@ -1,4 +1,4 @@
-import { IsBoolean, IsNumber, IsOptional, IsPositive, IsString, IsUUID } from "class-validator";
+import { IsBoolean, IsNumber, IsOptional, IsPositive, IsString, IsUUID, MaxLength } from "class-validator";
 
 export class CreateTransactionPaymentDto {
   @IsUUID()
@@ -10,6 +10,7 @@ export class CreateTransactionPaymentDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   reference_number?: string;
 
   // TRUE = porsi ini dibayar sebagai kasbon/piutang, bukan uang tunai diterima sekarang.

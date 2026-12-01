@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { ArrayMinSize, IsArray, ValidateNested } from "class-validator";
+import { ArrayMinSize, IsArray, ValidateNested, ArrayMaxSize } from "class-validator";
 import { CreateTransactionItemDto } from "./create-transaction-item.dto";
 
 export class AddBillItemsDto {
@@ -7,5 +7,6 @@ export class AddBillItemsDto {
   @ArrayMinSize(1)
   @ValidateNested({ each: true })
   @Type(() => CreateTransactionItemDto)
+  @ArrayMaxSize(500)
   items!: CreateTransactionItemDto[];
 }

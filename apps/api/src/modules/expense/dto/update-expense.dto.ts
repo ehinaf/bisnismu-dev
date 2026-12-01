@@ -1,4 +1,4 @@
-import { IsDateString, IsNumber, IsOptional, IsPositive, IsString, IsUUID } from "class-validator";
+import { IsDateString, IsNumber, IsOptional, IsPositive, IsString, IsUUID, MaxLength } from "class-validator";
 
 export class UpdateExpenseDto {
   @IsOptional()
@@ -17,6 +17,7 @@ export class UpdateExpenseDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(1000)
   description?: string;
 
   @IsOptional()

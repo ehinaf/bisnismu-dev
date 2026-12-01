@@ -23,5 +23,6 @@ export class CreateSupplierDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(1000)
   address?: string;
 }

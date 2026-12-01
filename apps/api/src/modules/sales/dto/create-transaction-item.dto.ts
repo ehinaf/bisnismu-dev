@@ -1,4 +1,4 @@
-import { IsArray, IsNumber, IsOptional, IsPositive, IsString, IsUUID } from "class-validator";
+import { IsArray, IsNumber, IsOptional, IsPositive, IsString, IsUUID, ArrayMaxSize, MaxLength } from "class-validator";
 
 export class CreateTransactionItemDto {
   @IsUUID()
@@ -17,6 +17,7 @@ export class CreateTransactionItemDto {
   @IsOptional()
   @IsArray()
   @IsUUID("4", { each: true })
+  @ArrayMaxSize(50)
   modifier_ids?: string[];
 
   // Hanya dipakai (dan WAJIB) untuk item dengan pricing_type='open' — kasir
@@ -33,5 +34,6 @@ export class CreateTransactionItemDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(500)
   notes?: string;
 }

@@ -18,6 +18,7 @@ export class UpdateCustomerDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(1000)
   address?: string | null;
 
   @IsOptional()
@@ -31,5 +32,6 @@ export class UpdateCustomerDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(1000)
   notes?: string | null;
 }

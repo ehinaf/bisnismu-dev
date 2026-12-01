@@ -24,5 +24,6 @@ export class UpdateSupplierDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(1000)
   address?: string;
 }

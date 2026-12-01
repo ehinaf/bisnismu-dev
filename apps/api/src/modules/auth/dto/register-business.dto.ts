@@ -1,5 +1,5 @@
 import { NormalizeEmail } from "../../../common/utils/email";
-import { IsEmail, IsOptional, IsString, MinLength } from "class-validator";
+import { IsEmail, IsOptional, IsString, MinLength, MaxLength } from "class-validator";
 
 export class RegisterBusinessDto {
   @IsString()
@@ -8,6 +8,7 @@ export class RegisterBusinessDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(50)
   business_type?: string;
 
   @IsString()

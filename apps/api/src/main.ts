@@ -7,6 +7,7 @@ import cookieParser from "cookie-parser";
 import { AppModule } from "./app.module";
 import { parseTrustProxy } from "./common/utils/trust-proxy";
 import { UuidParamPipe } from "./common/pipes/uuid-param.pipe";
+import { securityHeaders } from "./common/utils/security-headers";
 import { UPLOAD_URL_PREFIX, uploadDir } from "./common/utils/uploads";
 
 async function bootstrap() {
@@ -18,6 +19,8 @@ async function bootstrap() {
     origin: process.env.CORS_ORIGIN?.split(",") ?? "http://localhost:3000",
     credentials: true,
   });
+  app.disable("x-powered-by");
+  app.use(securityHeaders);
   app.use(cookieParser());
   // Foto produk. Nama berkas acak (UUID) & tidak pernah ditimpa → aman di-cache lama.
   // `dotfiles: "deny"` juga menutup folder privat (.receipts) — nota hanya lewat API ber-login.

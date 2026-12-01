@@ -1,13 +1,17 @@
 import { Type } from "class-transformer";
 import {
+  ArrayMaxSize,
   ArrayMinSize,
   IsArray,
   IsEnum,
+  IsInt,
   IsNumber,
   IsOptional,
   IsPositive,
   IsString,
   IsUUID,
+  Max,
+  MaxLength,
   Min,
   ValidateNested,
 } from "class-validator";
@@ -43,12 +47,14 @@ export class CreateTransactionDto {
   order_type?: order_type;
 
   @IsOptional()
-  @IsNumber()
+  @IsInt()
   @Min(1)
+  @Max(1000)
   guest_count?: number;
 
   @IsOptional()
   @IsString()
+  @MaxLength(1000)
   delivery_address?: string;
 
   @IsOptional()
@@ -58,12 +64,14 @@ export class CreateTransactionDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(1000)
   notes?: string;
 
   // Kode voucher yang dimasukkan kasir/pelanggan (opsional). Diskon otomatis
   // terjadwal TIDAK perlu disebut di sini — server mengevaluasinya sendiri.
   @IsOptional()
   @IsString()
+  @MaxLength(50)
   voucher_code?: string;
 
   @IsOptional()
@@ -75,11 +83,13 @@ export class CreateTransactionDto {
   @ArrayMinSize(1)
   @ValidateNested({ each: true })
   @Type(() => CreateTransactionItemDto)
+  @ArrayMaxSize(500)
   items!: CreateTransactionItemDto[];
 
   @IsArray()
   @ArrayMinSize(1)
   @ValidateNested({ each: true })
   @Type(() => CreateTransactionPaymentDto)
+  @ArrayMaxSize(20)
   payments!: CreateTransactionPaymentDto[];
 }

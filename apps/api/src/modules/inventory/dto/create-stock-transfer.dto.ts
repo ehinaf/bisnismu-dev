@@ -1,5 +1,5 @@
 import { Type } from "class-transformer";
-import { ArrayMinSize, ArrayUnique, IsArray, IsNumber, IsOptional, IsPositive, IsString, IsUUID, MaxLength, ValidateNested } from "class-validator";
+import { ArrayMinSize, ArrayUnique, IsArray, IsNumber, IsOptional, IsPositive, IsString, IsUUID, MaxLength, ValidateNested, ArrayMaxSize } from "class-validator";
 
 export class StockTransferLineDto {
   @IsUUID()
@@ -31,5 +31,6 @@ export class CreateStockTransferDto {
   @ArrayUnique((line: StockTransferLineDto) => `${line.item_id}:${line.variant_id ?? ""}`)
   @ValidateNested({ each: true })
   @Type(() => StockTransferLineDto)
+  @ArrayMaxSize(500)
   items!: StockTransferLineDto[];
 }

@@ -42,6 +42,7 @@ export class ReceivePurchaseOrderDto {
   @ArrayUnique((line: PurchaseOrderReceiveLineDto) => line.id)
   @ValidateNested({ each: true })
   @Type(() => PurchaseOrderReceiveLineDto)
+  @ArrayMaxSize(500)
   items!: Array<PurchaseOrderReceiveLineDto & { id: string }>;
 }
 
@@ -147,6 +148,7 @@ export class ReturnPurchaseOrderDto {
   @ArrayUnique((line: PurchaseOrderReturnLineDto) => line.id)
   @ValidateNested({ each: true })
   @Type(() => PurchaseOrderReturnLineDto)
+  @ArrayMaxSize(500)
   items!: PurchaseOrderReturnLineDto[];
 
   @IsString()
