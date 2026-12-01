@@ -615,6 +615,21 @@ describe("SalesService (integration)", () => {
     }
   });
 
+  it("void tanpa shift laci hanya di hari penjualan; hari yang sudah lewat → refund", async () => {
+    const outlet = await prisma.outlet.create({ data: { business_id: businessId, name: "Outlet Void Tanpa Laci" } });
+    const item = await createItemWithStock("Item Void Tanpa Laci", 10, 10000, outlet.id);
+    const dto = { ...buildDto(item.id, 1, 10000), outlet_id: outlet.id };
+    const today = await service.createTransaction(businessId, cashierId, dto);
+    const old = await service.createTransaction(businessId, cashierId, dto);
+    expect(old.cash_drawer_session_id).toBeNull();
+    await prisma.transaction.update({ where: { id: old.id }, data: { completed_at: new Date(Date.now() - 2 * 86_400_000) } });
+
+    await expect(service.voidTransaction(businessId, old.id, "Terlambat", actor())).rejects.toThrow(/hari yang sama/);
+    expect((await stockOf(item.id, outlet.id)).toString()).toBe("8");
+    await expect(service.voidTransaction(businessId, today.id, "Salah input", actor())).resolves.toMatchObject({ status: "void" });
+    expect((await stockOf(item.id, outlet.id)).toString()).toBe("9");
+  });
+
   it("void ditolak setelah shift laci transaksi itu ditutup; stok tidak berubah", async () => {
     const shiftOutlet = await prisma.outlet.create({ data: { business_id: businessId, name: "Outlet Void Shift" } });
     const item = await createItemWithStock("Item Void Shift", 10, 10000, shiftOutlet.id);

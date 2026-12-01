@@ -716,8 +716,8 @@ export class SalesService {
   }
 
   // =====================================================================
-  // VOID — batalkan penjualan selesai (selama shift lacinya masih buka) atau
-  // open bill. Semua efek penjualan dibalik dalam satu transaksi DB: stok,
+  // VOID — batalkan penjualan selesai (selama shift lacinya masih buka; tanpa
+  // laci: di hari yang sama) atau open bill. Semua efek penjualan dibalik dalam satu transaksi DB: stok,
   // voucher, kasbon, statistik & poin pelanggan, meja. Saldo laci dan laporan
   // cukup mengabaikan status 'void' (keduanya hanya menghitung 'completed').
   // =====================================================================
@@ -737,10 +737,11 @@ export class SalesService {
             customer_id: string | null;
             dining_table_id: string | null;
             total: Prisma.Decimal | string;
+            sold_at: Date;
           }>
         >`
           SELECT id, status, transaction_type, transaction_number, cash_drawer_session_id,
-                 customer_id, dining_table_id, total
+                 customer_id, dining_table_id, total, COALESCE(completed_at, created_at) AS sold_at
           FROM transactions
           WHERE id = ${transactionId} AND business_id = ${businessId}
           FOR UPDATE
@@ -763,6 +764,14 @@ export class SalesService {
           `;
           if (sessions[0]?.status !== "open") {
             throw new ConflictException("Shift laci transaksi ini sudah ditutup — gunakan refund");
+          }
+        }
+        // Tanpa laci tidak ada shift yang membatasi — batasnya hari penjualan (waktu usaha),
+        // supaya laporan hari yang sudah lewat tidak berubah diam-diam.
+        if (!wasOpenBill && !locked.cash_drawer_session_id) {
+          const timeZone = await this.businessTimeZone(tx, businessId);
+          if (zonedParts(locked.sold_at, timeZone).date !== zonedParts(new Date(), timeZone).date) {
+            throw new ConflictException("Transaksi tanpa shift laci hanya bisa dibatalkan di hari yang sama — gunakan refund");
           }
         }
 
