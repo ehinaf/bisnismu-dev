@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AuthShell } from "@/components/auth/auth-shell";
@@ -14,6 +14,7 @@ import { apiClient, ApiError } from "@/lib/api-client";
 import { getToken, getUser, saveAuth, type AuthUser } from "@/lib/auth";
 import { homeFor, isValidEmail, loginHref, setLastEmail } from "@/lib/auth-redirect";
 import { rememberDeviceBusiness } from "@/lib/device";
+import { useRegistrationOpen } from "@/lib/hooks/use-registration-open";
 import { BUSINESS_TYPES } from "@/lib/settings";
 import { toast } from "@/lib/stores/toast-store";
 import { cn } from "@/lib/utils";
@@ -45,6 +46,7 @@ const STRENGTH = [
 export default function RegisterPage() {
   const router = useRouter();
   const [ready, setReady] = useState(false);
+  const registrationOpen = useRegistrationOpen();
   const [form, setForm] = useState({
     business_name: "",
     business_type: "",
@@ -69,11 +71,11 @@ export default function RegisterPage() {
   }, [router]);
 
   useEffect(() => {
-    if (!ready) return;
+    if (!ready || registrationOpen === undefined) return;
     const frame = requestAnimationFrame(() => refs.business_name.current?.focus());
     return () => cancelAnimationFrame(frame);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ready]);
+  }, [ready, registrationOpen]);
 
   function update(field: Field) {
     return (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -142,7 +144,23 @@ export default function RegisterPage() {
     }
   }
 
-  if (!ready) return null;
+  if (!ready || registrationOpen === undefined) return null;
+
+  if (registrationOpen === false) {
+    return (
+      <AuthShell
+        title="Pendaftaran ditutup"
+        description="Server BisnisMu ini tidak menerima pendaftaran usaha baru."
+      >
+        <p className="text-sm text-muted-foreground">
+          Karyawan tidak perlu mendaftar: minta pemilik usaha membuatkan akun di Pengaturan → Pengguna &amp; Izin.
+        </p>
+        <Link href="/login" className={buttonVariants({ className: "h-11 w-full" })}>
+          Masuk
+        </Link>
+      </AuthShell>
+    );
+  }
 
   const strength = passwordStrength(form.owner_password);
 

@@ -23,6 +23,7 @@ import { SetPinDto } from "./dto/set-pin.dto";
 import { ChangePasswordDto } from "./dto/change-password.dto";
 import { assertPinAvailable, hashPin } from "./pin";
 import { emailEquals, normalizeEmail } from "../../common/utils/email";
+import { parseRegistrationMode, REGISTRATION_CLOSED_MESSAGE, type RegistrationMode } from "./registration-policy";
 
 export interface AuthTokens {
   accessToken: string;
@@ -53,11 +54,15 @@ function hashToken(token: string): string {
 
 @Injectable()
 export class AuthService {
+  private readonly registrationMode: RegistrationMode;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly jwt: JwtService,
     private readonly config: ConfigService,
-  ) {}
+  ) {
+    this.registrationMode = parseRegistrationMode(config.get<string>("REGISTRATION"), config.get<string>("NODE_ENV"));
+  }
 
   private sanitize(user: User): SafeUser {
     const { password_hash: _password_hash, pin_code: _pin_code, ...safe } = user;
@@ -101,7 +106,16 @@ export class AuthService {
     });
   }
 
+  /** Dipakai layar masuk/daftar untuk menyembunyikan tautan bila pendaftaran tertutup. */
+  async registrationStatus(): Promise<{ open: boolean }> {
+    if (this.registrationMode !== "first") return { open: this.registrationMode === "open" };
+    return { open: (await this.prisma.business.count()) === 0 };
+  }
+
   async registerBusiness(dto: RegisterBusinessDto): Promise<{ user: SafeUser; tokens: AuthTokens }> {
+    // Diperiksa sebelum apa pun: server tertutup tidak membocorkan email mana yang terdaftar.
+    if (!(await this.registrationStatus()).open) throw new ForbiddenException(REGISTRATION_CLOSED_MESSAGE);
+
     const existing = await this.prisma.user.findFirst({
       where: { email: emailEquals(dto.owner_email), deleted_at: null },
     });
@@ -112,6 +126,12 @@ export class AuthService {
     const password_hash = await argon2.hash(dto.owner_password, { type: argon2.argon2id });
 
     const user = await this.prisma.$transaction(async (tx) => {
+      if (this.registrationMode === "first") {
+        // Dua pendaftaran serentak di server kosong: kunci sampai commit, lalu
+        // hitung ulang — hanya yang pertama lolos.
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext('bisnismu:register'))`;
+        if ((await tx.business.count()) > 0) throw new ForbiddenException(REGISTRATION_CLOSED_MESSAGE);
+      }
       const business = await tx.business.create({
         data: {
           name: dto.business_name,

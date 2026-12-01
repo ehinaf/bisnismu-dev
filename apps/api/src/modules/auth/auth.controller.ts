@@ -39,6 +39,11 @@ export class AuthController {
     });
   }
 
+  @Get("registration")
+  registrationStatus() {
+    return this.authService.registrationStatus();
+  }
+
   @Post("register")
   @Throttle(CREDENTIAL_THROTTLE)
   async register(@Body() dto: RegisterBusinessDto, @Res({ passthrough: true }) res: Response) {

@@ -18,7 +18,7 @@ describe("AuthService", () => {
       update: jest.Mock;
       create: jest.Mock;
     };
-    business: { create: jest.Mock };
+    business: { create: jest.Mock; count: jest.Mock };
     businessSetting: { create: jest.Mock; findUnique: jest.Mock; update: jest.Mock };
     refreshToken: { create: jest.Mock; findUnique: jest.Mock; updateMany: jest.Mock };
     userPermission: { findMany: jest.Mock };
@@ -48,7 +48,7 @@ describe("AuthService", () => {
         update: jest.fn().mockResolvedValue({}),
         create: jest.fn(),
       },
-      business: { create: jest.fn() },
+      business: { create: jest.fn(), count: jest.fn() },
       businessSetting: { create: jest.fn(), findUnique: jest.fn().mockResolvedValue(null), update: jest.fn() },
       refreshToken: {
         create: jest.fn().mockResolvedValue({}),
@@ -130,6 +130,64 @@ describe("AuthService", () => {
           owner_password: "password123",
         }),
       ).rejects.toThrow(ConflictException);
+    });
+  });
+
+  describe("pendaftaran dibatasi (REGISTRATION)", () => {
+    const dto = {
+      business_name: "Toko Maju",
+      owner_name: "Owner",
+      owner_email: "owner@example.com",
+      owner_password: "password123",
+    };
+    const serviceWith = (env: Record<string, string>) =>
+      new AuthService(
+        prisma as never,
+        new JwtService(),
+        { get: (key: string) => ({ ...config, ...env })[key] } as never,
+      );
+
+    it("closed: ditolak sebelum menyentuh database (email terdaftar tidak bocor)", async () => {
+      const closed = serviceWith({ REGISTRATION: "closed" });
+      await expect(closed.registerBusiness(dto)).rejects.toThrow(ForbiddenException);
+      await expect(closed.registrationStatus()).resolves.toEqual({ open: false });
+      expect(prisma.user.findFirst).not.toHaveBeenCalled();
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it("first: terbuka hanya selama belum ada usaha", async () => {
+      const first = serviceWith({ REGISTRATION: "first" });
+      prisma.business.count.mockResolvedValueOnce(0);
+      await expect(first.registrationStatus()).resolves.toEqual({ open: true });
+      prisma.business.count.mockResolvedValue(1);
+      await expect(first.registrationStatus()).resolves.toEqual({ open: false });
+      await expect(first.registerBusiness(dto)).rejects.toThrow(ForbiddenException);
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+    });
+
+    it("first: kalah balapan di dalam transaksi tetap ditolak setelah mengambil kunci", async () => {
+      const first = serviceWith({ REGISTRATION: "first" });
+      prisma.business.count.mockResolvedValue(0);
+      prisma.user.findFirst.mockResolvedValue(null);
+      const tx = {
+        $executeRaw: jest.fn().mockResolvedValue(1),
+        business: { count: jest.fn().mockResolvedValue(1), create: jest.fn() },
+      };
+      prisma.$transaction.mockImplementation((fn: (t: unknown) => unknown) => fn(tx));
+
+      await expect(first.registerBusiness(dto)).rejects.toThrow(ForbiddenException);
+      expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(tx.business.count.mock.invocationCallOrder[0]);
+      expect(tx.business.create).not.toHaveBeenCalled();
+    });
+
+    it("tanpa REGISTRATION: produksi = first, selain itu open", async () => {
+      prisma.business.count.mockResolvedValue(3);
+      await expect(serviceWith({ NODE_ENV: "production" }).registrationStatus()).resolves.toEqual({ open: false });
+      await expect(serviceWith({ NODE_ENV: "development" }).registrationStatus()).resolves.toEqual({ open: true });
+    });
+
+    it("nilai salah ketik menghentikan server, bukan diam-diam membuka pendaftaran", () => {
+      expect(() => serviceWith({ REGISTRATION: "close" })).toThrow(/REGISTRATION harus salah satu/);
     });
   });
 

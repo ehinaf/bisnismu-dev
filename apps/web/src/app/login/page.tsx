@@ -15,6 +15,7 @@ import { apiClient, ApiError } from "@/lib/api-client";
 import { getToken, getUser, saveAuth, type AuthUser } from "@/lib/auth";
 import { getLastEmail, homeFor, isValidEmail, safeNext, setLastEmail } from "@/lib/auth-redirect";
 import { forgetDeviceBusiness, getDeviceBusiness, rememberDeviceBusiness, type DeviceBusiness } from "@/lib/device";
+import { useRegistrationOpen } from "@/lib/hooks/use-registration-open";
 import { cn } from "@/lib/utils";
 
 interface LoginResponse {
@@ -40,6 +41,7 @@ function Login() {
   const params = useSearchParams();
   const next = safeNext(params.get("next"));
   const reason = params.get("alasan");
+  const registrationOpen = useRegistrationOpen();
   const [ready, setReady] = useState(false);
   const [device, setDevice] = useState<DeviceBusiness | null>(null);
   const [mode, setMode] = useState<"pin" | "email">("email");
@@ -265,14 +267,16 @@ function Login() {
               Ganti usaha
             </button>
           </>
-        ) : (
+        ) : registrationOpen ? (
           <>
             Belum punya akun usaha?{" "}
             <Link href="/register" className="font-medium text-primary hover:underline">
               Daftarkan usaha
             </Link>
           </>
-        )
+        ) : registrationOpen === false ? (
+          "Belum punya akun? Minta kepada pemilik usaha."
+        ) : undefined
       }
     >
       {device && (

@@ -44,7 +44,7 @@ docker compose up -d --build
 ```
 
 - `migrate` menjalankan `prisma migrate deploy` sekali; `api` baru jalan setelah migrasi sukses.
-- Buka `PUBLIC_URL`, lalu daftarkan usaha pertama lewat halaman **Daftar**.
+- Buka `PUBLIC_URL`, lalu **segera** daftarkan usaha pertama lewat halaman **Daftar**. Dengan bawaan `REGISTRATION=first`, pendaftaran tertutup sendiri setelah usaha pertama ada; isi `open` bila memang ingin siapa saja bisa mendaftar, atau `closed` untuk menutup total (perubahan berlaku setelah `docker compose up -d`).
 - Database tidak diekspos ke luar jaringan compose.
 
 ### Update versi

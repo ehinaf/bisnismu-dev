@@ -50,6 +50,8 @@ services:
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Isi JWT_ACCESS_SECRET di .env}
       JWT_ACCESS_EXPIRES_IN: ${JWT_ACCESS_EXPIRES_IN:-15m}
       CORS_ORIGIN: ${PUBLIC_URL:?Isi PUBLIC_URL di .env}
+      # first = hanya usaha pertama yang boleh daftar; open | closed.
+      REGISTRATION: ${REGISTRATION:-first}
       PUBLIC_RECEIPT_BASE_URL: ${PUBLIC_URL}/r
       # Hop di jaringan privat (Caddy, cloudflared) dipercaya → req.ip = IP klien asli.
       TRUST_PROXY: ${TRUST_PROXY:-loopback,linklocal,uniquelocal}
