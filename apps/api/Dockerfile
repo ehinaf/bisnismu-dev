@@ -10,8 +10,12 @@ WORKDIR /repo
 
 # ── Build: client Prisma + kompilasi API ─────────────────────────────────────
 FROM base AS build
+# Schema engine Prisma (generate & migrate deploy) butuh libssl; node:22-slim
+# tidak menyertakannya. Runtime API tidak perlu: memakai driver adapter pg.
+RUN apt-get update -y && apt-get install -y --no-install-recommends openssl \
+  && rm -rf /var/lib/apt/lists/*
 # prisma.config.ts mensyaratkan DATABASE_URL terdefinisi; generate tidak terhubung ke DB.
-ENV DATABASE_URL=postgresql://build:build@localhost:5432/build
+ENV DATABASE_URL=postgresql://build:build@localhost:5432/build PRISMA_HIDE_UPDATE_MESSAGE=1
 COPY . .
 RUN pnpm install --frozen-lockfile --filter @bisnismu/api... --filter @bisnismu/db
 RUN pnpm --filter @bisnismu/db run build && pnpm --filter @bisnismu/api run build
