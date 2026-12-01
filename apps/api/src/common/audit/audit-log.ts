@@ -6,6 +6,7 @@ export const AUDIT_ACTIONS = {
   CANCEL_OPEN_BILL: "cancel_open_bill",
   REFUND_TRANSACTION: "refund_transaction",
   UPDATE_ITEM_PRICE: "update_item_price",
+  IMPORT_ITEMS: "import_items",
   ADJUST_STOCK: "adjust_stock",
   UPDATE_USER_PERMISSIONS: "update_user_permissions",
   SET_PIN: "set_pin",

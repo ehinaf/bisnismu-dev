@@ -8,6 +8,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   cancel_open_bill: "Membatalkan order ditahan",
   refund_transaction: "Refund",
   update_item_price: "Mengubah harga",
+  import_items: "Mengimpor produk",
   update_outlet_item_price: "Mengubah harga outlet",
   create_price_tier: "Menambah harga grosir",
   update_price_tier: "Mengubah harga grosir",
@@ -86,6 +87,7 @@ export const AUDIT_GROUPS: Array<{ id: AuditGroupId; label: string; actions: str
     label: "Produk & harga",
     actions: [
       "update_item_price",
+      "import_items",
       "update_outlet_item_price",
       "create_price_tier",
       "update_price_tier",
@@ -222,6 +224,10 @@ export function describeActivity(entry: Describable) {
     case "update_outlet_item_price":
       change("price", "Harga");
       break;
+    case "import_items":
+      if (typeof after.created === "number") details.push(`${after.created.toLocaleString("id-ID")} produk baru`);
+      if (typeof after.skipped === "number" && after.skipped > 0) details.push(`${after.skipped} dilewati`);
+      break;
     case "adjust_stock": {
       const from = text(before.quantity_on_hand);
       const to = text(after.quantity_on_hand);
@@ -303,6 +309,11 @@ const FIELD_LABELS: Record<string, string> = {
   lines: "Baris",
   differences: "Selisih",
   entry_ids: "Entri komisi",
+  created: "Produk baru",
+  skipped: "Dilewati",
+  opening_stock_lines: "Baris stok awal",
+  new_categories: "Kategori baru",
+  new_units: "Satuan baru",
 };
 
 const MONEY_FIELDS = new Set([
@@ -349,7 +360,10 @@ const statusLabel = (status: string) => STATUS_LABELS[status] ?? status;
 function formatValue(key: string, value: unknown): string {
   if (value === null || value === undefined || value === "") return "—";
   if (typeof value === "boolean") return value ? "Ya" : "Tidak";
-  if (Array.isArray(value)) return `${value.length.toLocaleString("id-ID")} data`;
+  if (Array.isArray(value)) {
+    if (value.length > 0 && value.length <= 10 && value.every((v) => typeof v === "string")) return value.join(", ");
+    return value.length === 0 ? "—" : `${value.length.toLocaleString("id-ID")} data`;
+  }
   if (typeof value === "object") return "(rincian)";
   if (MONEY_FIELDS.has(key) && (typeof value === "string" || typeof value === "number")) {
     return formatCurrency(value);

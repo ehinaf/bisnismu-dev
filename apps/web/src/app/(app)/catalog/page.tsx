@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ListChecks, PackageOpen, Plus, SearchX } from "lucide-react";
+import { FileUp, ListChecks, PackageOpen, Plus, SearchX } from "lucide-react";
 import { ItemFormModal } from "@/components/catalog/item-form-modal";
 import { AvatarBlock } from "@/components/ui/avatar-block";
 import { Badge } from "@/components/ui/badge";
@@ -248,6 +248,9 @@ export default function CatalogPage() {
             <Link href="/catalog/modifiers" className={buttonVariants({ variant: "outline" })}>
               <ListChecks className="h-4 w-4" /> Pilihan Tambahan
             </Link>
+            <Link href="/catalog/import" className={buttonVariants({ variant: "outline" })}>
+              <FileUp className="h-4 w-4" /> Impor
+            </Link>
             <Button onClick={() => openEditor(null)}>
               <Plus className="h-4 w-4" /> Produk Baru
             </Button>
@@ -267,11 +270,16 @@ export default function CatalogPage() {
           <EmptyState
             icon={PackageOpen}
             title="Belum ada produk"
-            description="Tambahkan produk pertama Anda — barang, jasa, atau menu."
+            description="Tambahkan produk pertama Anda — barang, jasa, atau menu. Sudah punya daftar di Excel? Impor sekaligus."
             action={
-              <Button size="sm" onClick={() => openEditor(null)}>
-                <Plus className="h-4 w-4" /> Produk Baru
-              </Button>
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button size="sm" onClick={() => openEditor(null)}>
+                  <Plus className="h-4 w-4" /> Produk Baru
+                </Button>
+                <Link href="/catalog/import" className={buttonVariants({ size: "sm", variant: "outline" })}>
+                  <FileUp className="h-4 w-4" /> Impor dari Excel
+                </Link>
+              </div>
             }
           />
         )

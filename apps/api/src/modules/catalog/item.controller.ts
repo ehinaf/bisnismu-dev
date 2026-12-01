@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, Ip, Param, Patch, Post, Put, UploadedFile, UseGuards, UseInterceptors } from "@nestjs/common";
+import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Ip, Param, Patch, Post, Put, UploadedFile, UseGuards, UseInterceptors } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { RolesGuard } from "../../common/guards/roles.guard";
@@ -19,6 +19,8 @@ import { UpdatePriceTierDto } from "./dto/update-price-tier.dto";
 import { RecipeService } from "./recipe.service";
 import { SetRecipeDto } from "./dto/set-recipe.dto";
 import { SetBundleComponentsDto } from "./dto/set-bundle-components.dto";
+import { ItemImportService } from "./item-import.service";
+import { ImportItemsDto } from "./dto/import-items.dto";
 
 @UseGuards(JwtAuthGuard)
 @Controller("catalog/items")
@@ -30,6 +32,7 @@ export class ItemController {
     private readonly itemModifierGroupService: ItemModifierGroupService,
     private readonly recipeService: RecipeService,
     private readonly itemImageService: ItemImageService,
+    private readonly itemImportService: ItemImportService,
   ) {}
 
   @Get()
@@ -52,6 +55,15 @@ export class ItemController {
   @Post()
   create(@CurrentUser() user: JwtPayload, @Body() dto: CreateItemDto) {
     return this.itemService.create(user.business_id, dto);
+  }
+
+  /** Impor banyak produk dari spreadsheet; `dry_run` = pratinjau saja. */
+  @UseGuards(RolesGuard)
+  @Roles("owner", "admin", "manager")
+  @Post("import")
+  @HttpCode(HttpStatus.OK)
+  importItems(@CurrentUser() user: JwtPayload, @Body() dto: ImportItemsDto, @Ip() ip: string) {
+    return this.itemImportService.import(user.business_id, { userId: user.sub, ip }, dto);
   }
 
   @UseGuards(RolesGuard)

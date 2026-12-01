@@ -22,6 +22,8 @@ async function bootstrap() {
   app.disable("x-powered-by");
   app.use(securityHeaders);
   app.use(cookieParser());
+  // Impor produk mengirim sampai 1000 baris sekaligus (± 200 KB) — default Express 100 KB.
+  app.useBodyParser("json", { limit: "1mb" });
   // Foto produk. Nama berkas acak (UUID) & tidak pernah ditimpa → aman di-cache lama.
   // `dotfiles: "deny"` juga menutup folder privat (.receipts) — nota hanya lewat API ber-login.
   app.useStaticAssets(uploadDir(), {

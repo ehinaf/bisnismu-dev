@@ -13,6 +13,7 @@ import { ModifierGroupController } from "./modifier-group.controller";
 import { ModifierGroupService } from "./modifier-group.service";
 import { ModifierService } from "./modifier.service";
 import { RecipeService } from "./recipe.service";
+import { ItemImportService } from "./item-import.service";
 
 @Module({
   controllers: [CategoryController, UnitController, ItemController, ModifierGroupController],
@@ -27,6 +28,7 @@ import { RecipeService } from "./recipe.service";
     ModifierGroupService,
     ModifierService,
     RecipeService,
+    ItemImportService,
   ],
 })
 export class CatalogModule {}

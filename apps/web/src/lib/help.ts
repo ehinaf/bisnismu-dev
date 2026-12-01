@@ -431,6 +431,22 @@ export function guidesFor(ctx: HelpContext): HelpGuide[] {
       when: isManager,
     },
 
+    {
+      id: "impor-produk",
+      topic: "stok",
+      title: "Memasukkan banyak produk sekaligus dari Excel",
+      steps: [
+        "Di Produk, tekan Impor, lalu Unduh template (atau pakai file Anda sendiri dengan judul kolom Nama dan Harga jual).",
+        "Isi di Excel atau Google Sheets. Harga boleh ditulis 15000, 15.000, atau Rp 15.000; stok pecahan pakai koma (2,5).",
+        "Simpan sebagai CSV lalu tekan Pilih file — atau salin selnya dan tekan Tempel.",
+        "Periksa pratinjau: Baru akan disimpan, Dilewati sudah ada di katalog, Bermasalah perlu diperbaiki.",
+        "Tekan Impor. Bila ada stok awal, pilih dulu outlet tujuannya.",
+      ],
+      note: "Kategori dan satuan yang belum ada dibuat otomatis. Produk yang namanya sudah ada tidak ditimpa, jadi file yang sama aman diimpor ulang.",
+      link: { href: "/catalog/import", label: "Buka Impor Produk" },
+      when: isManager,
+    },
+
     // -------------------------------------------------------------- pengaturan
     {
       id: "atur-usaha",

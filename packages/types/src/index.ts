@@ -1181,3 +1181,34 @@ export interface AuditLogPage {
   /** Pelaku yang punya aktivitas pada rentang & jenis ini. */
   actors: Array<{ id: string; name: string }>;
 }
+
+// POST /catalog/items/import (manajemen)
+export interface ImportItemRow {
+  /** Nomor baris di file, untuk pesan galat. */
+  line: number;
+  name: string;
+  category?: string;
+  unit?: string;
+  sku?: string;
+  barcode?: string;
+  /** String desimal rupiah. */
+  price: string;
+  cost?: string;
+  type?: "product" | "service" | "ingredient";
+  /** Stok awal di outlet terpilih (string desimal). */
+  stock?: string;
+  reorder_level?: string;
+}
+
+export type ImportRowStatus = "create" | "skip" | "error";
+
+export interface ImportItemsResult {
+  rows: Array<{ line: number; name: string; status: ImportRowStatus; errors: string[]; warnings: string[] }>;
+  create: number;
+  skip: number;
+  error: number;
+  new_categories: string[];
+  new_units: string[];
+  /** 0 pada pratinjau. */
+  imported: number;
+}
