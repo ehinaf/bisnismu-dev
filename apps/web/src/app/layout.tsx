@@ -31,6 +31,9 @@ const themeInitScript = `
     var stored = localStorage.getItem("bisnismu-theme");
     var isDark = stored ? stored === "dark" : window.matchMedia("(prefers-color-scheme: dark)").matches;
     document.documentElement.classList.toggle("dark", isDark);
+    // Warna tema usaha yang terakhir dipakai di perangkat ini (lib/theme-colors.ts).
+    var accent = localStorage.getItem("bisnismu-accent");
+    if (accent) document.documentElement.setAttribute("data-accent", accent);
   } catch (e) {}
 })();
 `;

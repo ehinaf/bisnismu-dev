@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   CreditCard,
   Gift,
+  Palette,
   Percent,
   Receipt,
   ScrollText,
@@ -26,12 +27,13 @@ import { TaxesCard } from "@/components/settings/taxes-card";
 import { UsersCard } from "@/components/settings/users-card";
 import { LoyaltyProgramCard } from "@/components/settings/loyalty-program-card";
 import { AuditLogCard } from "@/components/settings/audit-log-card";
+import { ThemeCard } from "@/components/settings/theme-card";
 import { UnsavedContext, type SectionId } from "@/components/settings/unsaved";
 import { getUser } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import type { UserRole } from "@/lib/types";
 
-const SECTIONS: Array<{ id: SectionId; label: string; hint: string; icon: LucideIcon }> = [
+const SECTIONS: Array<{ id: SectionId; label: string; hint: string; icon: LucideIcon; ownerOnly?: boolean }> = [
   { id: "usaha", label: "Usaha & Struk", hint: "Profil, zona waktu, teks struk", icon: Receipt },
   { id: "fitur", label: "Fitur", hint: "Meja, kasbon, booking, komisi", icon: SlidersHorizontal },
   { id: "pajak", label: "Pajak & Biaya", hint: "PPN dan service charge", icon: Percent },
@@ -39,6 +41,7 @@ const SECTIONS: Array<{ id: SectionId; label: string; hint: string; icon: Lucide
   { id: "pengguna", label: "Pengguna & Izin", hint: "Akun, peran, PIN", icon: Users },
   { id: "pembayaran", label: "Metode Pembayaran", hint: "Tunai, QRIS, transfer", icon: CreditCard },
   { id: "loyalti", label: "Program Loyalti", hint: "Perolehan & nilai poin", icon: Gift },
+  { id: "tampilan", label: "Warna Tema", hint: "Warna aplikasi usaha Anda", icon: Palette, ownerOnly: true },
   { id: "aktivitas", label: "Log Aktivitas", hint: "Siapa mengubah apa & kapan", icon: ScrollText },
 ];
 
@@ -56,6 +59,9 @@ export default function SettingsPage() {
     [],
   );
   const unsaved = SECTIONS.filter((s) => dirty[s.id]);
+  const sections = SECTIONS.filter((s) => !s.ownerOnly || me?.role === "owner");
+  // Tautan #tampilan yang dibuka admin jatuh ke bagian pertama, bukan halaman kosong.
+  const shown: SectionId = sections.some((s) => s.id === section) ? section : "usaha";
 
   useEffect(() => {
     const user = getUser();
@@ -119,8 +125,8 @@ export default function SettingsPage() {
           <div className="grid items-start gap-4 xl:grid-cols-[17rem_minmax(0,1fr)] xl:gap-6">
             <nav aria-label="Bagian pengaturan" className="min-w-0 xl:sticky xl:top-4">
               <ul className="scrollbar-slim flex gap-1.5 overflow-x-auto pb-0.5 xl:flex-col xl:gap-1 xl:rounded-2xl xl:border xl:border-border xl:bg-card xl:p-2">
-                {SECTIONS.map(({ id, label, hint, icon: Icon }) => {
-                  const active = id === section;
+                {sections.map(({ id, label, hint, icon: Icon }) => {
+                  const active = id === shown;
                   return (
                     <li key={id} className="shrink-0">
                       <button
@@ -168,29 +174,34 @@ export default function SettingsPage() {
                 belum disimpan tidak hilang saat berpindah bagian. Lebar dibatasi
                 supaya formulir tetap mudah dibaca di layar lebar. */}
             <div className="min-w-0 max-w-[72rem]">
-              <div hidden={section !== "usaha"}>
+              <div hidden={shown !== "usaha"}>
                 <BusinessCard />
               </div>
-              <div hidden={section !== "fitur"}>
+              <div hidden={shown !== "fitur"}>
                 <FeaturesCard onOpenSection={choose} />
               </div>
-              <div hidden={section !== "pajak"}>
+              <div hidden={shown !== "pajak"}>
                 <TaxesCard />
               </div>
-              <div hidden={section !== "outlet"}>
+              <div hidden={shown !== "outlet"}>
                 <OutletsCard />
               </div>
-              <div hidden={section !== "pengguna"}>
+              <div hidden={shown !== "pengguna"}>
                 <UsersCard currentUserId={me.id} currentRole={me.role} />
               </div>
-              <div hidden={section !== "pembayaran"}>
+              <div hidden={shown !== "pembayaran"}>
                 <PaymentChannelsCard />
               </div>
-              <div hidden={section !== "loyalti"}>
+              <div hidden={shown !== "loyalti"}>
                 <LoyaltyProgramCard onOpenSection={choose} />
               </div>
+              {me.role === "owner" && (
+                <div hidden={shown !== "tampilan"}>
+                  <ThemeCard />
+                </div>
+              )}
               {/* Hanya dibaca (tidak ada isian), jadi baru dimuat saat dibuka. */}
-              {section === "aktivitas" && <AuditLogCard />}
+              {shown === "aktivitas" && <AuditLogCard />}
             </div>
           </div>
 

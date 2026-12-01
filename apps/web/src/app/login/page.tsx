@@ -15,6 +15,7 @@ import { apiClient, ApiError } from "@/lib/api-client";
 import { getToken, getUser, saveAuth, type AuthUser } from "@/lib/auth";
 import { getLastEmail, homeFor, isValidEmail, safeNext, setLastEmail } from "@/lib/auth-redirect";
 import { forgetDeviceBusiness, getDeviceBusiness, rememberDeviceBusiness, type DeviceBusiness } from "@/lib/device";
+import { applyThemeColor } from "@/lib/theme-colors";
 import { useRegistrationOpen } from "@/lib/hooks/use-registration-open";
 import { cn } from "@/lib/utils";
 
@@ -178,6 +179,8 @@ function Login() {
 
   function handleForgetDevice() {
     forgetDeviceBusiness();
+    // Perangkat dilepas dari usaha ini → warna temanya ikut dilupakan.
+    applyThemeColor("blue");
     // Cabut juga izin login PIN perangkat ini di server (cookie httpOnly).
     void apiClient.post("/auth/forget-device", undefined, { auth: false }).catch(() => undefined);
     setDevice(null);

@@ -89,6 +89,9 @@ export type RoundingMode =
   | "nearest_1000";
 
 // GET/PATCH /tenant/settings — feature flags & pengaturan struk.
+/** Warna tema aplikasi yang bisa dipilih pemilik; "blue" = bawaan. */
+export type ThemeColor = "blue" | "teal" | "green" | "purple" | "pink" | "graphite";
+
 export interface BusinessSettings {
   receipt_header: string | null;
   receipt_footer: string | null;
@@ -103,6 +106,7 @@ export interface BusinessSettings {
   enable_loyalty: boolean;
   enable_commission: boolean;
   receipt_via_whatsapp: boolean;
+  theme_color: ThemeColor;
 }
 
 // GET/PATCH /tenant/business

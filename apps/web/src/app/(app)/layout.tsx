@@ -9,6 +9,7 @@ import { useOutletStore } from "@/lib/stores/outlet-store";
 import { useOpenOrdersCount } from "@/lib/hooks/use-open-orders-count";
 import { useLowStockCount } from "@/lib/hooks/use-low-stock-count";
 import { useSettingsStore } from "@/lib/stores/settings-store";
+import { applyThemeColor } from "@/lib/theme-colors";
 import { useSidebarStore } from "@/lib/stores/sidebar-store";
 import { Sidebar, SIDEBAR_TRANSITION } from "@/components/shell/sidebar";
 import { Topbar } from "@/components/shell/topbar";
@@ -28,8 +29,14 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const setOutlets = useOutletStore((s) => s.setOutlets);
   const loadSettings = useSettingsStore((s) => s.load);
+  const themeColor = useSettingsStore((s) => s.settings?.theme_color);
   const { count: openOrdersCount } = useOpenOrdersCount();
   const { count: lowStockCount } = useLowStockCount();
+
+  // Belum dimuat → biarkan warna yang diingat perangkat.
+  useEffect(() => {
+    if (themeColor) applyThemeColor(themeColor);
+  }, [themeColor]);
 
   useEffect(() => {
     if (!getToken()) {

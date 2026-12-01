@@ -30,6 +30,9 @@
     --info: 224 76% 48%;
     --ring: 224 76% 48%;
     --radius: 0.5rem;
+    /* Dua warna cahaya latar; ikut warna tema pilihan pemilik. */
+    --glow: 217 91% 60%;
+    --glow-2: 199 89% 60%;
   }
 
   .dark {
@@ -57,6 +60,60 @@
     --ring: 217 91% 60%;
   }
 
+  /* Warna tema pilihan pemilik (data-accent di <html>; biru = tanpa atribut).
+     Hanya warna utama & cahaya latar — warna status tidak pernah berubah.
+     Semua pasangan teks/latar ≥ 4,5:1 di terang maupun gelap. */
+  :root[data-accent="teal"] {
+    --primary: 188 86% 27%;
+    --ring: 188 86% 27%;
+    --glow: 185 75% 48%;
+    --glow-2: 205 80% 58%;
+  }
+  :root.dark[data-accent="teal"] {
+    --primary: 185 75% 50%;
+    --ring: 185 75% 50%;
+  }
+  :root[data-accent="green"] {
+    --primary: 152 76% 26%;
+    --ring: 152 76% 26%;
+    --glow: 150 65% 48%;
+    --glow-2: 175 70% 48%;
+  }
+  :root.dark[data-accent="green"] {
+    --primary: 150 62% 50%;
+    --ring: 150 62% 50%;
+  }
+  :root[data-accent="purple"] {
+    --primary: 262 68% 48%;
+    --ring: 262 68% 48%;
+    --glow: 262 88% 66%;
+    --glow-2: 230 85% 66%;
+  }
+  :root.dark[data-accent="purple"] {
+    --primary: 258 90% 72%;
+    --ring: 258 90% 72%;
+  }
+  :root[data-accent="pink"] {
+    --primary: 333 74% 42%;
+    --ring: 333 74% 42%;
+    --glow: 330 82% 66%;
+    --glow-2: 285 70% 66%;
+  }
+  :root.dark[data-accent="pink"] {
+    --primary: 330 85% 68%;
+    --ring: 330 85% 68%;
+  }
+  :root[data-accent="graphite"] {
+    --primary: 215 28% 24%;
+    --ring: 215 28% 24%;
+    --glow: 215 22% 55%;
+    --glow-2: 200 18% 60%;
+  }
+  :root.dark[data-accent="graphite"] {
+    --primary: 213 27% 74%;
+    --ring: 213 27% 74%;
+  }
+
   * {
     @apply border-border;
   }
@@ -66,9 +123,9 @@
     /* Latar lembut ala dasbor modern: cahaya tipis warna brand di sudut kanan atas
        & kiri bawah, menempel di layar (tidak ikut menggulung). Kartu tetap putih. */
     background-image:
-      radial-gradient(64rem 46rem at 100% 0%, hsl(217 91% 60% / 0.3), transparent 70%),
-      radial-gradient(56rem 40rem at 0% 100%, hsl(199 89% 60% / 0.24), transparent 70%),
-      linear-gradient(160deg, hsl(217 91% 60% / 0.1), hsl(199 89% 60% / 0.07) 45%, hsl(217 91% 60% / 0.12));
+      radial-gradient(64rem 46rem at 100% 0%, hsl(var(--glow) / 0.3), transparent 70%),
+      radial-gradient(56rem 40rem at 0% 100%, hsl(var(--glow-2) / 0.24), transparent 70%),
+      linear-gradient(160deg, hsl(var(--glow) / 0.1), hsl(var(--glow-2) / 0.07) 45%, hsl(var(--glow) / 0.12));
     background-attachment: fixed;
     /* Aplikasi kasir penuh angka: semua digit selebar sama supaya rupiah, jam, dan
        kolom tabel tidak "bergoyang" (Plus Jakarta Sans mendukung tnum). */

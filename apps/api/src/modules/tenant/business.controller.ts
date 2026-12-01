@@ -34,6 +34,6 @@ export class BusinessController {
   @Roles("owner", "admin")
   @Patch("settings")
   updateSettings(@CurrentUser() user: JwtPayload, @Body() dto: UpdateBusinessSettingsDto) {
-    return this.businessService.updateSettings(user.business_id, dto);
+    return this.businessService.updateSettings(user.business_id, dto, user.role);
   }
 }

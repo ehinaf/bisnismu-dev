@@ -1,5 +1,8 @@
-import { IsBoolean, IsEnum, IsInt, IsOptional, IsString, IsUUID, Max, Min, ValidateIf, MaxLength } from "class-validator";
+import { IsBoolean, IsEnum, IsIn, IsInt, IsOptional, IsString, IsUUID, Max, Min, ValidateIf, MaxLength } from "class-validator";
 import { rounding_mode } from "@bisnismu/db";
+
+/** Harus sama dengan ThemeColor di @bisnismu/types & palet di web globals.css. */
+export const THEME_COLORS = ["blue", "teal", "green", "purple", "pink", "graphite"] as const;
 
 export class UpdateBusinessSettingsDto {
   @IsOptional()
@@ -59,4 +62,9 @@ export class UpdateBusinessSettingsDto {
   @IsOptional()
   @IsBoolean()
   receipt_via_whatsapp?: boolean;
+
+  /** Hanya pemilik. Bukan IsOptional: kolomnya wajib terisi, jadi `null` ditolak. */
+  @ValidateIf((_, value) => value !== undefined)
+  @IsIn(THEME_COLORS, { message: "Warna tema tidak dikenal" })
+  theme_color?: (typeof THEME_COLORS)[number];
 }

@@ -510,6 +510,19 @@ export function guidesFor(ctx: HelpContext): HelpGuide[] {
       when: canOpenSettings,
     },
     {
+      id: "warna-tema",
+      topic: "pengaturan",
+      title: "Mengganti warna tema aplikasi",
+      steps: [
+        "Di Pengaturan, buka bagian Warna Tema.",
+        "Pilih salah satu warna; tampilan langsung berubah sebagai pratinjau.",
+        "Tekan Simpan supaya berlaku untuk semua pengguna usaha ini, atau Batalkan untuk kembali.",
+      ],
+      note: "Hanya pemilik yang bisa mengganti. Warna bawaan Biru. Warna merah, kuning, dan hijau penanda status tidak berubah, begitu juga ikon aplikasi di layar utama dan struk yang dibuka pembeli.",
+      link: { href: "/settings#tampilan", label: "Buka Warna Tema" },
+      when: (c) => c.role === "owner",
+    },
+    {
       id: "log-aktivitas",
       topic: "pengaturan",
       title: "Memeriksa siapa membatalkan, refund, atau mengubah harga",

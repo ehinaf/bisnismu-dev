@@ -1,4 +1,5 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { ForbiddenException, Injectable, NotFoundException } from "@nestjs/common";
+import type { user_role } from "@bisnismu/db";
 import { PrismaService } from "../../prisma/prisma.service";
 import { UpdateBusinessDto } from "./dto/update-business.dto";
 import { UpdateBusinessSettingsDto } from "./dto/update-business-settings.dto";
@@ -39,7 +40,11 @@ export class BusinessService {
     return settings;
   }
 
-  async updateSettings(business_id: string, dto: UpdateBusinessSettingsDto) {
+  async updateSettings(business_id: string, dto: UpdateBusinessSettingsDto, role: user_role) {
+    // Tampilan usaha adalah keputusan pemilik; admin tetap mengatur pengaturan lain.
+    if (dto.theme_color !== undefined && role !== "owner") {
+      throw new ForbiddenException("Hanya pemilik yang bisa mengganti warna tema");
+    }
     await this.getSettings(business_id);
     if (dto.default_tax_id) {
       const tax = await this.prisma.tax.findFirst({ where: { id: dto.default_tax_id, business_id } });

@@ -1,5 +1,5 @@
 import { Test } from "@nestjs/testing";
-import { NotFoundException } from "@nestjs/common";
+import { NotFoundException, ForbiddenException } from "@nestjs/common";
 import { BusinessService } from "./business.service";
 import { PrismaService } from "../../prisma/prisma.service";
 
@@ -66,7 +66,7 @@ describe("BusinessService", () => {
       prisma.businessSetting.findFirst.mockResolvedValue({ business_id: "biz-1" });
       prisma.businessSetting.update.mockResolvedValue({ business_id: "biz-1", enable_kasbon: true });
 
-      const result = await service.updateSettings("biz-1", { enable_kasbon: true });
+      const result = await service.updateSettings("biz-1", { enable_kasbon: true }, "owner");
 
       expect(prisma.businessSetting.update).toHaveBeenCalledWith({
         where: { business_id: "biz-1" },
@@ -74,6 +74,20 @@ describe("BusinessService", () => {
         omit: { pin_failed_attempts: true, pin_locked_until: true },
       });
       expect(result.enable_kasbon).toBe(true);
+    });
+
+    it("warna tema hanya bisa diganti pemilik", async () => {
+      prisma.businessSetting.findFirst.mockResolvedValue({ business_id: "biz-1" });
+      prisma.businessSetting.update.mockResolvedValue({ business_id: "biz-1", theme_color: "teal" });
+
+      await expect(service.updateSettings("biz-1", { theme_color: "teal" }, "admin")).rejects.toThrow(ForbiddenException);
+      expect(prisma.businessSetting.update).not.toHaveBeenCalled();
+
+      await service.updateSettings("biz-1", { theme_color: "teal" }, "owner");
+      expect(prisma.businessSetting.update.mock.calls[0][0]).toMatchObject({
+        where: { business_id: "biz-1" },
+        data: { theme_color: "teal" },
+      });
     });
 
     it("status kunci PIN tidak dikirim ke browser", async () => {
@@ -88,7 +102,7 @@ describe("BusinessService", () => {
     it("default_tax_id milik bisnis lain ditolak", async () => {
       prisma.businessSetting.findFirst.mockResolvedValue({ business_id: "biz-1" });
       prisma.tax.findFirst.mockResolvedValue(null);
-      await expect(service.updateSettings("biz-1", { default_tax_id: "tax-lain" })).rejects.toThrow(NotFoundException);
+      await expect(service.updateSettings("biz-1", { default_tax_id: "tax-lain" }, "admin")).rejects.toThrow(NotFoundException);
       expect(prisma.tax.findFirst).toHaveBeenCalledWith({ where: { id: "tax-lain", business_id: "biz-1" } });
       expect(prisma.businessSetting.update).not.toHaveBeenCalled();
     });

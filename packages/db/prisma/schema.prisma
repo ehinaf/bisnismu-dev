@@ -96,6 +96,8 @@ model BusinessSetting {
   enable_loyalty       Boolean       @default(false)
   enable_commission    Boolean       @default(false) // komisi karyawan (salon dsb)
   receipt_via_whatsapp Boolean       @default(true)
+  // Warna tema aplikasi pilihan pemilik (daftar sah divalidasi di API).
+  theme_color          String        @default("blue") @db.VarChar(20)
   // Penguncian login PIN per bisnis: PIN tidak menunjuk user sebelum cocok, jadi
   // percobaan gagal dihitung per bisnis, bukan per user.
   pin_failed_attempts  Int           @default(0)
