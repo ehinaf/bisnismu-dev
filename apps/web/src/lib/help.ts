@@ -113,7 +113,7 @@ export function guidesFor(ctx: HelpContext): HelpGuide[] {
       steps: [
         "Pilih pelanggan di kartu Pelanggan, atau tekan + Baru untuk mendaftarkannya.",
         ...(loyalty ? ["Poin pelanggan terpilih bisa dipakai sebagai potongan saat membayar."] : []),
-        "Punya kode voucher? Tekan F5 dan ketik kodenya.",
+        "Punya kode voucher? Tekan F5 dan ketik kodenya. Voucher berbatas per pelanggan meminta Anda memilih pelanggan dulu.",
         "Tekan F6 untuk melihat pajak dan biaya yang sedang berlaku.",
       ],
       link: { href: "/transactions", label: "Buka Kasir" },
@@ -520,7 +520,7 @@ export function faqsFor(ctx: HelpContext): HelpFaq[] {
       topic: "jual",
       question: "Voucher tidak bisa dipakai.",
       answer:
-        "Baca pesan di jendela voucher: kode tidak ditemukan, voucher tidak aktif, belum berlaku, kedaluwarsa, batas pemakaian habis, belanja belum mencapai minimal, atau pelanggan ini sudah mencapai batasnya.",
+        "Baca pesan di jendela voucher: kode tidak ditemukan, voucher tidak aktif, belum berlaku, kedaluwarsa, batas pemakaian habis, belanja belum mencapai minimal, pelanggan belum dipilih (untuk voucher berbatas per pelanggan), atau pelanggan ini sudah mencapai batasnya.",
     },
     {
       id: "faq-habis",

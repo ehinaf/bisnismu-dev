@@ -580,7 +580,7 @@ describe("SalesService", () => {
         voucher: {
           findUnique: jest.fn().mockResolvedValue({
             id: "v-1", is_active: true, start_date: null, end_date: null, usage_limit: null, usage_count: 0,
-            min_purchase: new Prisma.Decimal(0), per_customer_limit: 1, discount_type: "percentage", value: new Prisma.Decimal(50), max_discount: new Prisma.Decimal(3000),
+            min_purchase: new Prisma.Decimal(0), per_customer_limit: 0, discount_type: "percentage", value: new Prisma.Decimal(50), max_discount: new Prisma.Decimal(3000),
           }),
           update: jest.fn().mockResolvedValue({}),
         },
@@ -601,6 +601,26 @@ describe("SalesService", () => {
       expect(mockTx.voucherRedemption.create).toHaveBeenCalled();
     });
 
+    it("voucher berbatas per pelanggan ditolak bila pelanggan belum dipilih — tidak bisa dilewati", async () => {
+      const mockTx = buildMockTx({
+        voucher: {
+          findUnique: jest.fn().mockResolvedValue({
+            id: "v-1", is_active: true, start_date: null, end_date: null, usage_limit: null, usage_count: 0,
+            min_purchase: new Prisma.Decimal(0), per_customer_limit: 2, discount_type: "fixed_amount", value: new Prisma.Decimal(5000), max_discount: null,
+          }),
+          update: jest.fn(),
+        },
+      });
+      const dto: CreateTransactionDto = {
+        outlet_id: "outlet-1",
+        voucher_code: "SEKALI",
+        items: [{ item_id: "item-1", quantity: 1 }],
+        payments: [{ payment_channel_id: "channel-1", amount: 15000 }],
+      };
+      await expect(run(dto, mockTx)).rejects.toThrow('Voucher "SEKALI" dibatasi per pelanggan — pilih pelanggan dulu');
+      expect(mockTx.voucher.update).not.toHaveBeenCalled();
+    });
+
     it("diskon otomatis dan voucher ditumpuk berurutan (voucher dari sisa setelah diskon otomatis)", async () => {
       const mockTx = buildMockTx({
         discount: {
@@ -611,7 +631,7 @@ describe("SalesService", () => {
         voucher: {
           findUnique: jest.fn().mockResolvedValue({
             id: "v-1", is_active: true, start_date: null, end_date: null, usage_limit: null, usage_count: 0,
-            min_purchase: new Prisma.Decimal(0), per_customer_limit: 1, discount_type: "fixed_amount", value: new Prisma.Decimal(5000), max_discount: null,
+            min_purchase: new Prisma.Decimal(0), per_customer_limit: 0, discount_type: "fixed_amount", value: new Prisma.Decimal(5000), max_discount: null,
           }),
           update: jest.fn().mockResolvedValue({}),
         },
@@ -1219,7 +1239,7 @@ describe("SalesService", () => {
         voucher: {
           findUnique: jest.fn().mockResolvedValue({
             id: "v-1", is_active: true, start_date: null, end_date: null, usage_limit: 10, usage_count: 0,
-            min_purchase: new Prisma.Decimal(0), per_customer_limit: 1, discount_type: "fixed_amount", value: new Prisma.Decimal(5000), max_discount: null,
+            min_purchase: new Prisma.Decimal(0), per_customer_limit: 0, discount_type: "fixed_amount", value: new Prisma.Decimal(5000), max_discount: null,
           }),
           update: jest.fn().mockResolvedValue({}),
         },
@@ -1297,7 +1317,7 @@ describe("SalesService", () => {
           voucher: {
             findUnique: jest.fn().mockResolvedValue({
               id: "v-1", is_active: true, start_date: null, end_date: null, usage_limit: null, usage_count: 0,
-              min_purchase: new Prisma.Decimal(0), per_customer_limit: 1, discount_type: "fixed_amount", value: new Prisma.Decimal(3000), max_discount: null,
+              min_purchase: new Prisma.Decimal(0), per_customer_limit: 0, discount_type: "fixed_amount", value: new Prisma.Decimal(3000), max_discount: null,
             }),
             update: jest.fn(),
           },

@@ -369,6 +369,7 @@ export class SalesService {
     if (!bill) throw new NotFoundException("Transaksi tidak ditemukan");
     if (bill.status !== "open") throw new BadRequestException("Bill ini sudah ditutup atau bukan open bill");
 
+    const customerId = await this.resolveBillCustomer(db, businessId, bill.customer_id, dto.customer_id);
     const settings = await db.businessSetting.findFirst({ where: { business_id: businessId } });
     const timeZone = await this.businessTimeZone(db, businessId);
     const subtotal = new Prisma.Decimal(bill.subtotal);
@@ -377,7 +378,7 @@ export class SalesService {
       subtotal,
       lines: await this.billDiscountLines(db, bill.id),
       voucherCode: dto.voucher_code,
-      customerId: bill.customer_id,
+      customerId,
       loyaltyPointsToRedeem: dto.loyalty_points_to_redeem,
       deliveryFee: bill.delivery_fee,
       rounding: settings?.rounding ?? "none",
@@ -583,15 +584,17 @@ export class SalesService {
 
         if (dto.item_staff?.length) await this.assignBillStaff(tx, businessId, transactionId, dto.item_staff);
 
-        const customer = locked.customer_id
-          ? await tx.customer.findFirst({ where: { id: locked.customer_id, business_id: businessId } })
+        // Order yang ditahan tanpa pelanggan boleh memilihnya saat dibayar (voucher, poin, kasbon).
+        const customerId = await this.resolveBillCustomer(tx, businessId, locked.customer_id, dto.customer_id);
+        const customer = customerId
+          ? await tx.customer.findFirst({ where: { id: customerId, business_id: businessId } })
           : null;
         // Booking bisa saja dibatalkan atau dibayar sejak bill dibuka — periksa ulang sebelum menerima uang.
         const booking = locked.booking_id
           ? await this.lockPayableBooking(tx, businessId, locked.outlet_id, locked.booking_id, null, transactionId)
           : null;
-        if (dto.loyalty_points_to_redeem !== undefined && locked.customer_id) {
-          await tx.$queryRaw`SELECT id FROM customers WHERE id = ${locked.customer_id} AND business_id = ${businessId} FOR NO KEY UPDATE`;
+        if (dto.loyalty_points_to_redeem !== undefined && customerId) {
+          await tx.$queryRaw`SELECT id FROM customers WHERE id = ${customerId} AND business_id = ${businessId} FOR NO KEY UPDATE`;
         }
         const settings = await tx.businessSetting.findFirst({ where: { business_id: businessId } });
         const timeZone = await this.businessTimeZone(tx, businessId);
@@ -608,7 +611,7 @@ export class SalesService {
           subtotal,
           lines: await this.billDiscountLines(tx, transactionId),
           voucherCode: dto.voucher_code,
-          customerId: locked.customer_id,
+          customerId,
           loyaltyPointsToRedeem: dto.loyalty_points_to_redeem,
           deliveryFee: locked.delivery_fee,
           rounding: settings?.rounding ?? "none",
@@ -623,7 +626,7 @@ export class SalesService {
           await this.applyVoucherRedemption(
             tx,
             transactionId,
-            locked.customer_id,
+            customerId,
             pricing.voucher.voucher_id,
             pricing.voucher.amount,
           );
@@ -632,6 +635,7 @@ export class SalesService {
         await tx.transaction.update({
           where: { id: transactionId },
           data: {
+            customer_id: customerId,
             discount_total: pricing.discountTotal,
             tax_total: pricing.taxTotal,
             service_charge_total: pricing.serviceChargeTotal,
@@ -646,9 +650,9 @@ export class SalesService {
           completed_at: new Date(),
         });
         if (settings?.enable_commission) await this.createCommissions(tx, businessId, transactionId);
-        if (pricing.loyaltyPointsRedeemed > 0 && locked.customer_id) {
-          await tx.customer.update({ where: { id: locked.customer_id }, data: { loyalty_points: { decrement: pricing.loyaltyPointsRedeemed } } });
-          await tx.loyaltyPointEntry.create({ data: { customer_id: locked.customer_id, entry_type: "redeem", points: -pricing.loyaltyPointsRedeemed, transaction_id: transactionId, notes: `Tukar poin senilai Rp${pricing.loyaltyDiscount.toFixed(0)}` } });
+        if (pricing.loyaltyPointsRedeemed > 0 && customerId) {
+          await tx.customer.update({ where: { id: customerId }, data: { loyalty_points: { decrement: pricing.loyaltyPointsRedeemed } } });
+          await tx.loyaltyPointEntry.create({ data: { customer_id: customerId, entry_type: "redeem", points: -pricing.loyaltyPointsRedeemed, transaction_id: transactionId, notes: `Tukar poin senilai Rp${pricing.loyaltyDiscount.toFixed(0)}` } });
         }
 
         if (locked.dining_table_id) {
@@ -1503,6 +1507,26 @@ export class SalesService {
     };
   }
 
+  /**
+   * Pelanggan sebuah open bill saat dibayar: yang sudah melekat tidak bisa
+   * diganti; bill tanpa pelanggan menerima pilihan kasir (milik usaha ini).
+   */
+  private async resolveBillCustomer(
+    db: Prisma.TransactionClient,
+    businessId: string,
+    billCustomerId: string | null,
+    requestedId: string | undefined,
+  ): Promise<string | null> {
+    if (!requestedId || requestedId === billCustomerId) return billCustomerId;
+    if (billCustomerId) throw new BadRequestException("Order ini sudah punya pelanggan");
+    const customer = await db.customer.findFirst({
+      where: { id: requestedId, business_id: businessId, deleted_at: null },
+      select: { id: true },
+    });
+    if (!customer) throw new NotFoundException("Pelanggan tidak ditemukan");
+    return customer.id;
+  }
+
   /** Baris open bill yang sudah tersimpan, dalam bentuk yang dibutuhkan evaluasi diskon. */
   private async billDiscountLines(tx: Prisma.TransactionClient, transactionId: string): Promise<DiscountEligibleLine[]> {
     const persistedItems = await tx.transactionItem.findMany({
@@ -1879,7 +1903,11 @@ export class SalesService {
         `Voucher "${code}" butuh minimal belanja ${rupiahText(voucher.min_purchase)} — kurang ${rupiahText(voucher.min_purchase.minus(rawSubtotal))}`,
       );
     }
-    if (customerId && voucher.per_customer_limit > 0) {
+    if (voucher.per_customer_limit > 0) {
+      // Tanpa pelanggan batasnya tidak bisa diperiksa — jangan sampai jadi jalan melewatinya.
+      if (!customerId) {
+        throw new BadRequestException(`Voucher "${code}" dibatasi per pelanggan — pilih pelanggan dulu`);
+      }
       const usedByCustomer = await tx.voucherRedemption.count({
         // Redemption milik transaksi yang di-void tidak dihitung (kuota pelanggan kembali).
         where: { voucher_id: voucher.id, customer_id: customerId, transaction: { status: { not: "void" } } },

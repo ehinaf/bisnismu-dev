@@ -344,7 +344,7 @@ describe("SalesService (integration)", () => {
   it("voucher usage_limit=3: 10 checkout paralel → tepat 3 yang berhasil memakai voucher", async () => {
     const item = await createItemWithStock("Item Voucher Paralel", 100);
     const voucher = await prisma.voucher.create({
-      data: { business_id: businessId, code: "PARALEL3", discount_type: "fixed_amount", value: 1000, usage_limit: 3 },
+      data: { business_id: businessId, code: "PARALEL3", discount_type: "fixed_amount", value: 1000, usage_limit: 3, per_customer_limit: 0 },
     });
 
     const results = await Promise.allSettled(
@@ -788,6 +788,35 @@ describe("SalesService (integration)", () => {
     expect((await service.listOpenBills(businessId, outletId)).some((b) => b.id === bill.id)).toBe(false);
     const audit = await prisma.auditLog.findFirstOrThrow({ where: { entity_id: bill.id } });
     expect(audit.action).toBe("cancel_open_bill");
+  });
+
+  it("order tanpa pelanggan: voucher berbatas butuh pelanggan yang dipilih saat bayar, lalu batasnya berlaku", async () => {
+    const item = await createItemWithStock("Item Voucher Order", 10);
+    const voucher = await prisma.voucher.create({
+      data: { business_id: businessId, code: `ORDER${Date.now()}`, discount_type: "fixed_amount", value: 1000, per_customer_limit: 1 },
+    });
+    const customer = await prisma.customer.create({ data: { business_id: businessId, name: "Pelanggan Order" } });
+    const open = () => service.openBill(businessId, cashierId, { outlet_id: outletId, items: [{ item_id: item.id, quantity: 1 }] });
+    const payments = [{ payment_channel_id: paymentChannelId, amount: 9000 }];
+    const bill = await open();
+
+    await expect(service.quoteBill(businessId, bill.id, { voucher_code: voucher.code })).rejects.toThrow(/pilih pelanggan dulu/);
+    await expect(service.closeBill(businessId, cashierId, bill.id, { voucher_code: voucher.code, payments })).rejects.toThrow(/pilih pelanggan dulu/);
+    await expect(service.closeBill(businessId, cashierId, bill.id, { customer_id: randomUUID(), payments })).rejects.toThrow(NotFoundException);
+    const quote = await service.quoteBill(businessId, bill.id, { voucher_code: voucher.code, customer_id: customer.id });
+    expect(quote.total.toString()).toBe("9000");
+
+    const paid = await service.closeBill(businessId, cashierId, bill.id, { voucher_code: voucher.code, customer_id: customer.id, payments });
+    expect(paid.customer_id).toBe(customer.id);
+    await expect(prisma.voucherRedemption.findFirstOrThrow({ where: { transaction_id: paid.id } })).resolves.toMatchObject({ customer_id: customer.id });
+    await expect(prisma.customer.findUniqueOrThrow({ where: { id: customer.id } })).resolves.toMatchObject({ visit_count: 1 });
+
+    const second = await open();
+    await expect(service.quoteBill(businessId, second.id, { voucher_code: voucher.code, customer_id: customer.id })).rejects.toThrow(/maksimal oleh pelanggan/);
+    // Pelanggan yang sudah melekat tidak bisa diganti lewat pembayaran.
+    const owned = await service.openBill(businessId, cashierId, { outlet_id: outletId, customer_id: customer.id, items: [{ item_id: item.id, quantity: 1 }] });
+    const other = await prisma.customer.create({ data: { business_id: businessId, name: "Orang Lain" } });
+    await expect(service.closeBill(businessId, cashierId, owned.id, { customer_id: other.id, payments: [{ payment_channel_id: paymentChannelId, amount: 10000 }] })).rejects.toThrow("sudah punya pelanggan");
   });
 
   it("void mengembalikan kuota voucher (usage_count & batas per pelanggan)", async () => {

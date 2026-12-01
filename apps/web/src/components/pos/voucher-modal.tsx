@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CircleAlert, CircleCheck, Loader2, Ticket, X } from "lucide-react";
+import { CircleAlert, CircleCheck, Loader2, Ticket, UserPlus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { formatCurrency } from "@/lib/format";
-import { voucherState } from "@/lib/promotions";
+import { needsCustomer, voucherState } from "@/lib/promotions";
 import { toast } from "@/lib/stores/toast-store";
 import type { CheckoutQuote } from "@/lib/types";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -26,6 +26,7 @@ export function VoucherModal({
   quote,
   quoteLoading,
   quoteError,
+  onPickCustomer,
 }: {
   open: boolean;
   onClose: () => void;
@@ -36,6 +37,8 @@ export function VoucherModal({
   quote: CheckoutQuote | null;
   quoteLoading: boolean;
   quoteError: string | null;
+  /** Diisi bila pemanggil bisa membuka pemilih pelanggan (belum ada pelanggan). */
+  onPickCustomer?: () => void;
 }) {
   const [code, setCode] = useState(voucherCode ?? "");
   const inputRef = useRef<HTMLInputElement>(null);
@@ -75,6 +78,12 @@ export function VoucherModal({
 
   // Menutup dengan voucher yang ditolak → lepas otomatis supaya tidak
   // memblokir pembayaran tanpa disadari.
+  // Kodenya tetap terpasang: setelah pelanggan dipilih, potongannya dihitung ulang.
+  function pickCustomer() {
+    onClose();
+    onPickCustomer?.();
+  }
+
   function close() {
     if (state.kind === "rejected") {
       onChange(null);
@@ -161,6 +170,11 @@ export function VoucherModal({
                 onRemove={remove}
               >
                 {state.message}
+                {onPickCustomer && needsCustomer(state.message) && (
+                  <Button type="button" size="sm" className="mt-2 flex rounded-lg" onClick={pickCustomer}>
+                    <UserPlus className="h-4 w-4" /> Pilih pelanggan
+                  </Button>
+                )}
               </StatusBox>
             ) : state.kind === "applied" ? (
               <StatusBox

@@ -205,6 +205,9 @@ export type VoucherState =
   | { kind: "applied"; amount: string }
   | { kind: "rejected"; message: string };
 
+/** Penolakan server yang bisa diselesaikan kasir dengan memilih pelanggan. */
+export const needsCustomer = (message: string) => message.includes("pilih pelanggan dulu");
+
 /** Keadaan kode voucher terpasang terhadap hitungan server (quote) saat ini. */
 export function voucherState(input: {
   code: string | null;

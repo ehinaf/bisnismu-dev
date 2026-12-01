@@ -12,6 +12,11 @@ export class BillItemStaffDto {
 }
 
 export class CloseBillDto {
+  // Hanya untuk order yang belum punya pelanggan.
+  @IsOptional()
+  @IsUUID()
+  customer_id?: string;
+
   // Kode voucher (opsional) — diskon otomatis terjadwal dievaluasi otomatis
   // di sisi server terhadap subtotal bill saat ditutup, tidak perlu disebut.
   @IsOptional()

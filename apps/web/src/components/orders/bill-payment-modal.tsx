@@ -1,11 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CircleCheck, CircleDollarSign, MessageCircle, NotebookPen, Printer, Wallet, X } from "lucide-react";
+import { CircleCheck, CircleDollarSign, MessageCircle, NotebookPen, Printer, UserPlus, UserRound, Wallet, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { Modal } from "@/components/ui/modal";
 import { MoneyInput } from "@/components/ui/money-input";
+import { CustomerPickerModal } from "@/components/pos/customer-picker-modal";
 import { DiscountLines } from "@/components/pos/discount-lines";
 import { MethodTile, QuickCash } from "@/components/pos/payment-panel";
 import { StaffAssignmentNotice } from "@/components/pos/unassigned-staff-notice";
@@ -22,7 +23,7 @@ import { billItemCount, itemOptionsLabel } from "@/lib/held-orders";
 import { useCheckoutQuote } from "@/lib/hooks/use-checkout-quote";
 import { voucherState } from "@/lib/promotions";
 import { cn } from "@/lib/utils";
-import type { OpenBillTransaction, PaymentChannel } from "@/lib/types";
+import type { Customer, OpenBillTransaction, PaymentChannel } from "@/lib/types";
 
 interface BillPayment {
   key: string;
@@ -62,7 +63,11 @@ export function BillPaymentModal({
   commissionableItemIds: ReadonlySet<string>;
   onPaid: (transactionId: string, action: BillPayAction) => void;
 }) {
-  const customer = bill.customer ?? null;
+  // Order tanpa pelanggan boleh memilihnya sekarang (voucher berbatas, poin, kasbon).
+  const [picked, setPicked] = useState<Customer | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const customer = bill.customer ?? picked;
+  const pickedId = bill.customer ? undefined : picked?.id;
   const [payments, setPayments] = useState<BillPayment[]>([]);
   const [focusKey, setFocusKey] = useState<string | null>(null);
   const [voucherCode, setVoucherCode] = useState<string | null>(null);
@@ -80,9 +85,12 @@ export function BillPaymentModal({
     setStaff({});
     setError(null);
     setVoucherOpen(false);
+    setPickerOpen(false);
+    setPicked(null);
   }, [open]);
 
   const quoteBody = {
+    customer_id: pickedId,
     voucher_code: voucherCode ?? undefined,
     loyalty_points_to_redeem: points > 0 ? points : undefined,
   };
@@ -164,6 +172,13 @@ export function BillPaymentModal({
     } else add(kasbonChannel, remaining, true);
   }
 
+  // Pelanggan diganti: poin & porsi kasbon milik pelanggan lama tidak berlaku lagi.
+  function pickCustomer(next: Customer | null) {
+    setPicked(next);
+    setPoints(0);
+    setPayments((list) => list.filter((p) => !p.is_receivable));
+  }
+
   const staffLines = bill.items
     .filter((item) => !item.served_by && !!item.item_id && commissionableItemIds.has(item.item_id))
     .map((item) => ({
@@ -184,6 +199,7 @@ export function BillPaymentModal({
     setError(null);
     try {
       const result = await apiClient.post<{ transaction: { id: string } }>(`/transactions/${bill.id}/close`, {
+        customer_id: pickedId,
         voucher_code: voucherCode ?? undefined,
         loyalty_points_to_redeem: points > 0 ? points : undefined,
         payments: payments
@@ -205,7 +221,7 @@ export function BillPaymentModal({
     function onKey(e: KeyboardEvent) {
       if (e.key !== "F9" && e.key !== "F5") return;
       e.preventDefault();
-      if (voucherOpen) return;
+      if (voucherOpen || pickerOpen) return;
       if (e.key === "F5") setVoucherOpen(true);
       else void submit("save");
     }
@@ -323,6 +339,17 @@ export function BillPaymentModal({
 
               {/* Voucher & poin — dihitung saat order ditutup */}
               <div className="flex flex-col gap-2">
+                {!bill.customer && (
+                  <button
+                    type="button"
+                    onClick={() => setPickerOpen(true)}
+                    className="flex min-h-10 items-center gap-2.5 rounded-xl border border-dashed border-border px-3 py-1.5 text-left text-sm font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    {picked ? <UserRound aria-hidden className="h-4 w-4" /> : <UserPlus aria-hidden className="h-4 w-4" />}
+                    <span className="min-w-0 flex-1 truncate">{picked ? (picked.name ?? "Tanpa nama") : "Pilih pelanggan"}</span>
+                    <span className="text-xs font-semibold">{picked ? "Ganti" : "Opsional"}</span>
+                  </button>
+                )}
                 <VoucherRow
                   code={voucherCode}
                   state={voucher}
@@ -489,6 +516,16 @@ export function BillPaymentModal({
           </div>
         </div>
       </Modal>
+      <CustomerPickerModal
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        selection={{
+          selected: picked ? { id: picked.id, name: picked.name ?? "Tanpa nama" } : null,
+          onSelect: pickCustomer,
+          createHint: "Langsung dipilih untuk order ini.",
+          clearLabel: "Lepas pelanggan",
+        }}
+      />
       <VoucherModal
         open={open && voucherOpen}
         onClose={() => setVoucherOpen(false)}
@@ -498,6 +535,7 @@ export function BillPaymentModal({
         quote={quote}
         quoteLoading={quoteLoading}
         quoteError={quoteError}
+        onPickCustomer={customer ? undefined : () => setPickerOpen(true)}
       />
     </>
   );

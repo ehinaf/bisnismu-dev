@@ -605,6 +605,7 @@ export default function TransactionsPage() {
         quote={quote}
         quoteLoading={quoteLoading}
         quoteError={quoteError}
+        onPickCustomer={customer ? undefined : () => openCustomerModal("pick")}
       />
       <ItemOptionsModal
         item={optionsItem}

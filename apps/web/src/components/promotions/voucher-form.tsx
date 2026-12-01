@@ -319,7 +319,7 @@ export function VoucherFormModal({
           </div>
           <FieldError message={errors.usage} />
           <p className="text-xs text-muted-foreground">
-            Batas per pelanggan hanya diperiksa bila kasir memilih pelanggan pada transaksi.
+            Bila batas per pelanggan diisi, kasir harus memilih pelanggan sebelum voucher bisa dipakai. Kosongkan agar bisa dipakai tanpa pelanggan.
           </p>
         </div>
       </FormDisclosure>
