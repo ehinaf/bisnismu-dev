@@ -92,7 +92,7 @@ export function CartItemRow({
 
           <p className="truncate text-xs text-muted-foreground tabular-nums">
             {unitPrice !== item.unit_price && <s className="mr-1">{formatCurrency(item.unit_price)}</s>}
-            {formatCurrency(unitPrice)} / item
+            {formatCurrency(unitPrice)} / {item.unit?.symbol ?? "item"}
           </p>
         </div>
 

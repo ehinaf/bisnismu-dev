@@ -3,6 +3,8 @@
 // baris dengan pilihan identik digabung. Harga di sini hanya pratinjau —
 // angka final selalu dari server (quote / simpan).
 
+import type { SaleUnit } from "@/lib/types";
+
 export interface CartItem {
   line_key: string;
   item_id: string;
@@ -20,6 +22,8 @@ export interface CartItem {
   commissionable: boolean;
   unit_price: number;
   quantity: number;
+  /** Satuan jual, untuk label harga & hitungan barang. */
+  unit: SaleUnit | null;
 }
 
 export interface NewCartLine {
@@ -35,6 +39,12 @@ export interface NewCartLine {
   notes?: string | null;
   served_by?: string | null;
   commissionable?: boolean;
+  unit?: SaleUnit | null;
+}
+
+/** "3 barang": barang timbangan/takaran (3,5 kg) dihitung satu barang per baris. */
+export function countCartItems(lines: Array<Pick<CartItem, "quantity" | "unit">>): number {
+  return lines.reduce((n, line) => n + (line.unit?.allow_decimal ? 1 : line.quantity), 0);
 }
 
 export function isCommissionable(item: { commission_type: string | null; commission_value: string }): boolean {
@@ -65,7 +75,7 @@ export function addCartLine(lines: CartItem[], line: NewCartLine): CartItem[] {
   const label = [line.variant_name, ...(line.modifier_names ?? []), notes].filter(Boolean).join(" · ");
   return [
     ...lines,
-    { ...candidate, line_key: key, name: line.name, options_label: label || null, unit_price: line.unit_price, quantity, commissionable: !!line.commissionable },
+    { ...candidate, line_key: key, name: line.name, options_label: label || null, unit_price: line.unit_price, quantity, commissionable: !!line.commissionable, unit: line.unit ?? null },
   ];
 }
 

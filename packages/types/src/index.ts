@@ -5,7 +5,14 @@
 // Bentuk minimal respons API yang dipakai UI — tidak mencoba mencerminkan
 // seluruh kolom tabel backend, hanya field yang benar-benar dirender/dipakai.
 
+export interface SaleUnit {
+  symbol: string;
+  allow_decimal: boolean;
+}
+
 export interface CatalogItem {
+  /** Satuan jual; null = tanpa satuan (dihitung per buah). */
+  unit: SaleUnit | null;
   id: string;
   name: string;
   sku: string | null;
@@ -49,7 +56,7 @@ export interface PosItemOptions {
   pricing_type: PricingType;
   description: string | null;
   /** Satuan jual; null = tanpa satuan (dihitung per buah). */
-  unit: { symbol: string; allow_decimal: boolean } | null;
+  unit: SaleUnit | null;
   variants: Array<{ id: string; name: string; price_adjustment: string }>;
   modifier_groups: Array<{
     id: string;
@@ -819,7 +826,7 @@ export interface Booking {
   transaction_id: string | null;
   customer: { id: string; name: string | null; phone: string | null } | null;
   assignee: { id: string; name: string } | null;
-  items: Array<{ id: string; item_id: string; variant_id: string | null; quantity: string; item: { id: string; name: string; base_price: string; duration_minutes: number | null; commission_type: CommissionType | null; commission_value: string }; variant: { id: string; name: string; price_adjustment: string } | null }>;
+  items: Array<{ id: string; item_id: string; variant_id: string | null; quantity: string; item: { id: string; name: string; base_price: string; duration_minutes: number | null; commission_type: CommissionType | null; commission_value: string; unit: SaleUnit | null }; variant: { id: string; name: string; price_adjustment: string } | null }>;
 }
 
 /** GET /bookings/summary — seluruh jadwal outlet, tidak terikat filter periode. */

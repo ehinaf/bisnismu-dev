@@ -9,7 +9,7 @@ import { getUser } from "@/lib/auth";
 import { logout } from "@/lib/session";
 import { useCashdrawer } from "@/lib/hooks/use-cashdrawer";
 import { useCartStore } from "@/lib/stores/cart-store";
-import { formatQuantity } from "@/lib/stock";
+import { countCartItems } from "@/lib/cart-lines";
 import { initials, ROLE_LABELS } from "@/components/shell/sidebar";
 import { loginHref } from "@/lib/auth-redirect";
 
@@ -36,7 +36,7 @@ export function LogoutDialog({
   const [busy, setBusy] = useState(false);
 
   const shiftOpen = session?.status === "open";
-  const cartCount = items.reduce((n, i) => n + i.quantity, 0);
+  const cartCount = countCartItems(items);
 
   async function handleLogout() {
     setBusy(true);
@@ -105,7 +105,7 @@ export function LogoutDialog({
                 <ShoppingCart className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
                 <div className="min-w-0 flex-1">
                   <p className="font-medium">
-                    Keranjang berisi {formatQuantity(cartCount)} barang
+                    Keranjang berisi {cartCount} barang
                   </p>
                   <p className="mt-0.5 text-xs text-muted-foreground">
                     Akan dikosongkan. Gunakan Hold Order bila ingin

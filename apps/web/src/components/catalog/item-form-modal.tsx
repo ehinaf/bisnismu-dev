@@ -443,6 +443,8 @@ export function ItemFormModal({
       commission_value: "0",
       duration_minutes: null,
       variant_barcodes: [],
+      // Kartu pratinjau tidak menampilkan satuan.
+      unit: null,
     }),
     [form, photo.src, categoryId, type, counts.variants, counts.modifiers],
   );

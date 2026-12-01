@@ -23,6 +23,7 @@ import { checkPayments } from "@/lib/payment-rules";
 import { suggestCashAmounts } from "@/lib/quick-cash";
 import { previewRounding, previewTaxes } from "@/lib/pos-pricing";
 import { useCartStore } from "@/lib/stores/cart-store";
+import { countCartItems } from "@/lib/cart-lines";
 import type {
   CheckoutQuote,
   PaymentChannel,
@@ -83,7 +84,7 @@ export function PaymentPanel({
   const removePayment = useCartStore((s) => s.removePayment);
   const items = useCartStore((s) => s.items);
   const hasItems = items.length > 0;
-  const itemCount = items.reduce((n, i) => n + i.quantity, 0);
+  const itemCount = countCartItems(items);
 
   // Baris pembayaran yang baru ditambah langsung difokus (ketik nominal).
   const [focusKey, setFocusKey] = useState<string | null>(null);

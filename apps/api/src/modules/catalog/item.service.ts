@@ -16,6 +16,8 @@ export class ItemService {
       where: { business_id, is_active: true, deleted_at: null },
       orderBy: { name: "asc" },
       include: {
+        // Satuan untuk keranjang kasir: harga "/ kg" & barang timbangan dihitung satu.
+        unit: { select: { symbol: true, allow_decimal: true } },
         _count: {
           select: {
             variants: { where: { is_active: true, deleted_at: null } },

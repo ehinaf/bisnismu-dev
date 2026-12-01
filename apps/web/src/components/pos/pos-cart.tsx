@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { NotebookPen, ShoppingBag, Trash2, X } from "lucide-react";
 import { CartItemRow } from "@/components/cart-item-row";
 import { useCartStore } from "@/lib/stores/cart-store";
-import { formatQuantity } from "@/lib/stock";
+import { countCartItems } from "@/lib/cart-lines";
 import type { CheckoutQuote } from "@/lib/types";
 
 /**
@@ -29,7 +29,7 @@ export function PosCart({
   // Catatan order dilipat jadi satu tombol sampai dibutuhkan — keranjang tetap ringkas.
   const [notesOpen, setNotesOpen] = useState(false);
 
-  const count = items.reduce((n, i) => n + i.quantity, 0);
+  const count = countCartItems(items);
   const showNotes = notesOpen || orderNotes.trim().length > 0;
 
   // Keranjang juga bisa kosong dari luar (transaksi tersimpan, hold order) —
@@ -49,10 +49,10 @@ export function PosCart({
           {/* Jumlah barang (bukan baris) — sama dengan tombol Bayar di ponsel. */}
           {count > 0 && (
             <span
-              aria-label={`${formatQuantity(count)} barang`}
+              aria-label={`${count} barang`}
               className="flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-primary/10 px-1.5 text-xs font-semibold tabular-nums text-primary"
             >
-              {formatQuantity(count)}
+              {count}
             </span>
           )}
         </div>

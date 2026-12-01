@@ -71,7 +71,7 @@ export default function TableBillPage({ params }: { params: Promise<{ tableId: s
     if (needsOptions(item)) setOptionsItem(item);
     else {
       setPending((p) =>
-        addCartLine(p, { item_id: item.id, name: item.name, unit_price: Number(item.base_price), commissionable: isCommissionable(item) }),
+        addCartLine(p, { item_id: item.id, name: item.name, unit_price: Number(item.base_price), unit: item.unit, commissionable: isCommissionable(item) }),
       );
     }
   }

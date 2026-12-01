@@ -162,6 +162,7 @@ export function ItemOptionsModal({
     onAdd({
       item_id: options.id,
       name: options.name,
+      unit: options.unit,
       unit_price: unitPrice,
       quantity: qty,
       variant_id: variant?.id ?? null,

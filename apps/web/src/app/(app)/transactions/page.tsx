@@ -26,7 +26,7 @@ import { useOpenOrdersCount } from "@/lib/hooks/use-open-orders-count";
 import { useOutletStore } from "@/lib/stores/outlet-store";
 import { voucherState } from "@/lib/promotions";
 import { cartSubtotal, useCartStore } from "@/lib/stores/cart-store";
-import { isCommissionable, toTransactionLine } from "@/lib/cart-lines";
+import { countCartItems, isCommissionable, toTransactionLine } from "@/lib/cart-lines";
 import { toast } from "@/lib/stores/toast-store";
 import type { BusinessSettings, CatalogItem, Category, InventoryRow, PaymentChannel, Tax } from "@/lib/types";
 import { addMoney, decimal } from "@/lib/money";
@@ -196,7 +196,7 @@ export default function TransactionsPage() {
       return;
     }
     if (needsOptions(item)) setOptionsItem(item);
-    else addLine({ item_id: item.id, name: item.name, unit_price: Number(item.base_price), commissionable: isCommissionable(item) });
+    else addLine({ item_id: item.id, name: item.name, unit_price: Number(item.base_price), unit: item.unit, commissionable: isCommissionable(item) });
   }
 
   // Enter di kolom cari: barcode/SKU persis → tambah; satu-satunya produk yang
@@ -216,6 +216,7 @@ export default function TransactionsPage() {
           unit_price: addMoney(item.base_price, variant.price_adjustment),
           variant_id: variant.id,
           variant_name: variant.name,
+          unit: item.unit,
           commissionable: isCommissionable(item),
         });
       }
@@ -356,7 +357,7 @@ export default function TransactionsPage() {
   } as const;
   const totalForButton = quote ? Number(quote.total) : subtotal;
   // Sama dengan judul "Keranjang (n)": jumlah barang, bukan jumlah baris.
-  const itemCount = items.reduce((n, i) => n + i.quantity, 0);
+  const itemCount = countCartItems(items);
 
   if (loadError) {
     return <p className="p-4 text-sm text-destructive">{loadError}</p>;

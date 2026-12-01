@@ -8,11 +8,10 @@ import { ProductGrid } from "@/components/product-grid";
 import { CartItemRow } from "@/components/cart-item-row";
 import { CategoryChips } from "@/components/pos/category-chips";
 import { ItemOptionsModal, needsOptions } from "@/components/pos/item-options-modal";
-import { addCartLine, isCommissionable, setCartLineQuantity, setCartLineStaff, type CartItem } from "@/lib/cart-lines";
+import { addCartLine, countCartItems, isCommissionable, setCartLineQuantity, setCartLineStaff, type CartItem } from "@/lib/cart-lines";
 import { cartSubtotal } from "@/lib/stores/cart-store";
 import { decimal } from "@/lib/money";
 import { formatCurrency } from "@/lib/format";
-import { formatQuantity } from "@/lib/stock";
 import type { CatalogItem, Category } from "@/lib/types";
 
 // Tambah item ke order yang ditahan / open bill: katalog (cari + kategori) di
@@ -80,13 +79,13 @@ export function AddItemsModal({
     return totals;
   }, [pending]);
 
-  const pendingCount = pending.reduce((n, i) => decimal(n).plus(i.quantity).toNumber(), 0);
+  const pendingCount = countCartItems(pending);
 
   function handleAdd(item: CatalogItem) {
     if (needsOptions(item)) setOptionsItem(item);
     else {
       setPending((p) =>
-        addCartLine(p, { item_id: item.id, name: item.name, unit_price: Number(item.base_price), commissionable: isCommissionable(item) }),
+        addCartLine(p, { item_id: item.id, name: item.name, unit_price: Number(item.base_price), unit: item.unit, commissionable: isCommissionable(item) }),
       );
     }
   }
@@ -203,7 +202,7 @@ export function AddItemsModal({
               {error && <p className="rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">{error}</p>}
               <div className="flex items-baseline justify-between text-sm">
                 <span className="text-muted-foreground">
-                  Subtotal tambahan{pending.length > 0 ? ` · ${formatQuantity(pendingCount)} barang` : ""}
+                  Subtotal tambahan{pending.length > 0 ? ` · ${pendingCount} barang` : ""}
                 </span>
                 <span className="font-semibold tabular-nums">{formatCurrency(cartSubtotal(pending))}</span>
               </div>

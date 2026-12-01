@@ -180,6 +180,7 @@ export function BookingBoard({
             variant_name: line.variant?.name,
             unit_price: addMoney(line.item.base_price, line.variant?.price_adjustment ?? 0),
             quantity: Number(line.quantity),
+            unit: line.item.unit,
             commissionable,
             served_by:
               commissionable && booking.assigned_to && staffIds.has(booking.assigned_to) ? booking.assigned_to : null,
