@@ -1,4 +1,5 @@
 import { BarChart3, Boxes, Calculator } from "lucide-react";
+import { BrandMark } from "@/components/brand/brand-mark";
 import { ThemeToggle } from "@/components/theme-toggle";
 
 const POINTS = [
@@ -89,15 +90,7 @@ export function AuthShell({
 function Brand({ inverted = false }: { inverted?: boolean }) {
   return (
     <div className="flex items-center gap-2.5">
-      <span
-        className={
-          inverted
-            ? "flex h-9 w-9 items-center justify-center rounded-lg bg-primary-foreground text-sm font-bold text-primary dark:bg-primary dark:text-primary-foreground"
-            : "flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-sm font-bold text-primary-foreground"
-        }
-      >
-        B
-      </span>
+      <BrandMark className="h-9 w-9" inverted={inverted} />
       <span className="text-base font-semibold tracking-tight">BisnisMu</span>
     </div>
   );

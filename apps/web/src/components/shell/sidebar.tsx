@@ -39,6 +39,7 @@ import { Tooltip } from "@/components/ui/tooltip";
 import { Select } from "@/components/ui/select";
 import { toast } from "@/lib/stores/toast-store";
 import { LogoutDialog } from "@/components/shell/logout-dialog";
+import { BrandMark } from "@/components/brand/brand-mark";
 
 const MANAGEMENT_ROLES = ["owner", "admin", "manager"];
 
@@ -319,8 +320,8 @@ export function SidebarContent({
           side="right"
           offset={18}
         >
-          <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-base font-bold text-primary-foreground shadow-md shadow-primary/25">
-            B
+          <span className="flex h-10 w-10 shrink-0 rounded-xl shadow-md shadow-primary/25">
+            <BrandMark className="h-10 w-10" />
           </span>
         </Tooltip>
         <div className={cn("min-w-0 flex-1 leading-tight", fade)}>

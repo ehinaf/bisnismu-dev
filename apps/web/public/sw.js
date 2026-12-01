@@ -6,7 +6,7 @@
  * - /api/* dan semua yang lain: tidak disentuh (data transaksi tidak pernah di-cache).
  * Naikkan VERSION untuk membuang cache lama.
  */
-const VERSION = "v1";
+const VERSION = "v2"; // v2: logo baru (ikon lama di cache dibuang)
 const SHELL = `bisnismu-shell-${VERSION}`;
 const STATIC = `bisnismu-static-${VERSION}`;
 const PHOTOS = `bisnismu-photos-${VERSION}`;
