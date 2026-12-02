@@ -1,0 +1,106 @@
+# BisnisMu — stack DEMO (Portainer, bisa di LXC yang sama dengan produksi).
+# Image sama dengan produksi; bedanya:
+#   - `migrate` juga mengisi data dummy (Warung Makan Sederhana, Bersih Kilat
+#     Laundry, Maju Jaya Motor), dan password akun demo tercantum di repo
+#   - `demo-reset` mengosongkan & mengisi ulang database setiap hari pukul
+#     DEMO_RESET_TIME, supaya tanggal transaksi tetap "baru" dan ulah pengunjung hilang
+#   - tanpa layanan backup; volume terpisah dari produksi (nama stack beda)
+# Jaga tetap selaras dengan docker-compose.yml bila env/layanan berubah.
+# Panduan: deploy/portainer/README.md bagian "Stack demo"
+# Variabel: deploy/portainer/stack.env.demo.example
+name: bisnismu-demo
+
+x-database-url: &database-url
+  DATABASE_URL: postgresql://${POSTGRES_USER:-bisnismu}:${POSTGRES_PASSWORD:?Isi POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-bisnismu}
+
+x-tz: &tz
+  TZ: ${TZ:-Asia/Jakarta}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      <<: *tz
+      POSTGRES_USER: ${POSTGRES_USER:-bisnismu}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Isi POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-bisnismu}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # One-shot: migrasi + data dummy (toko yang sudah ada dilewati).
+  migrate:
+    image: ${IMAGE_REGISTRY:-ghcr.io/ehinaf}/bisnismu-migrate:${IMAGE_TAG:-latest}
+    command: ["sh", "scripts/demo-db.sh", "init"]
+    environment:
+      <<: [*database-url, *tz]
+      DEMO_MODE: "1"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  # Reset harian. Manual: docker exec bisnismu-demo-demo-reset-1 sh scripts/demo-db.sh reset
+  demo-reset:
+    image: ${IMAGE_REGISTRY:-ghcr.io/ehinaf}/bisnismu-migrate:${IMAGE_TAG:-latest}
+    command: ["sh", "scripts/demo-db.sh", "schedule"]
+    restart: unless-stopped
+    environment:
+      <<: [*database-url, *tz]
+      DEMO_MODE: "1"
+      DEMO_RESET_TIME: ${DEMO_RESET_TIME:-03:00}
+    volumes:
+      - uploads:/uploads
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  api:
+    image: ${IMAGE_REGISTRY:-ghcr.io/ehinaf}/bisnismu-api:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      <<: [*database-url, *tz]
+      NODE_ENV: production
+      PORT: "3001"
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Isi JWT_ACCESS_SECRET}
+      JWT_ACCESS_EXPIRES_IN: ${JWT_ACCESS_EXPIRES_IN:-15m}
+      CORS_ORIGIN: ${PUBLIC_URL:?Isi PUBLIC_URL}
+      REGISTRATION: ${REGISTRATION:-closed}
+      PUBLIC_RECEIPT_BASE_URL: ${PUBLIC_URL}/r
+      TRUST_PROXY: ${TRUST_PROXY:-loopback,linklocal,uniquelocal}
+      UPLOAD_DIR: /repo/apps/api/uploads
+    volumes:
+      - uploads:/repo/apps/api/uploads
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  web:
+    image: ${IMAGE_REGISTRY:-ghcr.io/ehinaf}/bisnismu-web:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      <<: *tz
+
+  caddy:
+    image: ${IMAGE_REGISTRY:-ghcr.io/ehinaf}/bisnismu-caddy:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    environment:
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-}
+    # Port harus beda dari stack produksi bila satu LXC (produksi: 8080).
+    ports:
+      - "${HTTP_PORT:-8081}:80"
+    volumes:
+      - caddy_data:/data
+    depends_on:
+      - api
+      - web
+
+volumes:
+  pgdata:
+  caddy_data:
+  uploads:

@@ -118,6 +118,27 @@ docker start bisnismu-api-1
 docker exec bisnismu-api-1 node dist/cli/reset-password.js email@usaha.com
 ```
 
+## Stack demo (domain kedua berisi data dummy)
+
+Untuk calon pengguna yang ingin mencoba tanpa mendaftar. Image-nya sama dengan produksi dan bisa berjalan di LXC yang sama (butuh ±1 GB RAM tambahan). Data demo **direset setiap hari**, jadi tanggal transaksi selalu "baru" dan perubahan dari pengunjung hilang.
+
+1. **Cloudflare Tunnel**: tambah Public Hostname, misalnya `demo.domain-anda.id` → **HTTP** `IP-LXC-BisnisMu:8081`.
+2. **Portainer** → **Add stack** → nama **`bisnismu-demo`** → Repository, Compose path **`deploy/portainer/docker-compose.demo.yml`**.
+3. Variabel: tempel [`stack.env.demo.example`](stack.env.demo.example), lalu isi `PUBLIC_URL`, `TRUSTED_PROXIES`, serta `POSTGRES_PASSWORD` dan `JWT_ACCESS_SECRET` **baru** (jangan sama dengan produksi).
+4. **Deploy the stack**. Log `bisnismu-demo-migrate-1` harus berakhir dengan `[demo] ... data demo siap`.
+
+Akun demo (password tercantum di repo, memang untuk dibagikan):
+
+| Toko | Pemilik | Kasir |
+| --- | --- | --- |
+| Warung Makan Sederhana (F&B) | `owner@bisnismu.test` / `Owner123!` | `cashier@bisnismu.test` / `Cashier123!` |
+| Bersih Kilat Laundry (jasa) | `owner@bersihkilat.test` / `Owner123!` | `kasir1@bersihkilat.test` / `Cashier123!` |
+| Maju Jaya Motor (bengkel) | `owner@majujayamotor.test` / `Owner123!` | `kasir1@majujayamotor.test` / `Cashier123!` |
+
+- Jam reset diatur lewat `DEMO_RESET_TIME` (bawaan `03:00`). Untuk reset manual: `docker exec bisnismu-demo-demo-reset-1 sh scripts/demo-db.sh reset`
+- Reset menghapus **seluruh** database dan foto stack demo. Skrip hanya mau jalan kalau `DEMO_MODE=1`, dan variabel itu hanya ada di compose demo.
+- Update versi: sama seperti produksi (**Pull and redeploy** stack `bisnismu-demo`).
+
 ## Catatan
 
 - Port `8080` wajib terbuka di LAN karena menjadi tujuan tunnel. Lewat `http://IP-LXC:8080` langsung, PWA dan printer Bluetooth tidak jalan karena butuh HTTPS. Kasir selalu memakai domain Cloudflare.
