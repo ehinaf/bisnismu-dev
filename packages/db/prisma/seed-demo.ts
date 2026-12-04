@@ -1,12 +1,17 @@
-// Data dummy dua toko UMKM: laundry & bengkel motor. Aman dijalankan ulang (toko yang
-// sudah ada dilewati) dan tidak menyentuh data bisnis lain.
-//   pnpm db:seed:demo
+// Data dummy toko UMKM: laundry, bengkel motor, toko sembako, toko pakaian. Aman dijalankan
+// ulang (toko yang sudah ada dilewati) dan tidak menyentuh data bisnis lain.
+//   pnpm db:seed:demo                    semua toko
+//   pnpm db:seed:demo sembako pakaian    hanya toko tertentu
 import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../generated/prisma/client";
 import { bengkel } from "./demo/bengkel";
 import { seedBusiness } from "./demo/engine";
 import { laundry } from "./demo/laundry";
+import { pakaian } from "./demo/pakaian";
+import { sembako } from "./demo/sembako";
+
+const SHOPS = { laundry, bengkel, sembako, pakaian };
 
 async function main() {
   // Akun demo memakai password yang tercantum di repo.
@@ -16,7 +21,11 @@ async function main() {
     adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
   });
   try {
-    for (const spec of [laundry, bengkel]) await seedBusiness(prisma, spec);
+    const picked = process.argv.slice(2);
+    const unknown = picked.filter((name) => !(name in SHOPS));
+    if (unknown.length) throw new Error(`Toko tidak dikenal: ${unknown.join(", ")} (pilihan: ${Object.keys(SHOPS).join(", ")})`);
+    const names = (picked.length ? picked : Object.keys(SHOPS)) as (keyof typeof SHOPS)[];
+    for (const name of names) await seedBusiness(prisma, SHOPS[name]);
   } finally {
     await prisma.$disconnect();
   }

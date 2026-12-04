@@ -29,6 +29,10 @@ export interface ItemSpec {
   /** Ditandai "stok menipis" di akhir simulasi (reorder level dinaikkan). */
   lowStockAt?: string[];
   unavailableAt?: string[];
+  /** Supplier langganan: stok di bawah reorder level dikulak ulang otomatis (PO diterima). */
+  supplier?: string;
+  /** Jumlah sekali kulak (default 4× reorder level). */
+  restockQty?: Amount;
 }
 
 export interface CartLineSpec {
@@ -50,6 +54,8 @@ export interface CartSpec {
   weight: number;
   orderType: "retail" | "service" | "delivery" | "takeaway";
   lines: CartLineSpec[];
+  /** Dipakai untuk order yang masih terbuka hari ini (default: keranjang jasa). */
+  openBill?: boolean;
 }
 
 export interface BusinessSpec {
@@ -61,6 +67,19 @@ export interface BusinessSpec {
   receiptHeader: string;
   receiptFooter: string;
   seed: number;
+  /** Fitur yang aktif di Pengaturan (default semua aktif). */
+  features?: { bookings?: boolean; commission?: boolean; kasbon?: boolean; loyalty?: boolean };
+  /** blue | teal | green | purple | pink | graphite */
+  theme?: string;
+  kasbonDueDays?: number;
+  /** Peluang pelanggan terdaftar ikut transaksi (default 0.65) dan membayar dengan kasbon (default 0.12). */
+  memberChance?: number;
+  kasbonChance?: number;
+  /** Retur barang setiap N hari per outlet (default 7). */
+  refundEveryDays?: number;
+  refundReasons?: string[];
+  /** Kulakan rutin setiap N hari (default 3): barang yang stoknya ≤ 1,5× reorder level. */
+  restockEveryDays?: number;
   loyalty: { pointsPerAmount: Amount; pointValue: Amount; minRedeem: number };
   taxes: { name: string; rate: Amount; kind?: "tax" | "service_charge"; active: boolean }[];
   outlets: {

@@ -134,6 +134,8 @@ Akun demo (password tercantum di repo, memang untuk dibagikan):
 | Warung Makan Sederhana (F&B) | `owner@bisnismu.test` / `Owner123!` | `cashier@bisnismu.test` / `Cashier123!` |
 | Bersih Kilat Laundry (jasa) | `owner@bersihkilat.test` / `Owner123!` | `kasir1@bersihkilat.test` / `Cashier123!` |
 | Maju Jaya Motor (bengkel) | `owner@majujayamotor.test` / `Owner123!` | `kasir1@majujayamotor.test` / `Cashier123!` |
+| Toko Sembako Sumber Rezeki (sembako/grosir) | `owner@sumberrezeki.test` / `Owner123!` | `kasir1@sumberrezeki.test` / `Cashier123!` |
+| Anggun Busana (toko pakaian) | `owner@anggunbusana.test` / `Owner123!` | `kasir1@anggunbusana.test` / `Cashier123!` |
 
 - Jam reset diatur lewat `DEMO_RESET_TIME` (bawaan `03:00`). Untuk reset manual: `docker exec bisnismu-demo-demo-reset-1 sh scripts/demo-db.sh reset`
 - Reset menghapus **seluruh** database dan foto stack demo. Skrip hanya mau jalan kalau `DEMO_MODE=1`, dan variabel itu hanya ada di compose demo.

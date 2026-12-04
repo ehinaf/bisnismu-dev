@@ -88,6 +88,7 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
   const docNumber = (prefix: string, daysAgo: number) =>
     `${prefix}-${ymd(daysAgo).replace(/-/g, "")}-${randomUUID().slice(0, 8).toUpperCase()}`;
   const START = HISTORY_DAYS + 1;
+  const feature = { bookings: true, commission: true, kasbon: true, loyalty: true, ...spec.features };
 
   // ── Penampung baris (urutan insert diatur di akhir) ──
   const t: Record<string, Row[]> = {};
@@ -334,7 +335,15 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
   };
 
   const sales: Sale[] = [];
+  const failedCarts = new Map<string, number>(); // keranjang batal karena stok tidak cukup
   const commissionEntries: Row[] = [];
+  const expenseCategories = new Map<string, Row>();
+  const expenseCategory = (name: string) => {
+    let row = expenseCategories.get(name);
+    if (!row) expenseCategories.set(name, (row = withId("expenseCategory", { business_id: businessId, name })));
+    return row;
+  };
+  spec.expenseCategories.forEach(expenseCategory);
 
   // ── Penyusunan keranjang & checkout ──
   function buildLines(cart: CartSpec, outletKey: string) {
@@ -465,7 +474,7 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
 
     let redeemed = 0;
     let redeemValue = ZERO;
-    if (opts.redeem && customer && customer.points >= spec.loyalty.minRedeem) {
+    if (feature.loyalty && opts.redeem && customer && customer.points >= spec.loyalty.minRedeem) {
       const value = D(spec.loyalty.minRedeem).times(D(spec.loyalty.pointValue));
       if (value.lte(remaining)) {
         redeemed = spec.loyalty.minRedeem;
@@ -524,7 +533,7 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
     const sale: Sale = { tx, lines: [], payments: [], movements: [], customer, earned: 0 };
     const staff = technicians(outletKey);
     for (const l of lines) {
-      const servedBy = l.item.commission && staff.length ? pick(staff) : null;
+      const servedBy = feature.commission && l.item.commission && staff.length ? pick(staff) : null;
       const row = withId("transactionItem", {
         transaction_id: tx.id, item_id: need(items, l.key).id, variant_id: variantId(l.key, l.variant),
         served_by: servedBy?.id ?? null, item_name_snapshot: l.item.name,
@@ -574,7 +583,8 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
       if (kasbon.greaterThan(0)) {
         const receivable = withId("customerReceivable", {
           business_id: businessId, customer_id: customer.row.id, transaction_id: tx.id, amount: kasbon, amount_paid: ZERO,
-          status: "outstanding", due_date: dayDate(daysAgo - 14), notes: null, created_at: when,
+          status: "outstanding", due_date: (spec.kasbonDueDays ?? 14) > 0 ? dayDate(daysAgo - (spec.kasbonDueDays ?? 14)) : null,
+          notes: null, created_at: when,
         });
         customer.debt = customer.debt.plus(kasbon);
         // Sebagian kasbon lama sudah dicicil / dilunasi.
@@ -600,7 +610,7 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
           notes: `Tukar poin senilai Rp${redeemValue.toFixed(0)}`, created_at: when,
         });
       }
-      sale.earned = total.dividedBy(D(spec.loyalty.pointsPerAmount)).floor().toNumber();
+      sale.earned = feature.loyalty ? total.dividedBy(D(spec.loyalty.pointsPerAmount)).floor().toNumber() : 0;
       if (sale.earned > 0) {
         customer.points += sale.earned;
         withId("loyaltyPointEntry", {
@@ -716,17 +726,61 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
   })]));
 
   function runPurchases(daysAgo: number) {
-    for (const po of spec.purchases.filter((p) => p.daysAgo === daysAgo)) {
+    for (const po of spec.purchases.filter((p) => p.daysAgo === daysAgo)) createPurchase(po, 485, 600);
+  }
+
+  /** Kulakan rutin: barang dengan supplier langganan yang sudah di bawah reorder level. */
+  function autoRestock(daysAgo: number) {
+    // Beberapa hari terakhir dibiarkan, supaya ada stok menipis & PO baru.
+    if (daysAgo < 2 || daysAgo % (spec.restockEveryDays ?? 3) !== 0) return;
+    for (const o of spec.outlets) {
+      const bySupplier = new Map<string, [string, string | null, Amount, Amount, Amount][]>();
+      for (const [key, stock] of stocks) {
+        const [outletKey, itemKey, variant] = key.split("|");
+        const item = need(itemSpecs, itemKey);
+        if (outletKey !== o.key || !item.supplier || stock.qty.greaterThan(D(stock.row.reorder_level).times(1.5))) continue;
+        const qty = D(item.restockQty ?? (D(stock.row.reorder_level).times(4).ceil().toNumber() || 10)).toString();
+        const cost = D(item.cost).plus(item.variants?.find((v) => v.key === variant)?.cost ?? 0).toString();
+        const lines = bySupplier.get(item.supplier) ?? [];
+        lines.push([itemKey, variant || null, qty, qty, cost]);
+        bySupplier.set(item.supplier, lines);
+      }
+      for (const [supplier, lines] of bySupplier) {
+        createPurchase({
+          outlet: o.key, supplier, daysAgo, status: "received", lines, dueInDays: pick([0, 7, 14]),
+          paidPercent: daysAgo > 12 ? 100 : pick([0, 50, 100, 100]),
+        }, 455, 470, "Kulakan rutin");
+      }
+    }
+  }
+
+  function createPurchase(po: BusinessSpec["purchases"][number], createdMinute: number, receivedMinute: number, notes?: string) {
+    {
+      const daysAgo = po.daysAgo;
       const actor = managerOf(po.outlet);
-      const created = notFuture(at(daysAgo, 485));
-      const receivedAt = notFuture(at(daysAgo, 600));
+      const created = notFuture(at(daysAgo, createdMinute));
+      const receivedAt = notFuture(at(daysAgo, receivedMinute));
       const total = money(sum(po.lines.map(([, , ordered, , cost]) => D(ordered).times(D(cost)))));
+      const paid = po.status === "draft" || po.status === "cancelled" ? ZERO : money(total.times(po.paidPercent).dividedBy(100));
       const order = withId("purchaseOrder", {
         business_id: businessId, outlet_id: need(outlets, po.outlet).id, supplier_id: need(suppliers, po.supplier).id,
-        po_number: docNumber("PO", daysAgo), status: po.status, total_amount: total,
-        amount_paid: money(total.times(po.paidPercent).dividedBy(100)), due_date: dayDate(daysAgo - po.dueInDays),
-        created_by: actor.id, created_at: created, received_at: po.status === "received" ? receivedAt : null,
+        po_number: docNumber("PO", daysAgo), status: po.status, total_amount: total, amount_paid: paid,
+        due_date: dayDate(daysAgo - po.dueInDays), notes: notes ?? null,
+        created_by: actor.id, created_at: created, ordered_at: po.status === "draft" ? null : notFuture(plus(created, 5)),
+        received_at: po.status === "received" ? receivedAt : null,
       });
+      // Pembayaran ke supplier (utang dagang), sama dengan ProcurementService.payPurchaseOrder.
+      if (paid.greaterThan(0)) {
+        const paidAt = notFuture(po.paidPercent >= 100 && po.dueInDays > 0 ? at(Math.max(daysAgo - int(1, po.dueInDays), 0), 700) : receivedAt);
+        const payment = withId("purchaseOrderPayment", {
+          business_id: businessId, purchase_order_id: order.id, amount: paid, method: pick(["transfer", "transfer", "cash"]),
+          paid_from_drawer: false, notes: po.paidPercent >= 100 ? "Lunas" : "Bayar sebagian (DP)", paid_at: paidAt, created_by: actor.id, created_at: paidAt,
+        });
+        audit(actor.id, "pay_purchase_order", "purchase_order", order.id, paidAt, {
+          payment_id: payment.id, amount: paid.toString(), method: payment.method, paid_from_drawer: false,
+          paid_at: paidAt.toISOString(), amount_paid: paid.toString(),
+        }, { amount_paid: "0" });
+      }
       const received: { id: string; quantity: string }[] = [];
       for (const [item, variant, ordered, got, cost] of po.lines) {
         const row = withId("purchaseOrderItem", {
@@ -799,9 +853,12 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
         if (outletKey !== o.outlet) continue;
         const difference = D(o.differences.find(([i, v]) => i === item && (v ?? "") === variant)?.[2] ?? 0);
         // Kolom "difference" generated oleh database — jangan diisi.
+        // Draf: sebagian baris sudah dihitung (progres "x dari y"), sisanya belum.
+        const counted = o.status === "completed" || !difference.isZero() || chance(0.55);
         withId("stockOpnameItem", {
           stock_opname_id: opname.id, item_id: stock.row.item_id, variant_id: stock.row.variant_id,
           system_qty: stock.qty, counted_qty: stock.qty.plus(difference),
+          counted_at: counted ? (o.status === "completed" ? opname.completed_at : notFuture(plus(when, int(2, 20)))) : null,
         });
         if (o.status === "completed" && !difference.isZero()) {
           movement(stock, "adjustment", difference, actor.id, opname.completed_at, {
@@ -845,6 +902,7 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
       audit(owner().id, "update_item_price", "item", item.id, at(daysAgo, 450),
         { base_price: item.base_price.toString() }, { base_price: String(change.oldPrice) });
     }
+    autoRestock(daysAgo);
     runPurchases(daysAgo);
     for (const o of spec.outlets) {
       const cashiers = staffOf(o.key, "cashier");
@@ -868,15 +926,18 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
       const minutes = Array.from({ length: count }, () => int(from, to)).sort((a, b) => a - b);
       const drawerSales: Sale[] = [];
       for (const minute of minutes) {
-        const customer = chance(0.65) ? pick(customers) : null;
-        const sale = checkout(o.key, daysAgo, notFuture(at(daysAgo, minute)), weighted(spec.carts), drawer, cashier, {
-          customer, kasbon: chance(0.12), voucher: chance(0.12), redeem: chance(0.15),
+        const customer = chance(spec.memberChance ?? 0.65) ? pick(customers) : null;
+        const sale = checkout(o.key, daysAgo, notFuture(at(daysAgo, minute)), weighted(spec.carts.filter((c) => !c.openBill)), drawer, cashier, {
+          customer, kasbon: feature.kasbon && chance(spec.kasbonChance ?? 0.12), voucher: chance(0.12), redeem: chance(0.15),
         });
-        if (!sale) continue;
+        if (!sale) {
+          failedCarts.set(o.key, (failedCarts.get(o.key) ?? 0) + 1);
+          continue;
+        }
         drawerSales.push(sale);
         // Sebagian layanan pelanggan datang dari booking.
         const services = sale.lines.filter((l) => l.spec.type === "service");
-        if (customer && services.length && sale.tx.status === "completed" && chance(0.12)) {
+        if (feature.bookings && customer && services.length && sale.tx.status === "completed" && chance(0.12)) {
           const scheduled = plus(sale.tx.created_at, -int(60, 180));
           const row = booking({
             outletKey: o.key, customer, scheduled, status: "completed", created: plus(scheduled, -int(600, 2000)),
@@ -902,7 +963,10 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
         drawerMovement("cash_out", e.amount, e.reason, int(from, to));
       }
       if (daysAgo % 9 === 4) drawerMovement("cash_in", 100000, "Tambah uang receh", from);
-      if (daysAgo % 7 === 3) refundSale(o.key, daysAgo, notFuture(at(daysAgo, int(from + 30, to))), drawer, "Barang tidak sesuai / dikembalikan");
+      const every = spec.refundEveryDays ?? 7;
+      if (daysAgo % every === 3 % every) {
+        refundSale(o.key, daysAgo, notFuture(at(daysAgo, int(from + 30, to))), drawer, pick(spec.refundReasons ?? ["Barang tidak sesuai / dikembalikan"]));
+      }
 
       if (daysAgo > 0) {
         const cashIds = new Set([cashChannel.row.id]);
@@ -932,8 +996,9 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
         }
         // Order yang masih terbuka (belum dibayar/diambil).
         let openCount = 0;
-        for (let attempt = 0; attempt < 30 && openCount < spec.openBillNotes.length; attempt++) {
-          const cart = weighted(spec.carts.filter((c) => c.orderType === "service"));
+        const openCarts = spec.carts.some((c) => c.openBill) ? spec.carts.filter((c) => c.openBill) : spec.carts.filter((c) => c.orderType === "service");
+        for (let attempt = 0; attempt < 30 && openCarts.length && openCount < spec.openBillNotes.length; attempt++) {
+          const cart = weighted(openCarts);
           const sale = checkout(o.key, 0, notFuture(at(0, int(from, to))), cart, drawer, cashier, {
             open: true, customer: pick(customers), notes: spec.openBillNotes[openCount],
           });
@@ -951,8 +1016,18 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
         const entries = unpaid.filter((e) => e.user_id === staffId);
         const net = sum(entries.map((e) => e.amount));
         if (net.lte(0)) continue;
-        for (const e of entries) Object.assign(e, { is_paid: true, paid_at: when });
-        audit(owner().id, "pay_commission", "user", staffId, when, { entry_ids: entries.map((e) => e.id), amount: net.toString() });
+        // Sama dengan CommissionService.markPaid: pembayaran dicatat sebagai pengeluaran "Komisi staf".
+        const staffSpec = spec.users.find((u) => need(users, u.key).id === staffId)!;
+        const jobs = entries.filter((e) => e.amount.greaterThan(0)).length;
+        const expense = withId("expense", {
+          business_id: businessId, outlet_id: need(outlets, staffSpec.outlets[0]).id, category_id: expenseCategory("Komisi staf").id,
+          amount: net, description: `Komisi ${staffSpec.name} (${jobs} pekerjaan)`, expense_date: dayDate(daysAgo),
+          created_by: owner().id, created_at: when,
+        });
+        for (const e of entries) Object.assign(e, { is_paid: true, paid_at: when, payout_expense_id: expense.id });
+        audit(owner().id, "pay_commission", "user", staffId, when, {
+          entry_ids: entries.map((e) => e.id), amount: net.toString(), expense_id: expense.id, paid_from_drawer: false,
+        });
       }
     }
   }
@@ -963,7 +1038,7 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
     [0, 17 * 60, "in_progress"], [0, 18 * 60 + 30, "confirmed"], [-1, 9 * 60, "confirmed"], [-1, 13 * 60, "pending"],
     [-2, 10 * 60 + 30, "confirmed"], [-3, 15 * 60, "pending"], [-5, 11 * 60, "pending"], [4, 10 * 60, "cancelled"], [8, 14 * 60, "no_show"],
   ];
-  for (const o of spec.outlets) {
+  for (const o of feature.bookings ? spec.outlets : []) {
     for (const [daysAgo, minute, status] of upcoming) {
       const service = pick(serviceItems.filter((i) => !i.unavailableAt?.includes(o.key)));
       const scheduled = status === "in_progress" ? plus(now, -30) : at(daysAgo, minute);
@@ -976,10 +1051,9 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
   }
 
   // ── Pengeluaran ──
-  const expenseCategories = new Map<string, Row>(spec.expenseCategories.map((name) => [name, withId("expenseCategory", { business_id: businessId, name })]));
   for (const e of spec.expenses) {
     withId("expense", {
-      business_id: businessId, outlet_id: need(outlets, e.outlet).id, category_id: need(expenseCategories, e.category).id,
+      business_id: businessId, outlet_id: need(outlets, e.outlet).id, category_id: expenseCategory(e.category).id,
       amount: D(e.amount), description: e.description, expense_date: dayDate(e.daysAgo),
       created_by: managerOf(e.outlet).id, created_at: notFuture(at(e.daysAgo, 700)),
     });
@@ -996,16 +1070,27 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
     Object.assign(c.row, { loyalty_points: c.points, total_spent: c.spent, visit_count: c.visits });
   }
 
+  // Target omzet Dashboard: ±10% di atas rata-rata 30 hari terakhir.
+  for (const [, outlet] of outlets) {
+    const recent = (t.transaction ?? []).filter((x) =>
+      x.outlet_id === outlet.id && x.transaction_type === "sale" && x.status !== "void" && x.status !== "open" &&
+      x.created_at >= at(30, 0) && x.created_at < at(0, 0));
+    const daily = sum(recent.map((x) => x.total)).dividedBy(30).times(1.1).dividedBy(50000).ceil().times(50000);
+    add("outletSalesTarget", {
+      outlet_id: outlet.id, business_id: businessId, daily_amount: daily,
+      monthly_amount: daily.times(30).dividedBy(1_000_000).ceil().times(1_000_000), updated_at: now,
+    });
+  }
+
   // ── Tulis atomik, urutan mengikuti foreign key ──
   const order = [
-    "outlet", "device", "user", "userOutlet", "userPermission", "paymentChannel", "tax", "loyaltyProgram",
+    "outlet", "outletSalesTarget", "device", "user", "userOutlet", "userPermission", "paymentChannel", "tax", "loyaltyProgram",
     "category", "unit", "item", "itemVariant", "recipe", "bundleComponent", "priceTier", "outletItem", "outletItemPrice",
-    "modifierGroup", "modifier", "itemModifierGroup", "inventory", "customer", "discount", "voucher", "supplier",
-    "purchaseOrder", "purchaseOrderItem", "stockTransfer", "stockTransferItem", "stockOpname", "stockOpnameItem",
+    "modifierGroup", "modifier", "itemModifierGroup", "inventory", "customer", "expenseCategory", "expense", "discount", "voucher", "supplier",
+    "purchaseOrder", "purchaseOrderItem", "purchaseOrderPayment", "stockTransfer", "stockTransferItem", "stockOpname", "stockOpnameItem",
     "stockMovement", "cashDrawerSession", "cashDrawerMovement", "shift", "booking", "bookingItem", "transaction", "transactionItem",
     "transactionItemModifier", "transactionTax", "transactionDiscount", "voucherRedemption", "payment",
-    "loyaltyPointEntry", "customerReceivable", "receivablePayment", "commissionEntry", "documentCounter",
-    "expenseCategory", "expense", "auditLog",
+    "loyaltyPointEntry", "customerReceivable", "receivablePayment", "commissionEntry", "documentCounter", "auditLog",
   ];
   const unknown = Object.keys(t).filter((k) => !order.includes(k));
   if (unknown.length) throw new Error(`Tabel belum masuk urutan insert: ${unknown.join(", ")}`);
@@ -1037,8 +1122,9 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
       await db.businessSetting.create({
         data: {
           business_id: businessId, receipt_header: spec.receiptHeader, receipt_footer: spec.receiptFooter,
-          rounding: "nearest_100", low_stock_alert: true, enable_bookings: true, enable_kasbon: true,
-          enable_loyalty: true, enable_commission: true, receipt_via_whatsapp: true,
+          rounding: "nearest_100", low_stock_alert: true, enable_bookings: feature.bookings, enable_kasbon: feature.kasbon,
+          enable_loyalty: feature.loyalty, enable_commission: feature.commission, receipt_via_whatsapp: true,
+          kasbon_due_days: spec.kasbonDueDays ?? 14, theme_color: spec.theme ?? "blue",
         },
       });
     },
@@ -1051,6 +1137,7 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
     `  ${count("outlet")} outlet, ${count("user")} user, ${count("item")} item, ${count("customer")} pelanggan, ` +
       `${count("transaction")} transaksi, ${count("booking")} booking, ${count("purchaseOrder")} PO, ${count("expense")} pengeluaran`,
   );
+  if (failedCarts.size) console.log(`  keranjang batal (stok kurang/item tidak dijual di outlet): ${[...failedCarts].map(([k, n]) => `${k}=${n}`).join(", ")}`);
   for (const u of spec.users) {
     console.log(`  ${u.role.padEnd(8)} ${u.email}  /  ${u.password}${u.pin ? `  (PIN ${u.pin})` : ""}`);
   }
