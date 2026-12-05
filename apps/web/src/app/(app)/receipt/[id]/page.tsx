@@ -336,7 +336,7 @@ function ReceiptPageContent({ params }: { params: Promise<{ id: string }> }) {
             </div>
           )}
 
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <PaymentsPanel transaction={transaction} />
             <DetailsPanel transaction={transaction} />
           </div>

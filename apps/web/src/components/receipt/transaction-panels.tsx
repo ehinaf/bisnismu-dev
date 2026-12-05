@@ -158,7 +158,7 @@ export function DetailsPanel({ transaction }: { transaction: TransactionDetail }
 
 export function PanelsSkeleton() {
   return (
-    <div className="grid gap-4 md:grid-cols-2">
+    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
       {Array.from({ length: 2 }).map((_, i) => (
         <div key={i} className="rounded-2xl border border-border bg-card">
           <div className="border-b border-border px-4 py-3">
