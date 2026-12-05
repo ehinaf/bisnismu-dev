@@ -1,7 +1,7 @@
 "use client";
 
 import type { CSSProperties } from "react";
-import { Ban, CalendarClock, Hash, LayoutGrid, Plus, StickyNote, UserRound, Users, Wallet } from "lucide-react";
+import { ArrowRightLeft, Ban, CalendarClock, Hash, LayoutGrid, Plus, StickyNote, UserRound, Users, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
 import { Kbd } from "@/components/ui/kbd";
@@ -38,6 +38,7 @@ export function BillDetail({
   onPay,
   onAddItems,
   onCancel,
+  onSeating,
 }: {
   bill: OpenBillTransaction;
   table: DiningTable | null;
@@ -49,6 +50,8 @@ export function BillDetail({
   onPay: () => void;
   onAddItems: () => void;
   onCancel: () => void;
+  /** Pindah meja / ubah jumlah tamu (meja), atau dudukkan order ditahan ke meja. Kosong = tanpa tombol. */
+  onSeating?: () => void;
 }) {
   const total = closeQuote ? Number(closeQuote.total) : Number(bill.total);
   const taxes = closeQuote ? addMoney(closeQuote.tax_total, closeQuote.service_charge_total) : 0;
@@ -233,17 +236,29 @@ export function BillDetail({
             <InfoRow icon={Hash} label="No. order">
               <span className="font-mono text-xs">{bill.transaction_number}</span>
             </InfoRow>
-            {table && (
+            {(table || onSeating) && (
               <InfoRow icon={LayoutGrid} label="Meja">
-                {table.name}
+                {table ? [table.name, table.area].filter(Boolean).join(" · ") : <span className="text-muted-foreground">Tanpa meja</span>}
               </InfoRow>
             )}
-            {bill.guest_count ? (
+            {bill.guest_count || (table && onSeating) ? (
               <InfoRow icon={Users} label="Tamu">
-                {bill.guest_count} orang
+                {bill.guest_count ? (
+                  `${bill.guest_count} orang${table?.capacity ? ` · ${table.capacity} kursi` : ""}`
+                ) : (
+                  <span className="text-muted-foreground">Belum diisi</span>
+                )}
               </InfoRow>
             ) : null}
           </dl>
+          {onSeating && (
+            <div className="px-4 pb-4">
+              <Button variant="outline" className="h-10 w-full rounded-xl" onClick={onSeating}>
+                {table ? <ArrowRightLeft className="h-4 w-4" /> : <LayoutGrid className="h-4 w-4" />}
+                {table ? "Pindah meja / ubah tamu" : "Dudukkan ke meja"}
+              </Button>
+            </div>
+          )}
           {bill.notes && (
             <div className="mx-4 mb-4 flex items-start gap-2 rounded-lg bg-warning/10 px-3 py-2.5 text-sm">
               <StickyNote aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-warning" />

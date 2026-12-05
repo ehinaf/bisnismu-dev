@@ -1,51 +1,55 @@
 "use client";
 
-import { Skeleton, SkeletonRegion } from "@/components/ui/skeleton";
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { LayoutGrid, Plus, RefreshCw, SearchX, ShoppingCart } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { PageHeader } from "@/components/ui/page-header";
 import { Page } from "@/components/ui/page";
-import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { EmptyState } from "@/components/ui/empty-state";
-import { Clock, LayoutGrid, Plus, ShoppingCart } from "lucide-react";
+import { ErrorBanner } from "@/components/ui/error-banner";
+import { FilterChips } from "@/components/ui/filter-chips";
+import { SearchInput } from "@/components/ui/search-input";
+import { Select } from "@/components/ui/select";
+import { Skeleton, SkeletonRegion, SkeletonStatCards } from "@/components/ui/skeleton";
+import { StatCard } from "@/components/ui/stat-card";
+import { Tabs } from "@/components/ui/tabs";
+import { Tooltip } from "@/components/ui/tooltip";
+import type { RowMenuItem } from "@/components/ui/row-menu";
 import { HeldOrdersBoard } from "@/components/orders/held-orders-board";
+import { TableCard, TableCardSkeleton } from "@/components/tables/table-card";
+import { TableFormModal } from "@/components/tables/table-form-modal";
 import { apiClient, ApiError } from "@/lib/api-client";
 import { getUser } from "@/lib/auth";
 import { cn } from "@/lib/utils";
 import { formatCurrency } from "@/lib/format";
 import { elapsedLabel } from "@/lib/elapsed";
-import { billItemCount } from "@/lib/held-orders";
+import { addMoney } from "@/lib/money";
+import { holdAge } from "@/lib/held-orders";
+import { MANAGEMENT_ROLES } from "@/lib/hooks/use-management-guard";
 import { useOpenOrdersCount } from "@/lib/hooks/use-open-orders-count";
 import { useActiveOutlet, useOutletStore } from "@/lib/stores/outlet-store";
 import { useBusinessSettings } from "@/lib/stores/settings-store";
-import type { DiningTable, OpenBillTransaction } from "@/lib/types";
+import { toast } from "@/lib/stores/toast-store";
+import {
+  effectiveTableStatus,
+  groupTablesByArea,
+  tableAreas,
+  tableMatches,
+  TABLE_STATUS_LABEL,
+} from "@/lib/tables";
+import type { DiningTable, OpenBillTransaction, TableStatus } from "@/lib/types";
 
-const MANAGEMENT_ROLES = ["owner", "admin", "manager"];
+type Tab = "tables" | "orders";
+type StatusFilter = "all" | TableStatus;
 
-const STATUS_VARIANT: Record<string, BadgeProps["variant"]> = {
-  available: "success",
-  occupied: "warning",
-  reserved: "info",
-  inactive: "muted",
-};
-
-const STATUS_LABEL: Record<string, string> = {
-  available: "Tersedia",
-  occupied: "Terisi",
-  reserved: "Dipesan",
-  inactive: "Nonaktif",
-};
+// Kartu min. 14.5rem → 1 kolom ponsel, 2–3 tablet, 4 di 1366px, 6 di 1920px.
+const GRID = "grid gap-3 grid-cols-[repeat(auto-fill,minmax(min(100%,14.5rem),1fr))]";
 
 export default function TablesPage() {
-  const router = useRouter();
   const [canManage, setCanManage] = useState(false);
 
-  // Outlet yang dipilih di sidebar (diisi layout); halaman dimuat ulang saat diganti.
+  // Outlet yang dipilih di topbar (diisi layout); halaman dimuat ulang saat diganti.
   const outlet = useActiveOutlet();
   const outletsLoaded = useOutletStore((s) => s.loaded);
   // Usaha tanpa fitur meja tetap butuh halaman ini: order yang ditahan (F8) di
@@ -59,14 +63,26 @@ export default function TablesPage() {
   const [error, setError] = useState<string | null>(null);
   const { setCount: setOpenOrdersCount } = useOpenOrdersCount();
 
-  const [formOpen, setFormOpen] = useState(false);
-  const [newTable, setNewTable] = useState({ name: "", area: "", capacity: "" });
-  const [saving, setSaving] = useState(false);
+  const [tab, setTab] = useState<Tab>("tables");
+  const [query, setQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [areaFilter, setAreaFilter] = useState("all");
+  const [form, setForm] = useState<{ open: boolean; table: DiningTable | null }>({ open: false, table: null });
 
   useEffect(() => {
     const user = getUser();
     setCanManage(!!user && MANAGEMENT_ROLES.includes(user.role));
+    // ?tab=order dari tautan "Order ditahan" di kasir.
+    if (new URLSearchParams(window.location.search).get("tab") === "order") setTab("orders");
   }, []);
+
+  function changeTab(next: Tab) {
+    setTab(next);
+    const url = new URL(window.location.href);
+    if (next === "orders") url.searchParams.set("tab", "order");
+    else url.searchParams.delete("tab");
+    window.history.replaceState(null, "", url);
+  }
 
   // silent = muat ulang di latar (otomatis / tombol muat ulang) tanpa skeleton.
   async function loadAll(silent = false) {
@@ -114,8 +130,6 @@ export default function TablesPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [outlet?.id, tablesEnabled]);
 
-  const walkInBills = openBills.filter((b) => !b.dining_table_id);
-
   // Jam dinding untuk "sudah berapa lama" — diperbarui tiap menit tanpa memuat ulang data.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -123,102 +137,126 @@ export default function TablesPage() {
     return () => clearInterval(timer);
   }, []);
 
+  const billByTable = useMemo(() => {
+    const map = new Map<string, OpenBillTransaction>();
+    for (const bill of openBills) if (bill.dining_table_id) map.set(bill.dining_table_id, bill);
+    return map;
+  }, [openBills]);
+  const walkInBills = useMemo(() => openBills.filter((b) => !b.dining_table_id), [openBills]);
+  const areas = useMemo(() => tableAreas(tables), [tables]);
 
-  function billForTable(tableId: string) {
-    return openBills.find((b) => b.dining_table_id === tableId);
+  const statusOf = (table: DiningTable) => effectiveTableStatus(table, billByTable.get(table.id));
+
+  const stats = useMemo(() => {
+    const counts: Record<TableStatus, number> = { available: 0, occupied: 0, reserved: 0, inactive: 0 };
+    let guests = 0;
+    let seats = 0;
+    let oldest: { table: DiningTable; bill: OpenBillTransaction } | null = null;
+    for (const table of tables) {
+      const bill = billByTable.get(table.id);
+      const status = effectiveTableStatus(table, bill);
+      counts[status] += 1;
+      if (status !== "inactive") seats += table.capacity ?? 0;
+      if (bill) {
+        guests += bill.guest_count ?? 0;
+        if (!oldest || Date.parse(bill.created_at) < Date.parse(oldest.bill.created_at)) oldest = { table, bill };
+      }
+    }
+    const inUse = tables.length - counts.inactive;
+    return {
+      counts,
+      inUse,
+      guests,
+      seats,
+      oldest,
+      occupancy: inUse ? Math.round((counts.occupied / inUse) * 100) : 0,
+      openTotal: addMoney(...openBills.map((b) => b.total)),
+    };
+  }, [tables, billByTable, openBills]);
+
+  const visibleGroups = useMemo(() => {
+    const list = tables.filter((table) => {
+      const bill = billByTable.get(table.id);
+      if (statusFilter !== "all" && effectiveTableStatus(table, bill) !== statusFilter) return false;
+      if (areaFilter !== "all" && (table.area?.trim() || "") !== areaFilter) return false;
+      return tableMatches(table, bill, query);
+    });
+    return groupTablesByArea(list);
+  }, [tables, billByTable, statusFilter, areaFilter, query]);
+  const visibleCount = visibleGroups.reduce((n, g) => n + g.tables.length, 0);
+  const filtered = statusFilter !== "all" || areaFilter !== "all" || !!query.trim();
+
+  function resetFilters() {
+    setQuery("");
+    setStatusFilter("all");
+    setAreaFilter("all");
   }
 
-  async function handleAddTable() {
-    if (!outlet || !newTable.name.trim()) return;
-    setSaving(true);
-    setError(null);
+  async function setTableStatus(table: DiningTable, status: TableStatus, message: string) {
+    if (!outlet) return;
     try {
-      await apiClient.post(`/tenant/outlets/${outlet.id}/tables`, {
-        name: newTable.name.trim(),
-        area: newTable.area.trim() || undefined,
-        capacity: newTable.capacity ? Number(newTable.capacity) : undefined,
-      });
-      setNewTable({ name: "", area: "", capacity: "" });
-      setFormOpen(false);
-      await loadAll();
+      const saved = await apiClient.patch<DiningTable>(`/tenant/outlets/${outlet.id}/tables/${table.id}`, { status });
+      setTables((list) => list.map((t) => (t.id === saved.id ? saved : t)));
+      toast.success(message);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : "Gagal menambah meja.");
-    } finally {
-      setSaving(false);
+      toast.error(err instanceof ApiError ? err.message : "Gagal mengubah status meja.");
+      void loadAll(true);
     }
   }
 
-  return (
-    <Page width="full">
-      <PageHeader
-        title={tablesEnabled ? "Meja & Order" : "Hold Order"}
-        description={
-          tablesEnabled
-            ? "Denah meja, open bill dine-in, dan order yang ditahan"
-            : "Pesanan yang disimpan sementara dari kasir (F8) — tambah item, bayar, atau batalkan"
-        }
-        action={
-          tablesEnabled ? (
-            canManage && (
-              <Button onClick={() => setFormOpen((v) => !v)}>
-                <Plus className="h-4 w-4" /> Meja Baru
-              </Button>
-            )
-          ) : (
+  function menuFor(table: DiningTable): RowMenuItem[] | undefined {
+    if (!canManage) return undefined;
+    const status = statusOf(table);
+    const edit = { label: "Ubah meja", onSelect: () => setForm({ open: true, table }) };
+    if (status === "occupied") return [edit];
+    if (status === "inactive") {
+      return [edit, { label: "Aktifkan lagi", onSelect: () => void setTableStatus(table, "available", `${table.name} aktif lagi.`) }];
+    }
+    return [
+      edit,
+      status === "reserved"
+        ? { label: "Batalkan tanda dipesan", onSelect: () => void setTableStatus(table, "available", `${table.name} tersedia lagi.`) }
+        : { label: "Tandai dipesan", onSelect: () => void setTableStatus(table, "reserved", `${table.name} ditandai dipesan.`) },
+      {
+        label: "Nonaktifkan meja",
+        destructive: true,
+        onSelect: () => void setTableStatus(table, "inactive", `${table.name} dinonaktifkan.`),
+      },
+    ];
+  }
+
+  const updatedLabel = updatedAt
+    ? new Date(updatedAt).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit" })
+    : null;
+
+  const refreshButton = (
+    <Tooltip content={updatedLabel ? `Diperbarui ${updatedLabel} · otomatis tiap 30 detik` : "Muat ulang"}>
+      <Button
+        variant="outline"
+        size="icon"
+        onClick={() => void loadAll(true)}
+        disabled={refreshing}
+        aria-label="Muat ulang denah meja"
+        className="shrink-0 rounded-xl"
+      >
+        <RefreshCw className={cn("h-4 w-4", refreshing && "animate-spin")} />
+      </Button>
+    </Tooltip>
+  );
+
+  if (!tablesEnabled) {
+    return (
+      <Page width="full">
+        <PageHeader
+          title="Hold Order"
+          description="Pesanan yang disimpan sementara dari kasir (F8) — tambah item, bayar, atau batalkan"
+          action={
             <Link href="/transactions" className={buttonVariants({ variant: "outline" })}>
               <ShoppingCart className="h-4 w-4" /> Ke Kasir
             </Link>
-          )
-        }
-      />
-
-      {error && <p className="rounded-lg bg-destructive/10 px-4 py-3 text-sm text-destructive">{error}</p>}
-
-      {formOpen && tablesEnabled && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Meja Baru</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-wrap items-end gap-3">
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="table-name">Nama</Label>
-              <Input
-                id="table-name"
-                value={newTable.name}
-                onChange={(e) => setNewTable((s) => ({ ...s, name: e.target.value }))}
-                className="w-40"
-                placeholder="Meja 5"
-              />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="table-area">Area</Label>
-              <Input
-                id="table-area"
-                value={newTable.area}
-                onChange={(e) => setNewTable((s) => ({ ...s, area: e.target.value }))}
-                className="w-32"
-                placeholder="Indoor"
-              />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="table-capacity">Kapasitas</Label>
-              <Input
-                id="table-capacity"
-                type="number"
-                min={1}
-                value={newTable.capacity}
-                onChange={(e) => setNewTable((s) => ({ ...s, capacity: e.target.value }))}
-                className="w-24"
-              />
-            </div>
-            <Button disabled={saving} onClick={handleAddTable}>
-              {saving ? "Menyimpan..." : "Simpan"}
-            </Button>
-          </CardContent>
-        </Card>
-      )}
-
-      {!tablesEnabled ? (
+          }
+        />
+        {error && <ErrorBanner message={error} onRetry={() => void loadAll()} />}
         <HeldOrdersBoard
           mode="page"
           // Tanpa fitur meja semua open bill tampil (termasuk sisa bill meja bila fitur baru dimatikan).
@@ -229,104 +267,235 @@ export default function TablesPage() {
           now={now}
           onRefresh={() => void loadAll(true)}
         />
-      ) : loading ? (
-        <SkeletonRegion label="Memuat meja" className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-3">
-          {Array.from({ length: 8 }).map((_, i) => (
-            <div key={i} className="flex min-h-[8.5rem] flex-col rounded-lg border border-border bg-card">
-              <div className="flex items-start justify-between gap-2 px-4 pt-3.5">
-                <div className="flex flex-1 flex-col gap-2">
-                  <Skeleton className="h-4 w-20" />
-                  <Skeleton className="h-3 w-28" />
-                </div>
-                <Skeleton className="h-5 w-16 rounded-full" />
-              </div>
-              <div className="mt-auto flex items-end justify-between gap-2 border-t border-border px-4 py-3">
-                <Skeleton className="h-3 w-14" />
-                <Skeleton className="h-4 w-20" />
-              </div>
-            </div>
-          ))}
+      </Page>
+    );
+  }
+
+  const statusChips = (["all", "available", "occupied", "reserved", "inactive"] as const)
+    .filter((value) => value === "all" || stats.counts[value] > 0 || statusFilter === value)
+    .map((value) => ({
+      value,
+      label: value === "all" ? "Semua" : TABLE_STATUS_LABEL[value],
+      count: value === "all" ? tables.length : stats.counts[value],
+    }));
+
+  return (
+    <Page width="full">
+      <PageHeader
+        title="Meja & Order"
+        description="Pantau meja yang terisi, buka meja untuk tamu baru, dan lanjutkan order yang ditahan."
+        action={
+          <>
+            <Link href="/transactions" className={buttonVariants({ variant: "outline" })}>
+              <ShoppingCart className="h-4 w-4" /> Ke Kasir
+            </Link>
+            {canManage && (
+              <Button onClick={() => setForm({ open: true, table: null })}>
+                <Plus className="h-4 w-4" /> Meja baru
+              </Button>
+            )}
+          </>
+        }
+      />
+
+      {error && <ErrorBanner message={error} onRetry={() => void loadAll()} />}
+
+      {loading ? (
+        <SkeletonRegion label="Memuat meja" className="flex flex-col gap-4">
+          <SkeletonStatCards count={4} className="lg:grid-cols-4" />
+          <Skeleton className="h-10 w-72 rounded-lg" />
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Skeleton className="h-10 flex-1 rounded-xl sm:max-w-md" />
+            <Skeleton className="h-10 w-full rounded-xl sm:w-48" />
+          </div>
+          <Skeleton className="h-4 w-24" />
+          <div className={GRID}>
+            {Array.from({ length: 8 }).map((_, i) => (
+              <TableCardSkeleton key={i} />
+            ))}
+          </div>
         </SkeletonRegion>
       ) : (
         <>
-          <HeldOrdersBoard
-            mode="section"
-            bills={walkInBills}
-            loading={false}
-            refreshing={refreshing}
-            updatedAt={updatedAt}
-            now={now}
-            onRefresh={() => void loadAll(true)}
+          {tables.length > 0 && (
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <StatCard
+                label="Meja terisi"
+                value={`${stats.counts.occupied} dari ${stats.inUse}`}
+                hint={`${stats.occupancy}% terpakai · ${stats.counts.available} kosong${stats.counts.reserved ? ` · ${stats.counts.reserved} dipesan` : ""}`}
+                onClick={() => setStatusFilter((s) => (s === "occupied" ? "all" : "occupied"))}
+                active={statusFilter === "occupied"}
+              />
+              <StatCard
+                label="Tamu di meja"
+                value={`${stats.guests} orang`}
+                hint={stats.seats ? `Dari ${stats.seats} kursi aktif` : "Kapasitas meja belum diisi"}
+              />
+              <StatCard
+                label="Tagihan berjalan"
+                value={formatCurrency(stats.openTotal)}
+                hint={`${stats.counts.occupied} meja · ${walkInBills.length} order tanpa meja`}
+              />
+              <StatCard
+                label="Paling lama duduk"
+                value={stats.oldest ? elapsedLabel(stats.oldest.bill.created_at, now) : "—"}
+                hint={stats.oldest ? stats.oldest.table.name : "Belum ada meja terisi"}
+                accent={stats.oldest && holdAge(stats.oldest.bill.created_at, now) === "stale" ? "negative" : undefined}
+              />
+            </div>
+          )}
+
+          <Tabs
+            items={[
+              { value: "tables", label: "Denah meja", count: tables.length },
+              { value: "orders", label: "Order tanpa meja", count: walkInBills.length },
+            ]}
+            value={tab}
+            onChange={(v) => changeTab(v as Tab)}
           />
 
-          {tables.length === 0 ? (
+          {tab === "orders" ? (
+            walkInBills.length === 0 ? (
               <EmptyState
-                icon={LayoutGrid}
-                title="Belum ada meja"
-                description={canManage ? "Tambahkan meja pertama untuk mulai." : "Hubungi admin untuk menambah meja."}
+                icon={ShoppingCart}
+                title="Tidak ada order tanpa meja"
+                description="Order yang ditahan dari kasir (Hold Order, F8) tanpa memilih meja muncul di sini — misalnya bungkus atau pelanggan belum siap bayar."
                 action={
-                  canManage ? (
-                    <Button size="sm" onClick={() => setFormOpen(true)}>
-                      <Plus className="h-4 w-4" /> Meja Baru
-                    </Button>
-                  ) : undefined
+                  <Link href="/transactions" className={cn(buttonVariants({ size: "sm" }), "rounded-lg")}>
+                    <ShoppingCart className="h-4 w-4" /> Buka Kasir
+                  </Link>
                 }
               />
             ) : (
-              <div className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-3">
-                {tables.map((table) => {
-                  const bill = billForTable(table.id);
-                  const disabled = table.status === "inactive";
-                  const details = [table.area, table.capacity ? `${table.capacity} kursi` : null].filter(Boolean).join(" · ");
-                  return (
-                    <button
-                      key={table.id}
-                      type="button"
-                      disabled={disabled}
-                      onClick={() => !disabled && router.push(`/tables/${table.id}`)}
-                      className={cn(
-                        "flex min-h-[8.5rem] touch-manipulation flex-col rounded-lg border bg-card text-left transition-colors duration-150",
-                        bill ? "border-warning/50" : "border-border",
-                        disabled
-                          ? "cursor-not-allowed bg-muted/40 text-muted-foreground"
-                          : "hover:border-primary/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring active:bg-muted",
-                      )}
-                    >
-                      <span className="flex items-start justify-between gap-2 px-4 pt-3.5">
-                        <span className="min-w-0">
-                          <span className="block truncate text-base font-semibold">{table.name}</span>
-                          {details && <span className="block truncate text-xs text-muted-foreground">{details}</span>}
-                        </span>
-                        <Badge variant={STATUS_VARIANT[table.status] ?? "muted"} className="shrink-0">
-                          <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-current" />
-                          {STATUS_LABEL[table.status] ?? table.status}
-                        </Badge>
-                      </span>
-                      {bill ? (
-                        <span className="mt-auto flex items-end justify-between gap-2 border-t border-border px-4 py-3">
-                          <span className="flex flex-col text-xs text-muted-foreground">
-                            <span>
-                              {billItemCount(bill)} barang
-                              {bill.guest_count ? ` · ${bill.guest_count} tamu` : ""}
-                            </span>
-                            <span className="inline-flex items-center gap-1">
-                              <Clock aria-hidden className="h-3 w-3" />
-                              {elapsedLabel(bill.created_at, now)}
-                            </span>
-                          </span>
-                          <span className="text-base font-semibold tabular-nums">{formatCurrency(bill.total)}</span>
-                        </span>
-                      ) : (
-                        <span className="mt-auto px-4 pb-3.5 text-xs text-muted-foreground">
-                          {disabled ? "Tidak dipakai" : "Ketuk untuk buka pesanan"}
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
+              <HeldOrdersBoard
+                mode="page"
+                bills={walkInBills}
+                loading={false}
+                refreshing={refreshing}
+                updatedAt={updatedAt}
+                now={now}
+                onRefresh={() => void loadAll(true)}
+              />
+            )
+          ) : tables.length === 0 ? (
+            <EmptyState
+              icon={LayoutGrid}
+              title="Belum ada meja"
+              description={
+                canManage
+                  ? "Tambahkan meja beserta areanya (mis. Indoor, Teras). Kasir bisa membuka meja dan mencatat pesanan per meja."
+                  : "Minta pemilik atau manajer menambahkan meja."
+              }
+              action={
+                canManage ? (
+                  <Button size="sm" onClick={() => setForm({ open: true, table: null })}>
+                    <Plus className="h-4 w-4" /> Meja baru
+                  </Button>
+                ) : undefined
+              }
+            />
+          ) : (
+            <section aria-label="Denah meja" className="flex flex-col gap-4">
+              <div className="flex flex-col gap-3">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <SearchInput
+                    value={query}
+                    onChange={setQuery}
+                    label="Cari meja"
+                    placeholder="Cari meja, area, pelanggan, atau no. order…"
+                    className="flex-1 sm:max-w-md"
+                  />
+                  <div className="flex items-center gap-2 sm:ml-auto">
+                    {areas.length > 1 && (
+                      <Select
+                        aria-label="Filter area"
+                        value={areaFilter}
+                        onChange={(e) => setAreaFilter(e.target.value)}
+                        className="h-10 w-full rounded-xl sm:w-48"
+                      >
+                        <option value="all">Semua area</option>
+                        {areas.map((a) => (
+                          <option key={a} value={a}>
+                            {a}
+                          </option>
+                        ))}
+                      </Select>
+                    )}
+                    {refreshButton}
+                  </div>
+                </div>
+                <FilterChips label="Status meja" options={statusChips} value={statusFilter} onChange={setStatusFilter} />
               </div>
-            )}
+
+              {visibleCount === 0 ? (
+                <EmptyState
+                  icon={SearchX}
+                  title="Tidak ada meja yang cocok"
+                  description="Coba ganti kata kunci, status, atau area."
+                  action={
+                    <Button size="sm" variant="outline" onClick={resetFilters}>
+                      Reset filter
+                    </Button>
+                  }
+                />
+              ) : (
+                <>
+                  {filtered && (
+                    <p className="-mt-1 text-xs text-muted-foreground" aria-live="polite">
+                      {visibleCount} dari {tables.length} meja ·{" "}
+                      <button type="button" onClick={resetFilters} className="font-medium text-primary hover:underline">
+                        Reset filter
+                      </button>
+                    </p>
+                  )}
+                  {visibleGroups.map((group) => {
+                    const occupied = group.tables.filter((t) => statusOf(t) === "occupied").length;
+                    const active = group.tables.filter((t) => statusOf(t) !== "inactive").length;
+                    return (
+                      <section key={group.area} aria-labelledby={`area-${group.area}`} className="flex flex-col gap-2.5">
+                        <div className="flex items-baseline gap-2">
+                          <h2 id={`area-${group.area}`} className="text-sm font-semibold">
+                            {group.area}
+                          </h2>
+                          <span className="text-xs text-muted-foreground">
+                            {occupied} dari {active} terisi
+                          </span>
+                        </div>
+                        <div className={GRID}>
+                          {group.tables.map((table) => (
+                            <TableCard
+                              key={table.id}
+                              table={table}
+                              bill={billByTable.get(table.id)}
+                              now={now}
+                              menuItems={menuFor(table)}
+                            />
+                          ))}
+                        </div>
+                      </section>
+                    );
+                  })}
+                </>
+              )}
+            </section>
+          )}
         </>
+      )}
+
+      {outlet && canManage && (
+        <TableFormModal
+          open={form.open}
+          onClose={() => setForm({ open: false, table: null })}
+          outletId={outlet.id}
+          table={form.table}
+          tables={tables}
+          areas={areas}
+          onSaved={(saved, again) => {
+            setTables((list) => (list.some((t) => t.id === saved.id) ? list.map((t) => (t.id === saved.id ? saved : t)) : [...list, saved]));
+            toast.success(form.table ? `${saved.name} disimpan.` : `${saved.name} ditambahkan.`);
+            if (!again) setForm({ open: false, table: null });
+          }}
+        />
       )}
     </Page>
   );

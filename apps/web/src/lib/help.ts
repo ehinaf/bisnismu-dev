@@ -136,6 +136,25 @@ export function guidesFor(ctx: HelpContext): HelpGuide[] {
       ],
       link: { href: "/tables", label: `Buka ${held}` },
     },
+    ...(tables
+      ? [
+          {
+            id: "jual-meja",
+            topic: "jual" as const,
+            title: "Buka, pindah, dan kelola meja",
+            steps: [
+              "Di Meja / Order, ketuk meja kosong untuk membukanya. Isi jumlah tamu, pelanggan, dan catatan bila perlu — pesanan boleh menyusul.",
+              "Kartu meja terisi menampilkan pelanggan, lama duduk, dan total. Tekan Bayar di kartu untuk langsung membayar.",
+              "Tamu pindah tempat? Buka mejanya lalu tekan Pindah meja / ubah tamu. Pesanan dan tagihan ikut pindah, meja lama kosong lagi.",
+              "Order yang ditahan tanpa meja bisa didudukkan ke meja dari halaman ordernya (Dudukkan ke meja).",
+            ],
+            note: isManager(ctx)
+              ? "Tambah meja lewat Meja baru. Menu ⋯ di kartu meja untuk mengubah, menandai dipesan, atau menonaktifkan. Meja yang masih terisi tidak bisa diubah statusnya."
+              : "Menambah, mengubah, atau menonaktifkan meja dilakukan pemilik atau manajer.",
+            link: { href: "/tables", label: "Buka Meja / Order" },
+          },
+        ]
+      : []),
     {
       id: "jual-koreksi",
       topic: "jual",
