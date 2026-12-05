@@ -81,6 +81,8 @@ export function DailySalesChart({ rows, range }: { rows: DailySalesRow[]; range:
   const ticks = [top, top / 2, 0, ...(bottom ? [-bottom] : [])].filter((v, i, all) => all.indexOf(v) === i);
   // Label sumbu-x dijarangkan: maksimal ±6 supaya tidak bertabrakan di ponsel.
   const every = Math.max(1, Math.ceil(bars.length / 6));
+  // Di layar sempit (< sm) hanya muat ±4 label.
+  const everyNarrow = Math.max(1, Math.ceil(bars.length / 4));
 
   function onKey(e: React.KeyboardEvent) {
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
@@ -175,10 +177,12 @@ export function DailySalesChart({ rows, range }: { rows: DailySalesRow[]; range:
           <div aria-hidden className="mt-1.5 flex gap-0.5 text-[11px] text-muted-foreground">
             {bars.map((bar, i) => (
               <span key={bar.key} className="relative h-4 min-w-0 flex-1">
-                {i % every === 0 && (
+                {(i % every === 0 || i % everyNarrow === 0) && (
                   <span
                     className={cn(
                       "absolute whitespace-nowrap",
+                      i % everyNarrow !== 0 && "max-sm:hidden",
+                      i % every !== 0 && "sm:hidden",
                       i === 0 ? "left-0" : i >= bars.length - every / 2 ? "right-0" : "left-1/2 -translate-x-1/2",
                     )}
                   >

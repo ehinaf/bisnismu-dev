@@ -89,7 +89,7 @@ export function OverviewTab({ report, onOpenTab }: { report: Report; onOpenTab: 
         </Panel>
       )}
 
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
         <Panel
           title="Laba rugi"
           className="md:col-span-2 xl:col-span-1"

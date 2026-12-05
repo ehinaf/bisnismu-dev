@@ -210,9 +210,15 @@ function ReceiptPageContent({ params }: { params: Promise<{ id: string }> }) {
   const customerFirstName = transaction.customer?.name.split(" ")[0];
 
   const shareButton = (
-    <Button variant="outline" className="h-12 rounded-xl px-5" onClick={handleShareWhatsApp}>
-      <MessageCircle className="h-4 w-4" />
-      {transaction.customer?.phone ? `WhatsApp ke ${customerFirstName}` : "Kirim WhatsApp"}
+    <Button
+      variant="outline"
+      className="h-12 w-full min-w-0 rounded-xl px-5 sm:w-auto"
+      onClick={handleShareWhatsApp}
+    >
+      <MessageCircle className="h-4 w-4 shrink-0" />
+      <span className="truncate">
+        {transaction.customer?.phone ? `WhatsApp ke ${customerFirstName}` : "Kirim WhatsApp"}
+      </span>
     </Button>
   );
   const printerSettings = (className?: string) => (
@@ -231,7 +237,12 @@ function ReceiptPageContent({ params }: { params: Promise<{ id: string }> }) {
   const printLabel = printing ? "Mencetak..." : printMode === "bluetooth" ? "Cetak (Bluetooth)" : "Cetak struk";
   const printButton = (
     <span className="flex gap-2">
-      <Button variant="outline" className="h-12 rounded-xl px-5" disabled={printing} onClick={() => void print()}>
+      <Button
+        variant="outline"
+        className="h-12 flex-1 rounded-xl px-5 sm:flex-none"
+        disabled={printing}
+        onClick={() => void print()}
+      >
         <Printer className="h-4 w-4" />
         {printLabel}
       </Button>
@@ -366,16 +377,16 @@ function ReceiptPageContent({ params }: { params: Promise<{ id: string }> }) {
                   </p>
                 </div>
               </div>
-              <div className="flex shrink-0 gap-2">
+              <div className="flex w-full shrink-0 gap-2 sm:w-auto">
                 {canRefund && (
-                  <Button variant="outline" className="rounded-xl" onClick={() => setRefundOpen(true)}>
+                  <Button variant="outline" className="flex-1 rounded-xl sm:flex-none" onClick={() => setRefundOpen(true)}>
                     <Undo2 className="h-4 w-4" /> Refund
                   </Button>
                 )}
                 {canVoid && (
                   <Button
                     variant="outline"
-                    className="rounded-xl border-destructive/30 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    className="flex-1 rounded-xl border-destructive/30 text-destructive sm:flex-none hover:bg-destructive/10 hover:text-destructive"
                     onClick={() => setVoidOpen(true)}
                   >
                     <Ban className="h-4 w-4" /> Batalkan

@@ -27,7 +27,7 @@ export function StatCard({
     <Card
       {...(onClick ? { type: "button" as const, onClick, "aria-pressed": active } : {})}
       className={cn(
-        "flex flex-col rounded-lg border border-border bg-card px-4 py-3.5 text-left",
+        "flex flex-col rounded-lg border border-border bg-card px-3 py-3.5 text-left sm:px-4",
         onClick &&
           "transition-colors hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
         active && "border-primary ring-1 ring-primary hover:border-primary",
@@ -39,7 +39,7 @@ export function StatCard({
       </span>
       <span
         className={cn(
-          "mt-1.5 block truncate text-xl font-semibold tracking-tight sm:text-2xl",
+          "mt-1.5 block truncate text-[15px] font-semibold tracking-tight min-[360px]:text-lg min-[400px]:text-xl sm:text-2xl",
           accent === "positive" && "text-success",
           accent === "negative" && "text-destructive",
         )}

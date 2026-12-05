@@ -64,11 +64,11 @@ export function ReceiptPaper({ receipt, className }: { receipt: PublicReceipt; c
         {receipt.items.map((item, i) => (
           <li key={i}>
             <div className="flex justify-between gap-2">
-              <span>
+              <span className="min-w-0 break-words">
                 {item.name}
                 {item.variant && ` (${item.variant})`}
               </span>
-              <span className="tabular-nums">{formatCurrency(item.subtotal)}</span>
+              <span className="shrink-0 tabular-nums">{formatCurrency(item.subtotal)}</span>
             </div>
             <p className="text-xs text-muted-foreground">
               {formatQuantity(item.quantity.replace(/^-/, ""))} × {formatCurrency(item.unit_price)}
@@ -111,8 +111,8 @@ export function ReceiptPaper({ receipt, className }: { receipt: PublicReceipt; c
       <dl className="flex flex-col gap-1 py-3">
         {receipt.payments.map((p, i) => (
           <div key={i} className="flex justify-between">
-            <dt className="text-muted-foreground">{p.method}</dt>
-            <dd className="tabular-nums">{formatCurrency(p.amount)}</dd>
+            <dt className="min-w-0 break-words text-muted-foreground">{p.method}</dt>
+            <dd className="shrink-0 tabular-nums">{formatCurrency(p.amount)}</dd>
           </div>
         ))}
         {Number(receipt.change_due) > 0 && (

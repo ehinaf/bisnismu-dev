@@ -69,7 +69,7 @@ export default function CashdrawerPage() {
         <div className={LAYOUT}>
           <div className="flex min-w-0 flex-col gap-4">
             <ShiftHero session={session} onMovement={startMovement} onClose={() => setDialog("close")} />
-            <div className="grid gap-4 xl:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
               <section className="rounded-2xl border border-border bg-card">
                 <header className="flex items-baseline justify-between gap-3 border-b border-border px-4 py-3">
                   <h2 className="text-sm font-semibold">Penjualan shift ini</h2>
@@ -159,7 +159,7 @@ function ShiftHero({
         </div>
       </div>
 
-      <div className="grid gap-5 p-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-5 p-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <div className="flex flex-col justify-between gap-4">
           <div>
             <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Seharusnya di laci</p>
@@ -487,7 +487,7 @@ function CashdrawerSkeleton() {
             <Skeleton className="h-5 w-28 rounded-full" />
             <Skeleton className="h-3.5 w-56" />
           </div>
-          <div className="grid gap-5 p-5 md:grid-cols-2">
+          <div className="grid grid-cols-1 gap-5 p-5 md:grid-cols-2">
             <div className="flex flex-col gap-3">
               <Skeleton className="h-3 w-32" />
               <Skeleton className="h-12 w-56" />
@@ -508,7 +508,7 @@ function CashdrawerSkeleton() {
             </div>
           </div>
         </div>
-        <div className="grid gap-4 xl:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           {Array.from({ length: 2 }).map((_, i) => (
             <div key={i} className="rounded-2xl border border-border bg-card">
               <div className="border-b border-border px-4 py-3">

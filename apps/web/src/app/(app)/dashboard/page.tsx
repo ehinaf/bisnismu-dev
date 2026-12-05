@@ -209,7 +209,7 @@ export default function DashboardPage() {
             </>
           )}
 
-          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
+          <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
             {/* Di layar sempit yang perlu ditindaklanjuti tampil sebelum grafik. */}
             <aside className="flex min-w-0 flex-col gap-4 xl:order-last">
               {attentionError && <ErrorBanner message={attentionError} onRetry={() => void load()} />}
@@ -228,7 +228,7 @@ export default function DashboardPage() {
               <div className="flex min-w-0 flex-col gap-4">
                 <Charts data={data} />
                 {data.outlets && <OutletsPanel outlets={data.outlets} onPick={pickScope} />}
-                <div className="grid gap-4 lg:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   <Panel title="Produk terlaris" action={<PanelLink href="/reports?tab=produk">Semua produk</PanelLink>}>
                     <TopItemsList items={data.top_items} />
                   </Panel>

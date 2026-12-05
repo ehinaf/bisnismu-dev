@@ -45,7 +45,7 @@ export function PayablesTab({ outletId, range }: { outletId: string; range: Date
     return (
       <SkeletonRegion label="Memuat utang supplier" className="flex flex-col gap-6">
         <SkeletonStatCards count={4} className="lg:grid-cols-4" />
-        <div className="grid gap-4 xl:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           <SkeletonCard rows={5} />
           <SkeletonCard rows={5} />
         </div>
@@ -82,7 +82,7 @@ export function PayablesTab({ outletId, range }: { outletId: string; range: Date
         <StatCard label="Pembelian dipesan" value={formatCurrency(data.period.purchased)} hint="Nilai PO yang dipesan pada rentang ini" />
       </div>
 
-      <div className="grid items-start gap-4 xl:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
         <Panel title="Umur utang" hint={`Sisa tagihan per ${shortDate(data.as_of)}, menurut jatuh tempo`}>
           {total <= 0 ? (
             <Empty>Tidak ada utang ke supplier di outlet ini.</Empty>
