@@ -9,6 +9,7 @@ import { CreateTransactionItemDto } from "./dto/create-transaction-item.dto";
 import { CreateTransactionPaymentDto } from "./dto/create-transaction-payment.dto";
 import { OpenBillDto } from "./dto/open-bill.dto";
 import { AddBillItemsDto } from "./dto/add-bill-items.dto";
+import { UpdateBillSeatingDto } from "./dto/update-bill-seating.dto";
 import { BillItemStaffDto, CloseBillDto } from "./dto/close-bill.dto";
 import { QuoteTransactionDto } from "./dto/quote-transaction.dto";
 import { QuoteBillDto } from "./dto/quote-bill.dto";
@@ -451,6 +452,7 @@ export class SalesService {
             if (table.status === "occupied") {
               throw new ConflictException("Meja ini sudah dipakai bill lain yang masih terbuka");
             }
+            if (table.status === "inactive") throw new BadRequestException("Meja ini sedang nonaktif");
             tableId = table.id;
           }
 
@@ -706,6 +708,65 @@ export class SalesService {
           where: { id: transactionId },
           include: TRANSACTION_INCLUDE,
         });
+      },
+      { maxWait: 10_000, timeout: 20_000 },
+    );
+  }
+
+  /**
+   * Pindah meja dan/atau ubah jumlah tamu sebuah open bill (termasuk order
+   * ditahan tanpa meja yang didudukkan ke meja). Meja lama kembali tersedia,
+   * meja baru terisi — dalam satu transaksi dengan baris bill & kedua meja dikunci.
+   */
+  async updateBillSeating(businessId: string, transactionId: string, dto: UpdateBillSeatingDto) {
+    if (dto.dining_table_id === undefined && dto.guest_count === undefined) {
+      throw new BadRequestException("Tidak ada yang diubah");
+    }
+    return this.prisma.$transaction(
+      async (tx) => {
+        const rows = await tx.$queryRaw<
+          Array<{ id: string; status: string; outlet_id: string; dining_table_id: string | null; scheduled_at: Date | null }>
+        >`
+          SELECT id, status, outlet_id, dining_table_id, scheduled_at FROM transactions
+          WHERE id = ${transactionId} AND business_id = ${businessId}
+          FOR UPDATE
+        `;
+        const bill = rows[0];
+        if (!bill) throw new NotFoundException("Transaksi tidak ditemukan");
+        if (bill.status !== "open" || bill.scheduled_at) {
+          throw new BadRequestException("Hanya open bill yang bisa dipindah meja atau diubah jumlah tamunya");
+        }
+
+        const data: Prisma.TransactionUncheckedUpdateInput = {};
+        if (dto.guest_count !== undefined) data.guest_count = dto.guest_count;
+
+        const target = dto.dining_table_id;
+        if (target !== undefined && target !== bill.dining_table_id) {
+          // Kunci kedua meja dengan urutan id tetap supaya dua perpindahan
+          // berlawanan arah tidak saling menunggu (deadlock).
+          const ids = [bill.dining_table_id, target].filter((id): id is string => !!id).sort();
+          const tables = new Map<string, { id: string; status: string; outlet_id: string }>();
+          for (const id of ids) {
+            const locked = await tx.$queryRaw<Array<{ id: string; status: string; outlet_id: string }>>`
+              SELECT id, status, outlet_id FROM dining_tables WHERE id = ${id} FOR UPDATE
+            `;
+            if (locked[0]) tables.set(id, locked[0]);
+          }
+          const next = tables.get(target);
+          if (!next || next.outlet_id !== bill.outlet_id) throw new NotFoundException("Meja tidak ditemukan");
+          if (next.status === "occupied") throw new ConflictException("Meja tujuan sedang dipakai bill lain");
+          if (next.status === "inactive") throw new BadRequestException("Meja tujuan sedang nonaktif");
+
+          if (bill.dining_table_id) {
+            await tx.diningTable.update({ where: { id: bill.dining_table_id }, data: { status: "available" } });
+          }
+          await tx.diningTable.update({ where: { id: target }, data: { status: "occupied" } });
+          data.dining_table_id = target;
+          // Order ditahan (retail/takeaway) yang didudukkan ke meja jadi makan di tempat.
+          if (!bill.dining_table_id) data.order_type = "dine_in";
+        }
+
+        return tx.transaction.update({ where: { id: transactionId }, data, include: { dining_table: true } });
       },
       { maxWait: 10_000, timeout: 20_000 },
     );

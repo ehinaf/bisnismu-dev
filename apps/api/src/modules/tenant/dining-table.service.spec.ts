@@ -1,5 +1,5 @@
 import { Test } from "@nestjs/testing";
-import { NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, NotFoundException } from "@nestjs/common";
 import { DiningTableService } from "./dining-table.service";
 import { PrismaService } from "../../prisma/prisma.service";
 
@@ -45,5 +45,19 @@ describe("DiningTableService", () => {
       where: { id: "table-1" },
       data: { status: "inactive" },
     });
+  });
+
+  it("update() menolak status Terisi manual dan perubahan status meja yang masih punya open bill", async () => {
+    prisma.diningTable.findFirst.mockResolvedValue({ id: "table-1", outlet_id: "outlet-1", status: "available" });
+    await expect(service.update("biz-1", "outlet-1", "table-1", { status: "occupied" })).rejects.toThrow(BadRequestException);
+
+    prisma.diningTable.findFirst.mockResolvedValue({ id: "table-1", outlet_id: "outlet-1", status: "occupied" });
+    await expect(service.update("biz-1", "outlet-1", "table-1", { status: "reserved" })).rejects.toThrow(ConflictException);
+    expect(prisma.diningTable.update).not.toHaveBeenCalled();
+
+    // Nama/area/kapasitas meja terisi tetap boleh diubah.
+    prisma.diningTable.update.mockResolvedValue({});
+    await service.update("biz-1", "outlet-1", "table-1", { name: "Meja 1A", status: "occupied" });
+    expect(prisma.diningTable.update).toHaveBeenCalledWith({ where: { id: "table-1" }, data: { name: "Meja 1A", status: "occupied" } });
   });
 });

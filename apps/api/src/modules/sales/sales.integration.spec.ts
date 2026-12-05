@@ -790,6 +790,50 @@ describe("SalesService (integration)", () => {
     expect(audit.action).toBe("cancel_open_bill");
   });
 
+  it("pindah meja: meja lama tersedia, baru terisi; meja terisi/nonaktif ditolak; order ditahan bisa didudukkan", async () => {
+    const stamp = Date.now();
+    const [a, b, c, off] = await Promise.all(
+      ["A", "B", "C", "Off"].map((n) => prisma.diningTable.create({ data: { outlet_id: outletId, name: `Meja Pindah ${n} ${stamp}` } })),
+    );
+    await prisma.diningTable.update({ where: { id: off.id }, data: { status: "inactive" } });
+    const statusOf = async (id: string) => (await prisma.diningTable.findUniqueOrThrow({ where: { id } })).status;
+
+    const billA = await service.openBill(businessId, cashierId, { outlet_id: outletId, dining_table_id: a.id, guest_count: 2 });
+    const billC = await service.openBill(businessId, cashierId, { outlet_id: outletId, dining_table_id: c.id });
+    await expect(service.openBill(businessId, cashierId, { outlet_id: outletId, dining_table_id: off.id })).rejects.toThrow("nonaktif");
+
+    const moved = await service.updateBillSeating(businessId, billA.id, { dining_table_id: b.id, guest_count: 5 });
+    expect(moved.dining_table_id).toBe(b.id);
+    expect(moved.guest_count).toBe(5);
+    expect(await statusOf(a.id)).toBe("available");
+    expect(await statusOf(b.id)).toBe("occupied");
+
+    await expect(service.updateBillSeating(businessId, billA.id, { dining_table_id: c.id })).rejects.toThrow("dipakai");
+    await expect(service.updateBillSeating(businessId, billA.id, { dining_table_id: off.id })).rejects.toThrow("nonaktif");
+    expect(await statusOf(b.id)).toBe("occupied");
+
+    // Dua bill bertukar arah secara paralel: satu berhasil, satu ditolak, tidak deadlock.
+    await warmUpPool(4);
+    const swap = await Promise.allSettled([
+      service.updateBillSeating(businessId, billA.id, { dining_table_id: a.id }),
+      service.updateBillSeating(businessId, billC.id, { dining_table_id: a.id }),
+    ]);
+    expect(swap.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(rejectionMessages(swap).every((m) => m.includes("dipakai"))).toBe(true);
+    const occupiedNow = await prisma.diningTable.count({ where: { id: { in: [a.id, b.id, c.id] }, status: "occupied" } });
+    expect(occupiedNow).toBe(2);
+
+    // Order ditahan tanpa meja → didudukkan ke meja kosong, jadi dine-in.
+    const free = (await prisma.diningTable.findMany({ where: { id: { in: [a.id, b.id, c.id] }, status: "available" } }))[0];
+    const held = await service.openBill(businessId, cashierId, { outlet_id: outletId });
+    const seated = await service.updateBillSeating(businessId, held.id, { dining_table_id: free.id });
+    expect(seated.order_type).toBe("dine_in");
+    expect(await statusOf(free.id)).toBe("occupied");
+
+    for (const bill of [billA, billC, held]) await service.voidTransaction(businessId, bill.id, "uji pindah meja", actor());
+    expect(await prisma.diningTable.count({ where: { id: { in: [a.id, b.id, c.id] }, status: "occupied" } })).toBe(0);
+  });
+
   it("order tanpa pelanggan: voucher berbatas butuh pelanggan yang dipilih saat bayar, lalu batasnya berlaku", async () => {
     const item = await createItemWithStock("Item Voucher Order", 10);
     const voucher = await prisma.voucher.create({

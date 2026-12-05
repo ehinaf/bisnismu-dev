@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Ip, Param, ParseUUIDPipe, Post, Query, UseGuards } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, HttpStatus, Ip, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from "@nestjs/common";
 import { JwtAuthGuard } from "../../common/guards/jwt-auth.guard";
 import { PermissionsGuard } from "../../common/guards/permissions.guard";
 import { RequirePermission } from "../../common/decorators/require-permission.decorator";
@@ -10,6 +10,7 @@ import { PublicReceiptService } from "../public/public-receipt.service";
 import { CreateTransactionDto } from "./dto/create-transaction.dto";
 import { OpenBillDto } from "./dto/open-bill.dto";
 import { AddBillItemsDto } from "./dto/add-bill-items.dto";
+import { UpdateBillSeatingDto } from "./dto/update-bill-seating.dto";
 import { CloseBillDto } from "./dto/close-bill.dto";
 import { QuoteTransactionDto } from "./dto/quote-transaction.dto";
 import { QuoteBillDto } from "./dto/quote-bill.dto";
@@ -73,6 +74,11 @@ export class SalesController {
   }
 
   // Pratinjau total open bill bila ditutup sekarang — tampilkan sebelum input pembayaran.
+  @Patch(":id/seating")
+  updateSeating(@CurrentUser() user: JwtPayload, @Param("id", ParseUUIDPipe) id: string, @Body() dto: UpdateBillSeatingDto) {
+    return this.salesService.updateBillSeating(user.business_id, id, dto);
+  }
+
   @Post(":id/quote")
   @HttpCode(HttpStatus.OK)
   quoteBill(@CurrentUser() user: JwtPayload, @Param("id", ParseUUIDPipe) id: string, @Body() dto: QuoteBillDto) {

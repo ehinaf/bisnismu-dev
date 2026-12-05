@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from "@nestjs/common";
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from "@nestjs/common";
 import { PrismaService } from "../../prisma/prisma.service";
 import { CreateDiningTableDto } from "./dto/create-dining-table.dto";
 import { UpdateDiningTableDto } from "./dto/update-dining-table.dto";
@@ -30,7 +30,17 @@ export class DiningTableService {
   }
 
   async update(business_id: string, outlet_id: string, id: string, dto: UpdateDiningTableDto) {
-    await this.getOne(business_id, outlet_id, id);
+    const table = await this.getOne(business_id, outlet_id, id);
+    if (dto.status !== undefined && dto.status !== table.status) {
+      // "Terisi" hanya diatur oleh open bill (buka/bayar/batal/pindah meja) —
+      // bila diubah manual, meja bisa tampak kosong padahal tagihannya belum dibayar.
+      if (dto.status === "occupied") {
+        throw new BadRequestException("Status Terisi diatur otomatis saat open bill dibuka");
+      }
+      if (table.status === "occupied") {
+        throw new ConflictException("Meja ini masih punya open bill — bayar, batalkan, atau pindahkan dulu");
+      }
+    }
     return this.prisma.diningTable.update({ where: { id }, data: dto });
   }
 
