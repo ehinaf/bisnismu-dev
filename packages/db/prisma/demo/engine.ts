@@ -88,7 +88,7 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
   const docNumber = (prefix: string, daysAgo: number) =>
     `${prefix}-${ymd(daysAgo).replace(/-/g, "")}-${randomUUID().slice(0, 8).toUpperCase()}`;
   const START = HISTORY_DAYS + 1;
-  const feature = { bookings: true, commission: true, kasbon: true, loyalty: true, preorders: false, ...spec.features };
+  const feature = { bookings: true, commission: true, kasbon: true, loyalty: true, preorders: false, tables: false, ...spec.features };
 
   // ── Penampung baris (urutan insert diatur di akhir) ──
   const t: Record<string, Row[]> = {};
@@ -115,6 +115,25 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
       withId("device", { outlet_id: row.id, device_type: device.type, name: device.name, config: device.config ?? {} });
     }
   }
+
+  // Meja dine-in; status akhir (terisi oleh open bill hari ini) diatur setelah simulasi.
+  const tables = new Map<string, { row: Row; capacity: number; usable: boolean }[]>();
+  for (const tb of feature.tables ? spec.tables ?? [] : []) {
+    const row = withId("diningTable", {
+      outlet_id: need(outlets, tb.outlet).id, name: tb.name, area: tb.area, capacity: tb.capacity, status: tb.status ?? "available",
+    });
+    tables.set(tb.outlet, [...(tables.get(tb.outlet) ?? []), { row, capacity: tb.capacity, usable: !tb.status }]);
+  }
+  const occupied = new Set<string>();
+  /** Meja untuk keranjang dine-in (null bila outlet tanpa meja / semua terisi untuk open bill). */
+  const seat = (cart: CartSpec, outletKey: string, open = false) => {
+    if (cart.orderType !== "dine_in") return {};
+    const free = (tables.get(outletKey) ?? []).filter((x) => x.usable && !(open && occupied.has(x.row.id)));
+    if (!free.length) return null;
+    const table = pick(free);
+    if (open) occupied.add(table.row.id);
+    return { table: table.row, guests: int(1, Math.min(table.capacity, 4)) };
+  };
 
   const users = new Map<string, Row>();
   const owner = () => users.get(spec.users.find((u) => u.role === "owner")!.key)!;
@@ -173,6 +192,8 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
   })]));
 
   const itemSpecs = new Map<string, ItemSpec>(spec.items.map((i) => [i.key, i]));
+  const dupes = spec.items.map((i) => i.key).filter((key, index, all) => all.indexOf(key) !== index);
+  if (dupes.length) throw new Error(`[${spec.name}] kunci item ganda: ${dupes.join(", ")}`);
   const items = new Map<string, Row>();
   const variants = new Map<string, Row>(); // "item:varian"
   const price = new Map<string, Prisma.Decimal>(); // base_price yang berlaku saat disimulasikan
@@ -263,7 +284,10 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
     const targets = i.variants?.map((v) => v.key) ?? [null];
     for (const o of spec.outlets) {
       for (const variant of targets) {
-        const [qty, reorder] = i.stock?.[variant ? `${o.key}:${variant}` : o.key] ?? [0, 0];
+        const key = variant ? `${o.key}:${variant}` : o.key;
+        // Barang ber-stok yang tidak pernah distok di outlet ini tidak punya baris stok di sana.
+        if (i.stock && !i.stock[key] && Object.keys(i.stock).length) continue;
+        const [qty, reorder] = i.stock?.[key] ?? [0, 0];
         const adjustment = i.variants?.find((v) => v.key === variant)?.cost ?? 0;
         const cost = D(i.cost).plus(adjustment);
         const row = withId("inventory", {
@@ -380,25 +404,33 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
       }
       unitPrice = unitPrice.plus(sum(chosen.map((m) => m.row.price_adjustment)));
 
-      const own = tracked(item) && !item.recipe ? need(stocks, stockKey(outletKey, l.item, variant)) : null;
+      const at_ = (key: string, v?: string | null) => stocks.get(stockKey(outletKey, key, v));
+      if (tracked(item) && !item.recipe && !at_(l.item, variant)) return null;
+      const own = tracked(item) && !item.recipe ? at_(l.item, variant)! : null;
       const unitCost = own && own.avg.greaterThan(0) ? own.avg : D(item.cost).plus(variantSpec?.cost ?? 0);
 
       const deductions: { stock: Stock; qty: Prisma.Decimal; type: string }[] = [];
       if (item.type === "bundle") {
         for (const [component, qty, componentVariant] of item.bundle ?? []) {
           if (!tracked(need(itemSpecs, component))) continue;
-          deductions.push({ stock: need(stocks, stockKey(outletKey, component, componentVariant)), qty: D(qty).times(quantity), type: "sale_out" });
+          const stock = at_(component, componentVariant);
+          if (!stock) return null;
+          deductions.push({ stock, qty: D(qty).times(quantity), type: "sale_out" });
         }
       } else if (item.recipe) {
         for (const [ingredient, qty] of item.recipe) {
-          deductions.push({ stock: need(stocks, stockKey(outletKey, ingredient)), qty: D(qty).times(quantity), type: "recipe_out" });
+          const stock = at_(ingredient);
+          if (!stock) return null;
+          deductions.push({ stock, qty: D(qty).times(quantity), type: "recipe_out" });
         }
       } else if (own) {
         deductions.push({ stock: own, qty: quantity, type: "sale_out" });
       }
       for (const m of chosen) {
         if (m.ingredient) {
-          deductions.push({ stock: need(stocks, stockKey(outletKey, m.ingredient[0])), qty: D(m.ingredient[1]).times(quantity), type: "recipe_out" });
+          const stock = at_(m.ingredient[0]);
+          if (!stock) return null;
+          deductions.push({ stock, qty: D(m.ingredient[1]).times(quantity), type: "recipe_out" });
         }
       }
       for (const d of deductions) {
@@ -487,6 +519,8 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
     voucher?: boolean;
     redeem?: boolean;
     notes?: string;
+    table?: Row;
+    guests?: number;
   }
 
   function checkout(outletKey: string, daysAgo: number, when: Date, cart: CartSpec, drawer: Row, cashier: Row, opts: CheckoutOptions): Sale | null {
@@ -557,7 +591,7 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
 
     const tx = withId("transaction", {
       business_id: businessId, outlet_id: outlet.id, cashier_id: cashier.id, customer_id: customer?.row.id ?? null,
-      booking_id: null, cash_drawer_session_id: drawer.id,
+      booking_id: null, cash_drawer_session_id: drawer.id, dining_table_id: opts.table?.id ?? null, guest_count: opts.guests ?? null,
       transaction_number: receiptNumber(outlet.id, daysAgo, "transaction"),
       order_type: cart.orderType, transaction_type: "sale", status: opts.open ? "open" : "completed",
       subtotal, discount_total: discountTotal, tax_total: taxTotal, service_charge_total: serviceTotal,
@@ -674,12 +708,12 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
     Object.assign(sale.tx, { status: "void", void_reason: reason, voided_by: actor.id });
   }
 
-  /** Retur 1 baris barang (tanpa promo/pajak/pembulatan) dengan uang tunai dari laci hari ini. */
+  /** Retur 1 baris barang (tanpa promo/ongkir) dengan uang tunai dari laci hari ini; pajak & pembulatan prorata (computeRefund). */
   function refundSale(outletKey: string, daysAgo: number, when: Date, drawer: Row, reason: string): boolean {
     const outletId = need(outlets, outletKey).id;
     const candidates = sales.filter((s) =>
       s.tx.outlet_id === outletId && s.tx.status === "completed" && s.tx.transaction_type === "sale" &&
-      s.tx.discount_total.isZero() && s.tx.tax_total.isZero() && s.tx.rounding_adjustment.isZero() && s.tx.delivery_fee.isZero() &&
+      s.tx.discount_total.isZero() && s.tx.delivery_fee.isZero() &&
       s.tx.created_at < at(daysAgo, 0) && s.tx.created_at > at(daysAgo + 5, 0) &&
       !s.payments.some((p) => p.is_receivable) &&
       s.lines.some((l) => (l.spec.type ?? "product") === "product" && !l.spec.recipe));
@@ -687,15 +721,20 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
     const original = pick(candidates);
     const line = original.lines.find((l) => (l.spec.type ?? "product") === "product" && !l.spec.recipe)!;
     const actor = managerOf(outletKey);
-    const amount: Prisma.Decimal = line.row.subtotal;
+    const value: Prisma.Decimal = line.row.subtotal;
     const cost = money(line.row.unit_cost_snapshot.times(line.row.quantity));
     const final = original.lines.length === 1;
+    const ratio = value.dividedBy(original.tx.subtotal);
+    const amount: Prisma.Decimal = final ? original.tx.total : money(original.tx.total.times(ratio));
+    const tax = money(original.tx.tax_total.times(ratio));
+    const service = money(original.tx.service_charge_total.times(ratio));
+    const rounding = amount.minus(value.plus(tax).plus(service));
     const refund = withId("transaction", {
       business_id: businessId, outlet_id: outletId, cashier_id: actor.id, customer_id: original.tx.customer_id,
       booking_id: null, cash_drawer_session_id: drawer.id,
       transaction_number: receiptNumber(outletId, daysAgo, "refund"), order_type: original.tx.order_type,
-      transaction_type: "refund", status: "completed", subtotal: amount.negated(), discount_total: ZERO, tax_total: ZERO,
-      service_charge_total: ZERO, rounding_adjustment: ZERO, total: amount.negated(), amount_paid: amount.negated(),
+      transaction_type: "refund", status: "completed", subtotal: value.negated(), discount_total: ZERO, tax_total: tax.negated(),
+      service_charge_total: service.negated(), rounding_adjustment: rounding.negated(), total: amount.negated(), amount_paid: amount.negated(),
       change_due: ZERO, total_cost: cost.negated(), delivery_address: null, delivery_fee: ZERO,
       reference_transaction_id: original.tx.id, notes: reason, created_at: when, completed_at: when,
     });
@@ -703,7 +742,7 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
       transaction_id: refund.id, item_id: line.row.item_id, variant_id: line.row.variant_id, served_by: null,
       item_name_snapshot: line.row.item_name_snapshot, variant_name_snapshot: line.row.variant_name_snapshot,
       quantity: line.row.quantity.negated(), unit_price: line.row.unit_price, unit_cost_snapshot: line.row.unit_cost_snapshot,
-      subtotal: amount.negated(), notes: null, refunded_item_id: line.row.id,
+      subtotal: value.negated(), notes: null, refunded_item_id: line.row.id,
     });
     withId("payment", {
       transaction_id: refund.id, payment_channel_id: cashChannel.row.id, channel_name_snapshot: cashChannel.name,
@@ -755,6 +794,8 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
       for (const [key, stock] of stocks) {
         const [outletKey, itemKey, variant] = key.split("|");
         const item = need(itemSpecs, itemKey);
+        // Barang yang memang tidak pernah distok di outlet ini tidak dikulak.
+        if (!item.stock?.[variant ? `${o.key}:${variant}` : o.key]) continue;
         if (outletKey !== o.key || !item.supplier || stock.qty.greaterThan(D(stock.row.reorder_level).times(1.5))) continue;
         const qty = D(item.restockQty ?? (D(stock.row.reorder_level).times(4).ceil().toNumber() || 10)).toString();
         const cost = D(item.cost).plus(item.variants?.find((v) => v.key === variant)?.cost ?? 0).toString();
@@ -1189,8 +1230,10 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
       const drawerSales: Sale[] = [];
       for (const minute of minutes) {
         const customer = chance(spec.memberChance ?? 0.65) ? pick(customers) : null;
-        const sale = checkout(o.key, daysAgo, notFuture(at(daysAgo, minute)), weighted(spec.carts.filter((c) => !c.openBill)), drawer, cashier, {
-          customer, kasbon: feature.kasbon && chance(spec.kasbonChance ?? 0.12), voucher: chance(0.12), redeem: chance(0.15),
+        const cart = weighted(spec.carts.filter((c) => !c.openBill && (!c.outlets || c.outlets.includes(o.key))));
+        const seating = seat(cart, o.key);
+        const sale = seating && checkout(o.key, daysAgo, notFuture(at(daysAgo, minute)), cart, drawer, cashier, {
+          ...seating, customer, kasbon: feature.kasbon && chance(spec.kasbonChance ?? 0.12), voucher: chance(0.12), redeem: chance(0.15),
         });
         if (!sale) {
           failedCarts.set(o.key, (failedCarts.get(o.key) ?? 0) + 1);
@@ -1253,13 +1296,17 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
         }
         // Order yang masih terbuka (belum dibayar/diambil).
         let openCount = 0;
-        const openCarts = spec.carts.some((c) => c.openBill) ? spec.carts.filter((c) => c.openBill) : spec.carts.filter((c) => c.orderType === "service");
+        const here = spec.carts.filter((c) => !c.outlets || c.outlets.includes(o.key));
+        const openCarts = spec.carts.some((c) => c.openBill) ? here.filter((c) => c.openBill) : here.filter((c) => c.orderType === "service");
         for (let attempt = 0; attempt < 30 && openCarts.length && openCount < spec.openBillNotes.length; attempt++) {
           const cart = weighted(openCarts);
+          const seating = seat(cart, o.key, true);
+          if (!seating) break;
           const sale = checkout(o.key, 0, notFuture(at(0, int(from, to))), cart, drawer, cashier, {
-            open: true, customer: pick(customers), notes: spec.openBillNotes[openCount],
+            ...seating, open: true, customer: pick(customers), notes: spec.openBillNotes[openCount],
           });
           if (sale) openCount++;
+          else if (seating.table) occupied.delete(seating.table.id);
         }
       }
     }
@@ -1318,6 +1365,8 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
           : order.eventDay === -1 && chance(0.5) ? "in_progress" : "pending";
   }
 
+  for (const [, list] of tables) for (const tb of list) if (occupied.has(tb.row.id)) tb.row.status = "occupied";
+
   // ── Pengeluaran ──
   for (const e of spec.expenses) {
     withId("expense", {
@@ -1352,7 +1401,7 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
 
   // ── Tulis atomik, urutan mengikuti foreign key ──
   const order = [
-    "outlet", "outletSalesTarget", "device", "user", "userOutlet", "userPermission", "paymentChannel", "tax", "loyaltyProgram",
+    "outlet", "outletSalesTarget", "device", "diningTable", "user", "userOutlet", "userPermission", "paymentChannel", "tax", "loyaltyProgram",
     "category", "unit", "item", "itemVariant", "recipe", "bundleComponent", "priceTier", "outletItem", "outletItemPrice",
     "modifierGroup", "modifier", "itemModifierGroup", "inventory", "customer", "expenseCategory", "expense", "discount", "voucher", "supplier",
     "purchaseOrder", "purchaseOrderItem", "purchaseOrderPayment", "stockTransfer", "stockTransferItem", "stockOpname", "stockOpnameItem",
@@ -1392,7 +1441,7 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
           business_id: businessId, receipt_header: spec.receiptHeader, receipt_footer: spec.receiptFooter,
           rounding: "nearest_100", low_stock_alert: true, enable_bookings: feature.bookings, enable_kasbon: feature.kasbon,
           enable_loyalty: feature.loyalty, enable_commission: feature.commission, receipt_via_whatsapp: true,
-          kasbon_due_days: spec.kasbonDueDays ?? 14, theme_color: spec.theme ?? "blue", enable_preorders: feature.preorders,
+          kasbon_due_days: spec.kasbonDueDays ?? 14, theme_color: spec.theme ?? "blue", enable_preorders: feature.preorders, enable_tables: feature.tables,
         },
       });
     },

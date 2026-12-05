@@ -2,7 +2,7 @@
 # Image sama dengan produksi; bedanya:
 #   - `migrate` juga mengisi data dummy (Warung Makan Sederhana, Bersih Kilat
 #     Laundry, Maju Jaya Motor, Toko Sembako Sumber Rezeki, Anggun Busana,
-#     Dapur Bu Sari Catering), dan
+#     Dapur Bu Sari Catering, Kopi Senja Coffee & Eatery), dan
 #     password akun demo tercantum di repo
 #   - `demo-reset` mengosongkan & mengisi ulang database setiap hari pukul
 #     DEMO_RESET_TIME, supaya tanggal transaksi tetap "baru" dan ulah pengunjung hilang

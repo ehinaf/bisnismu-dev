@@ -52,8 +52,10 @@ export interface CartLineSpec {
 
 export interface CartSpec {
   weight: number;
-  orderType: "retail" | "service" | "delivery" | "takeaway";
+  orderType: "retail" | "service" | "delivery" | "takeaway" | "dine_in";
   lines: CartLineSpec[];
+  /** Hanya dipakai di outlet ini (default semua outlet). */
+  outlets?: string[];
   /** Dipakai untuk order yang masih terbuka hari ini (default: keranjang jasa). */
   openBill?: boolean;
 }
@@ -68,7 +70,7 @@ export interface BusinessSpec {
   receiptFooter: string;
   seed: number;
   /** Fitur yang aktif di Pengaturan (default semua aktif). */
-  features?: { bookings?: boolean; commission?: boolean; kasbon?: boolean; loyalty?: boolean; preorders?: boolean };
+  features?: { bookings?: boolean; commission?: boolean; kasbon?: boolean; loyalty?: boolean; preorders?: boolean; tables?: boolean };
   /** blue | teal | green | purple | pink | graphite */
   theme?: string;
   kasbonDueDays?: number;
@@ -180,6 +182,8 @@ export interface BusinessSpec {
   carts: CartSpec[];
   bookingNotes: string[];
   openBillNotes: string[];
+  /** Meja (dine-in) per outlet — butuh features.tables. Keranjang dine_in duduk di meja yang aktif. */
+  tables?: { outlet: string; name: string; area: string; capacity: number; status?: "reserved" | "inactive" }[];
   /** Pesanan (pre-order) berjadwal — butuh features.preorders. */
   preorders?: PreorderSpec;
 }

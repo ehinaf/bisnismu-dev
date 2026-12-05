@@ -1,4 +1,4 @@
-// Data dummy toko UMKM: laundry, bengkel motor, toko sembako, toko pakaian, catering. Aman dijalankan
+// Data dummy toko UMKM: laundry, bengkel motor, toko sembako, toko pakaian, catering, kafe. Aman dijalankan
 // ulang (toko yang sudah ada dilewati) dan tidak menyentuh data bisnis lain.
 //   pnpm db:seed:demo                    semua toko
 //   pnpm db:seed:demo sembako pakaian    hanya toko tertentu
@@ -7,12 +7,13 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "../generated/prisma/client";
 import { bengkel } from "./demo/bengkel";
 import { catering } from "./demo/catering";
+import { kafe } from "./demo/kafe";
 import { seedBusiness } from "./demo/engine";
 import { laundry } from "./demo/laundry";
 import { pakaian } from "./demo/pakaian";
 import { sembako } from "./demo/sembako";
 
-const SHOPS = { laundry, bengkel, sembako, pakaian, catering };
+const SHOPS = { laundry, bengkel, sembako, pakaian, catering, kafe };
 
 async function main() {
   // Akun demo memakai password yang tercantum di repo.
