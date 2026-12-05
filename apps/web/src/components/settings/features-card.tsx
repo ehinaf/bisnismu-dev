@@ -13,7 +13,13 @@ import { toast } from "@/lib/stores/toast-store";
 import type { BusinessSettings } from "@/lib/types";
 
 type FeatureKey =
-  "enable_tables" | "enable_kasbon" | "enable_bookings" | "enable_loyalty" | "enable_commission" | "low_stock_alert";
+  | "enable_tables"
+  | "enable_preorders"
+  | "enable_kasbon"
+  | "enable_bookings"
+  | "enable_loyalty"
+  | "enable_commission"
+  | "low_stock_alert";
 type SettingKey = FeatureKey | "kasbon_due_days";
 
 const DUE_DAY_PRESETS = [0, 7, 14, 30, 60, 90];
@@ -35,6 +41,12 @@ const GROUPS: Array<{ title: string; features: Feature[] }> = [
         label: "Meja & open bill",
         hint: "Untuk warung makan/kafe: denah meja, pesanan per meja, bayar belakangan.",
         manage: { label: "Atur meja", href: "/tables" },
+      },
+      {
+        key: "enable_preorders",
+        label: "Pesanan (pre-order)",
+        hint: "Untuk catering & kue pesanan: catat pesanan jauh hari, terima DP, lunasi saat diantar.",
+        manage: { label: "Buka pesanan", href: "/preorders" },
       },
     ],
   },

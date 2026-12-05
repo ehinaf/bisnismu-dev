@@ -24,7 +24,7 @@ import {
 import { RefundQuoteDto, RefundTransactionDto } from "./dto/refund-transaction.dto";
 
 // Relasi yang dikembalikan setiap endpoint transaksi (create/open/addItems/close/getOne).
-const TRANSACTION_INCLUDE = {
+export const TRANSACTION_INCLUDE = {
   items: { include: { modifiers: true } },
   payments: true,
   taxes: true,
@@ -37,7 +37,7 @@ const TRANSACTION_INCLUDE = {
   },
 } satisfies Prisma.TransactionInclude;
 
-type TransactionWithRelations = Prisma.TransactionGetPayload<{ include: typeof TRANSACTION_INCLUDE }>;
+export type TransactionWithRelations = Prisma.TransactionGetPayload<{ include: typeof TRANSACTION_INCLUDE }>;
 
 const PAYABLE_BOOKING_STATUSES = ["confirmed", "in_progress", "completed"];
 
@@ -138,6 +138,9 @@ export interface CheckoutQuote {
   delivery_fee: Prisma.Decimal;
   rounding_adjustment: Prisma.Decimal;
   total: Prisma.Decimal;
+  /** Pesanan: DP yang sudah diterima dan sisa yang harus dibayar saat pelunasan. */
+  deposit_total?: Prisma.Decimal;
+  amount_due?: Prisma.Decimal;
 }
 
 // Satu pengurangan stok: item biasa, komponen bundle, bahan resep, atau bahan modifier.
@@ -150,6 +153,12 @@ interface StockDeduction {
 }
 
 type StockKey = Pick<StockDeduction, "item_id" | "variant_id">;
+
+/** Data baris yang dibutuhkan untuk menghitung potongan stok (baris keranjang atau baris bill tersimpan). */
+export type StockLine = Pick<
+  ResolvedItem,
+  "item_id" | "variant_id" | "item_type" | "track_stock" | "use_recipe" | "quantity" | "item_name_snapshot"
+> & { modifiers: Array<Pick<ResolvedModifier, "ingredient_item_id" | "ingredient_qty">> };
 
 function compareStockKey(a: StockKey, b: StockKey): number {
   const keyA = `${a.item_id}:${a.variant_id ?? ""}`;
@@ -385,7 +394,16 @@ export class SalesService {
       timeZone,
       lockVoucher: false,
     });
-    return this.toQuote(subtotal, pricing);
+    const quote = this.toQuote(subtotal, pricing);
+    if (!bill.scheduled_at) return quote;
+    const depositTotal = await this.depositTotal(db, bill.id);
+    return { ...quote, deposit_total: depositTotal, amount_due: Prisma.Decimal.max(pricing.total.minus(depositTotal), 0) };
+  }
+
+  /** Jumlah DP (uang muka) yang sudah diterima untuk sebuah pesanan. */
+  async depositTotal(db: Prisma.TransactionClient, transactionId: string): Promise<Prisma.Decimal> {
+    const agg = await db.payment.aggregate({ where: { transaction_id: transactionId, is_deposit: true }, _sum: { amount: true } });
+    return new Prisma.Decimal(agg._sum.amount ?? 0);
   }
 
   // =====================================================================
@@ -509,15 +527,17 @@ export class SalesService {
             outlet_id: string;
             subtotal: Prisma.Decimal | string;
             total_cost: Prisma.Decimal | string;
+            scheduled_at: Date | null;
           }>
         >`
-          SELECT id, status, outlet_id, subtotal, total_cost FROM transactions
+          SELECT id, status, outlet_id, subtotal, total_cost, scheduled_at FROM transactions
           WHERE id = ${transactionId} AND business_id = ${businessId}
           FOR UPDATE
         `;
         const locked = lockedRows[0];
         if (!locked) throw new NotFoundException("Transaksi tidak ditemukan");
         if (locked.status !== "open") throw new BadRequestException("Bill ini sudah tidak terbuka");
+        if (locked.scheduled_at) throw new BadRequestException("Ubah isi pesanan lewat halaman Pesanan");
 
         const { resolvedItems, subtotal: addedSubtotal, totalCost: addedCost } = await this.resolveLineItems(
           tx,
@@ -572,9 +592,10 @@ export class SalesService {
             customer_id: string | null;
             dining_table_id: string | null;
             booking_id: string | null;
+            scheduled_at: Date | null;
           }>
         >`
-          SELECT id, status, outlet_id, subtotal, delivery_fee, customer_id, dining_table_id, booking_id FROM transactions
+          SELECT id, status, outlet_id, subtotal, delivery_fee, customer_id, dining_table_id, booking_id, scheduled_at FROM transactions
           WHERE id = ${transactionId} AND business_id = ${businessId}
           FOR UPDATE
         `;
@@ -632,6 +653,14 @@ export class SalesService {
           );
         }
 
+        // DP pesanan sudah diterima sebelumnya — ikut menutup tagihan, tidak boleh lebih.
+        const deposits = locked.scheduled_at ? await this.depositTotal(tx, transactionId) : new Prisma.Decimal(0);
+        if (deposits.greaterThan(pricing.total)) {
+          throw new BadRequestException(
+            `DP yang sudah diterima (${deposits.toFixed(2)}) melebihi total pesanan (${pricing.total.toFixed(2)}) — kembalikan selisihnya dengan membatalkan atau ubah pesanan`,
+          );
+        }
+
         await tx.transaction.update({
           where: { id: transactionId },
           data: {
@@ -645,10 +674,21 @@ export class SalesService {
           },
         });
 
-        await this.finalizePayment(tx, businessId, { id: transactionId, total: pricing.total }, dto.payments, customer, settings, {
-          status: "completed",
-          completed_at: new Date(),
-        });
+        // Pesanan baru memotong stok saat diselesaikan (hari masak/antar), bukan saat dipesan.
+        if (locked.scheduled_at) {
+          await this.reduceStockForItems(tx, locked.outlet_id, await this.billStockLines(tx, [transactionId]), transactionId, userId);
+        }
+
+        await this.finalizePayment(
+          tx,
+          businessId,
+          { id: transactionId, total: pricing.total },
+          dto.payments,
+          customer,
+          settings,
+          { status: "completed", completed_at: new Date() },
+          deposits,
+        );
         if (settings?.enable_commission) await this.createCommissions(tx, businessId, transactionId);
         if (pricing.loyaltyPointsRedeemed > 0 && customerId) {
           await tx.customer.update({ where: { id: customerId }, data: { loyalty_points: { decrement: pricing.loyaltyPointsRedeemed } } });
@@ -673,7 +713,8 @@ export class SalesService {
 
   listOpenBills(businessId: string, outletId: string) {
     return this.prisma.transaction.findMany({
-      where: { business_id: businessId, outlet_id: outletId, status: "open" },
+      // Pesanan berjadwal punya halaman sendiri (Pesanan), tidak ikut daftar order ditahan.
+      where: { business_id: businessId, outlet_id: outletId, status: "open", scheduled_at: null },
       // Halaman Hold Order / Meja menampilkan pelanggan, kasir penahan, dan
       // pilihan tiap item supaya order bisa dikenali tanpa membukanya.
       include: {
@@ -738,13 +779,14 @@ export class SalesService {
             transaction_type: string;
             transaction_number: string;
             cash_drawer_session_id: string | null;
+            outlet_id: string;
             customer_id: string | null;
             dining_table_id: string | null;
             total: Prisma.Decimal | string;
             sold_at: Date;
           }>
         >`
-          SELECT id, status, transaction_type, transaction_number, cash_drawer_session_id,
+          SELECT id, status, transaction_type, transaction_number, cash_drawer_session_id, outlet_id,
                  customer_id, dining_table_id, total, COALESCE(completed_at, created_at) AS sold_at
           FROM transactions
           WHERE id = ${transactionId} AND business_id = ${businessId}
@@ -793,6 +835,7 @@ export class SalesService {
           });
         }
 
+        const depositsReturned = await this.returnDeposits(tx, locked, actor.userId);
         await this.restoreStockForTransaction(tx, transactionId, locked.transaction_number, actor.userId);
         // Dibalik berdasarkan entri yang ada — fitur komisi bisa saja sudah dimatikan sejak penjualan.
         if (!wasOpenBill) await this.reverseCommissionsForVoid(tx, businessId, transactionId, actor);
@@ -849,7 +892,13 @@ export class SalesService {
           entityType: "transaction",
           entityId: transactionId,
           oldValue: { status: locked.status, total: total.toString(), transaction_number: locked.transaction_number },
-          newValue: { status: "void", reason },
+          newValue: {
+            status: "void",
+            reason,
+            ...(depositsReturned.total.greaterThan(0)
+              ? { deposits_returned: depositsReturned.total.toString(), deposits_returned_from_drawer: depositsReturned.fromDrawer.toString() }
+              : {}),
+          },
           ip: actor.ip,
         });
 
@@ -857,6 +906,43 @@ export class SalesService {
       },
       { maxWait: 10_000, timeout: 20_000 },
     );
+  }
+
+  /**
+   * Pesanan dibatalkan: DP dikembalikan ke pelanggan. DP tunai keluar dari laci yang
+   * sedang buka di outlet (Kas Keluar bertaut ke payment DP); tanpa laci terbuka, atau
+   * DP non-tunai, pengembaliannya di luar laci dan hanya tercatat di audit log.
+   * Baris payment DP tetap tersimpan sebagai riwayat transaksi void.
+   */
+  private async returnDeposits(
+    tx: Prisma.TransactionClient,
+    transaction: { id: string; outlet_id: string; transaction_number: string },
+    userId: string,
+  ) {
+    const deposits = await tx.payment.findMany({
+      where: { transaction_id: transaction.id, is_deposit: true },
+      select: { id: true, amount: true, payment_channel: { select: { channel_type: true } } },
+    });
+    let total = new Prisma.Decimal(0);
+    let fromDrawer = new Prisma.Decimal(0);
+    if (deposits.length === 0) return { total, fromDrawer };
+    const sessionId = await this.lockOpenDrawerSession(tx, transaction.outlet_id);
+    for (const deposit of deposits) {
+      total = total.plus(deposit.amount);
+      if (deposit.payment_channel?.channel_type !== "cash" || !sessionId) continue;
+      fromDrawer = fromDrawer.plus(deposit.amount);
+      await tx.cashDrawerMovement.create({
+        data: {
+          cash_drawer_session_id: sessionId,
+          flow_type: "cash_out",
+          amount: deposit.amount,
+          reason: `Kembalikan DP pesanan ${transaction.transaction_number}`.slice(0, 150),
+          created_by: userId,
+          payment_id: deposit.id,
+        },
+      });
+    }
+    return { total, fromDrawer };
   }
 
   // =====================================================================
@@ -1341,7 +1427,7 @@ export class SalesService {
    *   (business_id, client_ref) setelah yang menang commit, seluruh
    *   $transaction-nya di-rollback, lalu dikembalikan transaksi milik pemenang.
    */
-  private async withIdempotency(
+  async withIdempotency(
     businessId: string,
     outletId: string,
     clientRef: string | undefined,
@@ -1381,7 +1467,7 @@ export class SalesService {
    * tidak ada uang yang "nyangkut" di sesi yang saldo akhirnya sudah dihitung.
    * FOR SHARE antar-penjualan tidak saling menunggu.
    */
-  private async lockOpenDrawerSession(tx: Prisma.TransactionClient, outletId: string): Promise<string | null> {
+  async lockOpenDrawerSession(tx: Prisma.TransactionClient, outletId: string): Promise<string | null> {
     const rows = await tx.$queryRaw<Array<{ id: string }>>`
       SELECT id FROM cash_drawer_sessions
       WHERE outlet_id = ${outletId} AND status = 'open'
@@ -1397,7 +1483,7 @@ export class SalesService {
     return dateOnly(addDays(date, days));
   }
 
-  private async businessTimeZone(tx: Prisma.TransactionClient, businessId: string): Promise<string> {
+  async businessTimeZone(tx: Prisma.TransactionClient, businessId: string): Promise<string> {
     const business = await tx.business.findUnique({ where: { id: businessId }, select: { timezone: true } });
     return resolveTimeZone(business?.timezone);
   }
@@ -1407,7 +1493,7 @@ export class SalesService {
    * → pajak & service charge (atas subtotal setelah diskon) → ongkir → pembulatan.
    * lockVoucher=true di jalur simpan (createTransaction/closeBill); false untuk quote.
    */
-  private async priceCheckout(
+  async priceCheckout(
     tx: Prisma.TransactionClient,
     businessId: string,
     input: {
@@ -1528,7 +1614,7 @@ export class SalesService {
   }
 
   /** Baris open bill yang sudah tersimpan, dalam bentuk yang dibutuhkan evaluasi diskon. */
-  private async billDiscountLines(tx: Prisma.TransactionClient, transactionId: string): Promise<DiscountEligibleLine[]> {
+  async billDiscountLines(tx: Prisma.TransactionClient, transactionId: string): Promise<DiscountEligibleLine[]> {
     const persistedItems = await tx.transactionItem.findMany({
       where: { transaction_id: transactionId },
       select: { item_id: true, subtotal: true, item: { select: { category_id: true } } },
@@ -1537,6 +1623,39 @@ export class SalesService {
       item_id: ti.item_id ?? "",
       category_id: ti.item?.category_id ?? null,
       subtotal: new Prisma.Decimal(ti.subtotal),
+    }));
+  }
+
+  /**
+   * Baris bill tersimpan dalam bentuk untuk potongan stok — pesanan memotong stok saat
+   * diselesaikan, jadi resep/komponen/bahan modifier dibaca dari katalog saat itu.
+   */
+  async billStockLines(tx: Prisma.TransactionClient, transactionIds: string[]): Promise<Array<StockLine & { transaction_id: string }>> {
+    const rows = await tx.transactionItem.findMany({
+      where: { transaction_id: { in: transactionIds }, item_id: { not: null } },
+      select: {
+        transaction_id: true,
+        item_id: true,
+        variant_id: true,
+        quantity: true,
+        item_name_snapshot: true,
+        item: { select: { item_type: true, track_stock: true, use_recipe: true } },
+        modifiers: { select: { modifier: { select: { ingredient_item_id: true, ingredient_qty: true } } } },
+      },
+    });
+    return rows.map((row) => ({
+      transaction_id: row.transaction_id,
+      item_id: row.item_id!,
+      variant_id: row.variant_id,
+      quantity: new Prisma.Decimal(row.quantity),
+      item_name_snapshot: row.item_name_snapshot,
+      item_type: row.item!.item_type,
+      track_stock: row.item!.track_stock,
+      use_recipe: row.item!.use_recipe,
+      modifiers: row.modifiers.map((m) => ({
+        ingredient_item_id: m.modifier?.ingredient_item_id ?? null,
+        ingredient_qty: m.modifier?.ingredient_qty ? new Prisma.Decimal(m.modifier.ingredient_qty) : null,
+      })),
     }));
   }
 
@@ -1562,7 +1681,7 @@ export class SalesService {
     return average.greaterThan(0) ? average : catalogCost;
   }
 
-  private async resolveLineItems(
+  async resolveLineItems(
     tx: Prisma.TransactionClient,
     businessId: string,
     outletId: string,
@@ -2058,7 +2177,7 @@ export class SalesService {
     }
   }
 
-  private async insertTransactionItems(tx: Prisma.TransactionClient, transactionId: string, items: ResolvedItem[]) {
+  async insertTransactionItems(tx: Prisma.TransactionClient, transactionId: string, items: ResolvedItem[]) {
     for (const line of items) {
       const transactionItem = await tx.transactionItem.create({
         data: {
@@ -2089,7 +2208,7 @@ export class SalesService {
     }
   }
 
-  private async insertTransactionTaxes(tx: Prisma.TransactionClient, transactionId: string, taxRows: TaxRow[]) {
+  async insertTransactionTaxes(tx: Prisma.TransactionClient, transactionId: string, taxRows: TaxRow[]) {
     for (const t of taxRows) {
       await tx.transactionTax.create({
         data: {
@@ -2103,7 +2222,7 @@ export class SalesService {
     }
   }
 
-  private async nextTransactionNumber(
+  async nextTransactionNumber(
     tx: Prisma.TransactionClient,
     businessId: string,
     outletId: string,
@@ -2153,6 +2272,8 @@ export class SalesService {
     customer: { id: string; credit_limit: Prisma.Decimal } | null,
     settings: { enable_kasbon: boolean; enable_loyalty: boolean; kasbon_due_days: number } | null,
     extraData: Record<string, unknown> = {},
+    /** DP pesanan yang sudah diterima sebelumnya (tidak menghasilkan kembalian). */
+    prepaid: Prisma.Decimal = new Prisma.Decimal(0),
   ): Promise<{ amountPaid: Prisma.Decimal; changeDue: Prisma.Decimal }> {
     let cashTendered = new Prisma.Decimal(0);
     let nonCashPaid = new Prisma.Decimal(0);
@@ -2190,7 +2311,7 @@ export class SalesService {
       else nonCashPaid = nonCashPaid.plus(amount);
     }
 
-    const amountPaid = cashTendered.plus(nonCashPaid);
+    const amountPaid = cashTendered.plus(nonCashPaid).plus(prepaid);
     const totalCovered = amountPaid.plus(amountReceivable);
     if (totalCovered.lessThan(transaction.total)) {
       throw new BadRequestException(
@@ -2198,7 +2319,7 @@ export class SalesService {
       );
     }
 
-    const nonCashAndReceivable = nonCashPaid.plus(amountReceivable);
+    const nonCashAndReceivable = nonCashPaid.plus(amountReceivable).plus(prepaid);
     if (nonCashAndReceivable.greaterThan(transaction.total)) {
       throw new BadRequestException(
         `Pembayaran non-tunai/kasbon (${nonCashAndReceivable.toFixed(2)}) melebihi total transaksi (${transaction.total.toFixed(2)}) — kembalian hanya bisa dari tunai`,
@@ -2322,7 +2443,7 @@ export class SalesService {
   private async reduceStockForItems(
     tx: Prisma.TransactionClient,
     outletId: string,
-    lines: ResolvedItem[],
+    lines: StockLine[],
     transactionId: string,
     cashierId: string,
   ) {
@@ -2341,7 +2462,7 @@ export class SalesService {
    * - track_stock=false (jasa) → lewati
    * - modifier dengan ingredient_item_id → kurangi bahannya, independen dari item induk
    */
-  private async collectStockDeductions(tx: Prisma.TransactionClient, lines: ResolvedItem[]): Promise<StockDeduction[]> {
+  async collectStockDeductions(tx: Prisma.TransactionClient, lines: StockLine[]): Promise<StockDeduction[]> {
     const deductions: StockDeduction[] = [];
 
     for (const line of lines) {

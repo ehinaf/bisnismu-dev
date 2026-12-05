@@ -456,7 +456,7 @@ function SuccessHero({
   const kasbon = receivableTotal(transaction);
   const methods = transaction.payments
     .filter((p) => !p.is_receivable)
-    .map((p) => p.channel_name_snapshot)
+    .map((p) => (p.is_deposit ? `DP ${p.channel_name_snapshot}` : p.channel_name_snapshot))
     .join(" + ");
 
   let label: string;

@@ -59,6 +59,7 @@ CREATE TABLE business_settings (
     kasbon_due_days     INT NOT NULL DEFAULT 14, -- jatuh tempo kasbon baru (hari); 0 = tanpa jatuh tempo
     enable_loyalty      BOOLEAN DEFAULT FALSE,
     enable_commission   BOOLEAN DEFAULT FALSE, -- komisi karyawan (salon dsb)
+    enable_preorders    BOOLEAN DEFAULT FALSE, -- pesanan berjadwal + DP (catering, kue)
     receipt_via_whatsapp BOOLEAN DEFAULT TRUE,
     -- Penguncian login PIN per bisnis (PIN tidak menunjuk user sebelum cocok)
     pin_failed_attempts INT NOT NULL DEFAULT 0,
@@ -652,6 +653,7 @@ CREATE TABLE cash_drawer_movements (
     amount                  NUMERIC(14,2) NOT NULL,
     reason                  VARCHAR(150) NOT NULL,   -- "Setor modal", "Prive", "Beli galon"
     created_by              UUID REFERENCES users(id),
+    payment_id              UUID,                    -- DP pesanan tunai masuk/kembali; FK setelah payments dibuat
     created_at              TIMESTAMPTZ DEFAULT now()
 );
 
@@ -733,6 +735,8 @@ CREATE TYPE transaction_status AS ENUM (
     'partially_refunded'
 );
 CREATE TYPE transaction_type AS ENUM ('sale', 'refund');
+-- Tahap dapur pesanan berjadwal (pre-order)
+CREATE TYPE preorder_stage AS ENUM ('pending', 'in_progress', 'ready');
 
 CREATE TABLE transactions (
     id                  UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -764,6 +768,10 @@ CREATE TABLE transactions (
     reference_transaction_id UUID REFERENCES transactions(id),
     delivery_address    TEXT,                       -- untuk order_type = delivery
     delivery_fee        NUMERIC(14,2) DEFAULT 0,
+    -- Pesanan (pre-order): open bill bertanggal antar/ambil. Stok baru dipotong saat
+    -- pesanan diselesaikan (dilunasi); DP dicatat di payments.is_deposit.
+    scheduled_at        TIMESTAMPTZ,
+    preorder_stage      preorder_stage,
     notes               TEXT,
     created_at          TIMESTAMPTZ DEFAULT now(),
     completed_at        TIMESTAMPTZ,
@@ -775,6 +783,7 @@ CREATE INDEX idx_transactions_business_date ON transactions(business_id, created
 CREATE INDEX idx_transactions_customer ON transactions(customer_id);
 CREATE INDEX idx_transactions_status ON transactions(outlet_id, status)
     WHERE status = 'open';   -- partial index: cari open bill dengan cepat
+CREATE INDEX idx_transactions_outlet_schedule ON transactions(outlet_id, scheduled_at);
 
 CREATE TABLE transaction_items (
     id                  UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
@@ -845,9 +854,14 @@ CREATE TABLE payments (
     fee_amount          NUMERIC(14,2) DEFAULT 0,  -- MDR terhitung, utk laporan net revenue
     reference_number    VARCHAR(100),
     is_receivable       BOOLEAN DEFAULT FALSE,    -- TRUE = dibayar sebagai kasbon/piutang
+    is_deposit          BOOLEAN NOT NULL DEFAULT FALSE, -- DP pesanan, diterima sebelum pesanan selesai
+    received_by         UUID REFERENCES users(id),      -- penerima DP
     paid_at             TIMESTAMPTZ DEFAULT now()
 );
 CREATE INDEX idx_payments_transaction ON payments(transaction_id);
+ALTER TABLE cash_drawer_movements
+    ADD CONSTRAINT cash_drawer_movements_payment_id_fkey FOREIGN KEY (payment_id) REFERENCES payments(id) ON DELETE SET NULL;
+CREATE INDEX idx_cash_drawer_movements_payment ON cash_drawer_movements(payment_id);
 
 -- =====================================================================
 -- 15. KOMISI KARYAWAN (salon, barbershop, bengkel)

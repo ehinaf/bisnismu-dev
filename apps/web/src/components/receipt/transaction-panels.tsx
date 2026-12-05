@@ -81,11 +81,13 @@ export function PaymentsPanel({ transaction }: { transaction: TransactionDetail 
               </span>
               <div className="min-w-0 flex-1 leading-tight">
                 <p className="truncate text-sm font-medium">
-                  {p.is_receivable ? "Kasbon / Piutang" : p.channel_name_snapshot}
+                  {p.is_receivable ? "Kasbon / Piutang" : p.is_deposit ? `DP · ${p.channel_name_snapshot}` : p.channel_name_snapshot}
                 </p>
-                {(p.reference_number || p.is_receivable) && (
+                {(p.reference_number || p.is_receivable || p.is_deposit) && (
                   <p className="truncate text-xs text-muted-foreground">
-                    {p.is_receivable ? "Belum dibayar pelanggan" : `Ref. ${p.reference_number}`}
+                    {p.is_receivable
+                      ? "Belum dibayar pelanggan"
+                      : [p.is_deposit && "Diterima sebelum pesanan selesai", p.reference_number && `Ref. ${p.reference_number}`].filter(Boolean).join(" · ")}
                   </p>
                 )}
               </div>

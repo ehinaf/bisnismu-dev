@@ -8,6 +8,7 @@ import {
   CalendarClock,
   CheckCircle2,
   ChevronRight,
+  ClipboardList,
   Clock,
   Coins,
   Truck,
@@ -37,6 +38,8 @@ const ICONS: Record<DashboardAttentionKind, LucideIcon> = {
   booking_pending: CalendarClock,
   booking_unpaid: CalendarClock,
   commission_unpaid: Coins,
+  preorder_late: ClipboardList,
+  preorder_soon: ClipboardList,
 };
 
 const TONE = {

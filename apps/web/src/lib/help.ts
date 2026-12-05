@@ -22,7 +22,9 @@ const can =
   (c) =>
     isManager(c) || c.permissions.includes(permission);
 const feature =
-  (key: "enable_tables" | "enable_kasbon" | "enable_loyalty" | "enable_bookings" | "enable_commission"): Condition =>
+  (
+    key: "enable_tables" | "enable_kasbon" | "enable_loyalty" | "enable_bookings" | "enable_commission" | "enable_preorders",
+  ): Condition =>
   (c) =>
     !!c.settings?.[key];
 const all =
@@ -42,6 +44,7 @@ export type TopicId =
   | "pelanggan"
   | "promo"
   | "booking"
+  | "pesanan"
   | "laporan"
   | "pengaturan";
 
@@ -53,6 +56,7 @@ export const TOPICS: Array<{ id: TopicId; label: string }> = [
   { id: "pelanggan", label: "Pelanggan" },
   { id: "promo", label: "Promo & voucher" },
   { id: "booking", label: "Booking & komisi" },
+  { id: "pesanan", label: "Pesanan & catering" },
   { id: "laporan", label: "Laporan & biaya" },
   { id: "pengaturan", label: "Pengaturan" },
 ];
@@ -389,6 +393,62 @@ export function guidesFor(ctx: HelpContext): HelpGuide[] {
       when: all(isManager, feature("enable_commission")),
     },
 
+    // ----------------------------------------------------------------- pesanan
+    {
+      id: "pesanan-catat",
+      topic: "pesanan",
+      title: "Mencatat pesanan catering atau kue",
+      steps: [
+        "Buka Pesanan lalu tekan Pesanan Baru.",
+        "Ketuk menu yang dipesan dan atur jumlahnya, misalnya 100 nasi box.",
+        "Pilih pemesan, tanggal & jam, lalu Diantar (isi alamat & ongkos kirim) atau Diambil sendiri.",
+        "Bila pelanggan membayar uang muka, pilih metodenya di bagian DP, isi nominal atau ketuk 30%/50%.",
+        "Tekan Simpan pesanan. Harga dikunci saat itu; stok belum dipotong.",
+      ],
+      note: "DP tunai masuk ke laci shift yang sedang buka sebagai Kas Masuk.",
+      link: { href: "/preorders/new", label: "Buat pesanan" },
+      when: all(feature("enable_preorders"), any(isManager, (c) => c.role === "cashier")),
+    },
+    {
+      id: "pesanan-selesai",
+      topic: "pesanan",
+      title: "Menyerahkan dan melunasi pesanan",
+      steps: [
+        "Di detail pesanan, tandai tahap Diproses saat mulai dimasak, lalu Siap.",
+        "DP tambahan bisa dicatat kapan saja lewat Terima DP.",
+        "Saat pesanan diserahkan, tekan Selesaikan & lunasi lalu bayar sisa tagihannya. Bila DP sudah menutup semuanya, cukup tekan Lunasi & Selesaikan.",
+        "Pelanggan langganan boleh membayar sisa dengan Kasbon.",
+      ],
+      note: "Stok bahan (resep, isi paket) dipotong saat pesanan diselesaikan.",
+      link: { href: "/preorders", label: "Buka Pesanan" },
+      when: all(feature("enable_preorders"), any(isManager, (c) => c.role === "cashier")),
+    },
+    {
+      id: "pesanan-bahan",
+      topic: "pesanan",
+      title: "Menghitung kebutuhan bahan",
+      steps: [
+        "Buka Pesanan, tab Kebutuhan bahan.",
+        "Pilih Hari ini, Besok, atau rentang tanggal antar.",
+        "Lihat jumlah menu yang harus dibuat dan bahan yang kurang dibanding stok sekarang.",
+        "Tekan Beli kekurangan untuk membuat pembelian berisi bahan yang kurang, atau Cetak daftar untuk dapur.",
+      ],
+      note: "Bahan terhitung dari resep produk — atur resep di Produk supaya hasilnya lengkap.",
+      link: { href: "/preorders?tab=needs", label: "Buka Kebutuhan bahan" },
+      when: feature("enable_preorders"),
+    },
+    {
+      id: "pesanan-invoice",
+      topic: "pesanan",
+      title: "Mengirim invoice atau penawaran harga",
+      steps: [
+        "Di detail pesanan, tekan Invoice.",
+        "Pilih Invoice (dengan DP dan sisa tagihan) atau Penawaran harga.",
+        "Tekan Cetak / simpan PDF, lalu kirim file-nya ke pelanggan. Tombol WhatsApp mengirim ringkasan pesanan.",
+      ],
+      when: all(feature("enable_preorders"), any(isManager, (c) => c.role === "cashier")),
+    },
+
     // ----------------------------------------------------------------- laporan
     {
       id: "laporan-dashboard",
@@ -504,7 +564,7 @@ export function guidesFor(ctx: HelpContext): HelpGuide[] {
       steps: [
         "Pajak & Biaya: tambah PPN atau service charge.",
         "Metode Pembayaran: tambah QRIS atau transfer beserta biayanya.",
-        "Fitur: nyalakan meja, kasbon, loyalti, booking, atau komisi sesuai kebutuhan.",
+        "Fitur: nyalakan meja, pesanan (pre-order), kasbon, loyalti, booking, atau komisi sesuai kebutuhan.",
       ],
       link: { href: "/settings#fitur", label: "Buka Pengaturan" },
       when: canOpenSettings,
@@ -541,7 +601,35 @@ export function guidesFor(ctx: HelpContext): HelpGuide[] {
 
 export function faqsFor(ctx: HelpContext): HelpFaq[] {
   const manager = isManager(ctx);
+  const preorders = !!ctx.settings?.enable_preorders;
   const faqs: HelpFaq[] = [
+    ...(preorders
+      ? [
+          {
+            id: "faq-pesanan-stok",
+            topic: "pesanan" as const,
+            question: "Kapan stok bahan untuk pesanan dipotong?",
+            answer:
+              "Saat pesanan diselesaikan (Selesaikan & lunasi), bukan saat dicatat — jadi stok di menu Stok tetap sesuai barang yang ada sampai hari masak. Kebutuhan bahan pesanan mendatang bisa dilihat di tab Kebutuhan bahan.",
+            link: { href: "/preorders?tab=needs", label: "Buka Kebutuhan bahan" },
+          },
+          {
+            id: "faq-pesanan-batal",
+            topic: "pesanan" as const,
+            question: "Pesanan batal padahal DP sudah dibayar.",
+            answer:
+              "Tekan Batalkan pesanan di detail pesanan (butuh izin void). DP dicatat dikembalikan: DP tunai otomatis keluar dari laci shift yang sedang buka, DP transfer dikembalikan di luar aplikasi. Bila DP tidak dikembalikan (hangus), ubah isi pesanan menjadi biaya pembatalan senilai DP lalu selesaikan pesanannya.",
+          },
+          {
+            id: "faq-pesanan-laci",
+            topic: "pesanan" as const,
+            question: "DP tunai tidak muncul di Penjualan tunai laci.",
+            answer:
+              "DP tercatat sebagai Kas Masuk di shift saat DP diterima, sedangkan penjualannya baru masuk laporan saat pesanan diselesaikan. Jadi saldo laci tetap cocok walau DP dan pelunasan terjadi di shift berbeda.",
+            link: { href: "/cashdrawer", label: "Buka Kas & Laci" },
+          },
+        ]
+      : []),
     {
       id: "faq-laci",
       topic: "kas",
@@ -730,6 +818,7 @@ const PATH_TOPICS: Array<[string, TopicId]> = [
   ["/customers", "pelanggan"],
   ["/promotions", "promo"],
   ["/bookings", "booking"],
+  ["/preorders", "pesanan"],
   ["/reports", "laporan"],
   ["/expenses", "laporan"],
   ["/settings", "pengaturan"],

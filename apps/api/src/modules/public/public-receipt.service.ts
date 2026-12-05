@@ -33,7 +33,7 @@ const RECEIPT_SELECT = {
       modifiers: { select: { modifier_name_snapshot: true } },
     },
   },
-  payments: { select: { channel_name_snapshot: true, amount: true, is_receivable: true } },
+  payments: { select: { channel_name_snapshot: true, amount: true, is_receivable: true, is_deposit: true }, orderBy: { paid_at: "asc" } },
   reference_transaction: { select: { transaction_number: true } },
   // Rincian potongan: promo otomatis (snapshot nama), voucher (kode tidak bisa diubah), poin.
   discounts: { select: { discount_name_snapshot: true, amount_applied: true } },
@@ -115,7 +115,8 @@ export class PublicReceiptService {
       total: t.total,
       change_due: t.change_due,
       payments: t.payments.map((p) => ({
-        method: p.is_receivable ? "Kasbon" : p.channel_name_snapshot,
+        // DP pesanan diterima sebelum pelunasan — ditandai supaya pelanggan mengenalinya.
+        method: p.is_receivable ? "Kasbon" : p.is_deposit ? `DP · ${p.channel_name_snapshot}` : p.channel_name_snapshot,
         amount: p.amount,
       })),
     };

@@ -105,6 +105,8 @@ export interface BusinessSettings {
   kasbon_due_days: number;
   enable_loyalty: boolean;
   enable_commission: boolean;
+  /** Pesanan berjadwal + DP (catering, kue pesanan). */
+  enable_preorders: boolean;
   receipt_via_whatsapp: boolean;
   theme_color: ThemeColor;
 }
@@ -229,6 +231,9 @@ export interface CheckoutQuote {
   delivery_fee: string;
   rounding_adjustment: string;
   total: string;
+  /** Hanya untuk pesanan: DP yang sudah diterima & sisa yang dibayar saat pelunasan. */
+  deposit_total?: string;
+  amount_due?: string;
 }
 
 export interface TransactionItemDetail {
@@ -252,6 +257,8 @@ export interface PaymentDetail {
   channel_name_snapshot: string;
   amount: string;
   is_receivable?: boolean;
+  /** DP pesanan yang diterima sebelum pelunasan. */
+  is_deposit?: boolean;
   reference_number?: string | null;
   payment_channel?: { channel_type: string } | null;
 }
@@ -1110,7 +1117,9 @@ export type DashboardAttentionKind =
   | "booking_late"
   | "booking_pending"
   | "booking_unpaid"
-  | "commission_unpaid";
+  | "commission_unpaid"
+  | "preorder_late"
+  | "preorder_soon";
 
 export interface DashboardAttentionItem {
   kind: DashboardAttentionKind;
@@ -1215,4 +1224,117 @@ export interface ImportItemsResult {
   new_units: string[];
   /** 0 pada pratinjau. */
   imported: number;
+}
+
+// ─── Pesanan (pre-order) — catering, kue, pesanan jauh hari dengan DP ───
+
+export type PreorderStage = "pending" | "in_progress" | "ready";
+export type PreorderType = "delivery" | "takeaway";
+export type PreorderListStatus = "active" | "completed" | "cancelled";
+
+/** Baris GET /preorders. */
+export interface PreorderSummary {
+  id: string;
+  transaction_number: string;
+  /** open = aktif, completed/refunded/partially_refunded = selesai, void = batal. */
+  status: string;
+  preorder_stage: PreorderStage | null;
+  scheduled_at: string;
+  order_type: PreorderType;
+  delivery_address: string | null;
+  delivery_fee: string;
+  subtotal: string;
+  total: string;
+  notes: string | null;
+  created_at: string;
+  completed_at: string | null;
+  void_reason: string | null;
+  customer: { id: string; name: string; phone: string | null } | null;
+  items: Array<{
+    id: string;
+    item_name_snapshot: string;
+    variant_name_snapshot: string | null;
+    quantity: string;
+    notes: string | null;
+    modifiers: Array<{ modifier_name_snapshot: string }>;
+    item: { unit: SaleUnit | null } | null;
+  }>;
+  deposit_total: string;
+  /** Sisa tagihan (0 untuk yang sudah selesai/batal). */
+  amount_due: string;
+}
+
+/** GET /preorders/:id — bentuknya juga cocok sebagai OpenBillTransaction untuk pelunasan. */
+export interface PreorderDetail {
+  id: string;
+  transaction_number: string;
+  status: string;
+  preorder_stage: PreorderStage | null;
+  scheduled_at: string;
+  order_type: PreorderType;
+  delivery_address: string | null;
+  delivery_fee: string;
+  dining_table_id: string | null;
+  guest_count: number | null;
+  subtotal: string;
+  discount_total: string;
+  tax_total: string;
+  service_charge_total: string;
+  rounding_adjustment: string;
+  total: string;
+  amount_paid: string;
+  change_due: string;
+  notes: string | null;
+  void_reason: string | null;
+  created_at: string;
+  completed_at: string | null;
+  items: Array<
+    Omit<TransactionItemDetail, "modifiers"> & {
+      variant_id: string | null;
+      modifiers: Array<{ modifier_id: string | null; modifier_name_snapshot: string }>;
+    }
+  >;
+  taxes: Array<{ id: string; tax_name_snapshot: string | null; rate_snapshot: string | null; amount: string }>;
+  discounts: Array<{ id: string; discount_name_snapshot: string | null; amount_applied: string }>;
+  payments: Array<
+    PaymentDetail & {
+      paid_at: string;
+      fee_amount: string;
+      receiver: { id: string; name: string } | null;
+    }
+  >;
+  customer: { id: string; name: string; phone: string | null; address: string | null; loyalty_points: number } | null;
+  cashier: { id: string; name: string } | null;
+  outlet: { id: string; name: string; address: string | null; phone: string | null };
+  refund_transactions: Array<{ id: string; transaction_number: string; total: string; created_at: string }>;
+  deposit_total: string;
+  amount_due: string;
+}
+
+/** GET /preorders/needs — kebutuhan produksi untuk rentang tanggal antar. */
+export interface PreorderNeeds {
+  from: string;
+  to: string;
+  orders: Array<{
+    id: string;
+    transaction_number: string;
+    scheduled_at: string;
+    scheduled_date: string;
+    preorder_stage: PreorderStage | null;
+    customer: { name: string } | null;
+  }>;
+  menu: Array<{ item_id: string; variant_id: string | null; name: string; quantity: string }>;
+  materials: Array<{
+    item_id: string;
+    variant_id: string | null;
+    inventory_id: string | null;
+    name: string;
+    variant_name: string | null;
+    item_type: string | null;
+    unit: SaleUnit | null;
+    required: string;
+    on_hand: string;
+    shortage: string;
+    unit_cost: string;
+  }>;
 }

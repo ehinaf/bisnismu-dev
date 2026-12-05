@@ -9,6 +9,7 @@ import {
   Calculator,
   CalendarClock,
   ChevronsLeft,
+  ClipboardList,
   HelpCircle,
   History,
   LayoutGrid,
@@ -54,7 +55,7 @@ interface NavItem {
   labelWithoutTables?: string;
   badge?: "open-orders" | "low-stock";
   /** Hanya tampil bila salah satu fitur ini aktif. */
-  features?: Array<"enable_bookings" | "enable_commission">;
+  features?: Array<"enable_bookings" | "enable_commission" | "enable_preorders">;
   /** Kasir ikut memakai menu manajemen ini, bila fiturnya aktif. */
   cashier?: { label: string; feature: "enable_bookings"; group: NavGroupId };
   /** Hanya untuk kasir/staf yang punya izin ini (manajemen memakai menu lengkapnya). */
@@ -80,6 +81,8 @@ const NAV_ITEMS: NavItem[] = [
     badge: "open-orders",
     group: "sales",
   },
+  // Pesanan jauh hari (catering, kue) — kasir mencatat, staf dapur melihat.
+  { label: "Pesanan", href: "/preorders", icon: ClipboardList, features: ["enable_preorders"], group: "sales" },
   { label: "Riwayat", href: "/history", icon: History, group: "sales" },
   { label: "Kas & Laci", href: "/cashdrawer", icon: Wallet, group: "sales" },
   // Kasir ber-izin mencatat kiriman supplier; manajemen memakai menu Pembelian.

@@ -17,7 +17,8 @@ export interface AttentionItem {
     | "supplier_overdue" | "supplier_due" | "delivery_late"
     | "kasbon_overdue" | "kasbon_due"
     | "booking_late" | "booking_pending" | "booking_unpaid"
-    | "commission_unpaid";
+    | "commission_unpaid"
+    | "preorder_late" | "preorder_soon";
   severity: AttentionSeverity;
   count: number;
   /** Nilai rupiah terkait, bila ada. */
@@ -122,7 +123,14 @@ export class AttentionService {
     // --------------------------------------------------------- order ditahan
     const held = await this.prisma.transaction.groupBy({
       by: ["outlet_id"],
-      where: { business_id: businessId, outlet_id: { in: outletIds }, status: "open", created_at: { lt: new Date(now.getTime() - STALE_ORDER_MS) } },
+      // Pesanan berjadwal memang terbuka berhari-hari — punya penanda sendiri di bawah.
+      where: {
+        business_id: businessId,
+        outlet_id: { in: outletIds },
+        status: "open",
+        scheduled_at: null,
+        created_at: { lt: new Date(now.getTime() - STALE_ORDER_MS) },
+      },
       _count: { _all: true },
       _sum: { total: true },
     });
@@ -182,6 +190,23 @@ export class AttentionService {
         add({ kind: "booking_late", severity: "medium", count: lateCount, ...base });
         add({ kind: "booking_pending", severity: "low", count: pending, ...base });
         add({ kind: "booking_unpaid", severity: "high", count: unpaidCount, ...base });
+      }
+    }
+
+    // --------------------------------------------------------------- pesanan
+    if (settings?.enable_preorders) {
+      const dayAfterTomorrow = zonedDayStart(addDays(today, 2), timeZone);
+      for (const outlet of outlets) {
+        const open = await this.prisma.transaction.findMany({
+          where: { business_id: businessId, outlet_id: outlet.id, status: "open", scheduled_at: { not: null, lt: dayAfterTomorrow } },
+          select: { scheduled_at: true, total: true },
+        });
+        // Lewat jam antar tapi belum diselesaikan (lunas) di kasir.
+        const late = open.filter((o) => o.scheduled_at! < now);
+        const soon = open.filter((o) => o.scheduled_at! >= now);
+        const base = { detail: outlet.name, outlet_id: outlet.id };
+        add({ kind: "preorder_late", severity: "medium", count: late.length, amount: sum(late.map((o) => o.total)).toFixed(2), ...base });
+        add({ kind: "preorder_soon", severity: "low", count: soon.length, amount: sum(soon.map((o) => o.total)).toFixed(2), ...base });
       }
     }
 

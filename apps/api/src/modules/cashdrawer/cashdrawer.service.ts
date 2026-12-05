@@ -95,6 +95,8 @@ export class CashdrawerService {
     const cashTenderedAgg = await db.payment.aggregate({
       where: {
         is_receivable: false,
+        // DP pesanan masuk laci saat diterima (Kas Masuk bertaut ke payment), bukan di sesi pelunasan.
+        is_deposit: false,
         payment_channel: { channel_type: "cash" },
         transaction: { cash_drawer_session_id: sessionId, status: { in: COUNTED_STATUSES } },
       },
@@ -131,8 +133,9 @@ export class CashdrawerService {
     const [sales, refunds, payments] = await Promise.all([
       db.transaction.aggregate({ where: { ...where, transaction_type: "sale" }, _sum: { total: true }, _count: true }),
       db.transaction.aggregate({ where: { ...where, transaction_type: "refund" }, _sum: { total: true }, _count: true }),
+      // DP pesanan diterima di sesi lain (tercatat sebagai Kas Masuk di sesi itu).
       db.payment.findMany({
-        where: { transaction: where },
+        where: { transaction: where, is_deposit: false },
         select: {
           amount: true,
           is_receivable: true,

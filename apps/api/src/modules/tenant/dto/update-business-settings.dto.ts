@@ -61,6 +61,10 @@ export class UpdateBusinessSettingsDto {
 
   @IsOptional()
   @IsBoolean()
+  enable_preorders?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
   receipt_via_whatsapp?: boolean;
 
   /** Hanya pemilik. Bukan IsOptional: kolomnya wajib terisi, jadi `null` ditolak. */

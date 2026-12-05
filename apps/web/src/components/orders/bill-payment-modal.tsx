@@ -103,12 +103,18 @@ export function BillPaymentModal({
   );
 
   const total = quote ? Number(quote.total) : Number(bill.total);
+  // Pesanan: DP yang sudah diterima mengurangi yang harus dibayar sekarang.
+  const deposit = quote?.deposit_total ? Number(quote.deposit_total) : 0;
+  const due = quote?.amount_due !== undefined ? Number(quote.amount_due) : total;
   const discountTotal = quote ? Number(quote.discount_total) : 0;
   const taxDisplay = quote ? addMoney(quote.tax_total, quote.service_charge_total) : 0;
-  const check = checkPayments(total, payments);
+  const check = checkPayments(due, payments);
   const { remaining, change, covered } = check;
   const blockingError = quoteError ?? (payments.length > 0 ? check.error : null);
-  const canSubmit = payments.length > 0 && remaining === 0 && !blockingError && !quoteLoading && !submitting;
+  // DP yang sudah menutup seluruh tagihan = cukup diselesaikan tanpa pembayaran baru.
+  const settledByDeposit = !!quote && deposit > 0 && due === 0;
+  const canSubmit =
+    (payments.length > 0 || settledByDeposit) && remaining === 0 && !blockingError && !quoteLoading && !submitting;
 
   const voucher = voucherState({
     code: voucherCode,
@@ -121,7 +127,7 @@ export function BillPaymentModal({
   const cashChannel = channels.find((c) => c.channel_type === "cash");
   const cashPayment = payments.find((p) => p.channel_type === "cash" && !p.is_receivable);
   const paidByOthers = addMoney(...payments.filter((p) => p !== cashPayment).map((p) => p.amount));
-  const cashDue = Math.max(0, subtractMoney(total, paidByOthers));
+  const cashDue = Math.max(0, subtractMoney(due, paidByOthers));
   const hasKasbon = payments.some((p) => p.is_receivable);
   const quickCash =
     cashChannel && cashDue > 0 && (payments.length === 0 || cashPayment)
@@ -157,7 +163,7 @@ export function BillPaymentModal({
     }
     if (payments.length === 1 && remaining === 0) {
       setPayments([]);
-      add(channel, total);
+      add(channel, due);
     } else add(channel, remaining);
   }
 
@@ -171,7 +177,7 @@ export function BillPaymentModal({
     }
     if (payments.length === 1 && remaining === 0) {
       setPayments([]);
-      add(kasbonChannel, total, true);
+      add(kasbonChannel, due, true);
     } else add(kasbonChannel, remaining, true);
   }
 
@@ -235,7 +241,15 @@ export function BillPaymentModal({
   });
 
   const statusCard =
-    payments.length === 0 ? (
+    payments.length === 0 && settledByDeposit ? (
+      <div className="flex items-center gap-3 rounded-xl border border-success/25 bg-success/10 px-4 py-2.5 text-sm">
+        <CircleCheck className="h-5 w-5 shrink-0 text-success" />
+        <span>
+          <span className="font-semibold text-success">Sudah lunas dari DP.</span>{" "}
+          <span className="text-muted-foreground">Tidak perlu pembayaran baru.</span>
+        </span>
+      </div>
+    ) : payments.length === 0 ? (
       <div className="flex items-center gap-3 rounded-xl border border-dashed border-border px-4 py-2.5 text-sm text-muted-foreground">
         <CircleDollarSign className="h-5 w-5 shrink-0" />
         Pilih metode pembayaran untuk melanjutkan.
@@ -324,6 +338,18 @@ export function BillPaymentModal({
                 <dt className="font-semibold">Total</dt>
                 <dd className="text-lg font-bold tabular-nums">{formatCurrency(total)}</dd>
               </div>
+              {deposit > 0 && (
+                <>
+                  <div className="flex justify-between">
+                    <dt className="text-muted-foreground">DP diterima</dt>
+                    <dd className="tabular-nums text-success">− {formatCurrency(deposit)}</dd>
+                  </div>
+                  <div className="flex items-baseline justify-between">
+                    <dt className="font-semibold">Sisa tagihan</dt>
+                    <dd className="font-bold tabular-nums">{formatCurrency(due)}</dd>
+                  </div>
+                </>
+              )}
             </dl>
           </aside>
 
@@ -332,16 +358,22 @@ export function BillPaymentModal({
             <div className="flex flex-col gap-3.5 p-5 md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-contain md:py-4">
               <div className="flex items-center justify-between gap-3 rounded-2xl border border-primary/15 bg-primary/5 px-5 py-3">
                 <div className="leading-tight">
-                  <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">Total tagihan</p>
+                  <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                    {deposit > 0 ? "Sisa tagihan" : "Total tagihan"}
+                  </p>
                   {quoteLoading ? (
                     <p className="mt-0.5 text-xs text-muted-foreground">Menghitung ulang…</p>
+                  ) : deposit > 0 ? (
+                    <p className="mt-0.5 text-xs text-muted-foreground">
+                      Total {formatCurrency(total)} − DP {formatCurrency(deposit)}
+                    </p>
                   ) : (
                     discountTotal > 0 && (
                       <p className="mt-0.5 text-xs font-semibold text-success">Total diskon {formatCurrency(discountTotal)}</p>
                     )
                   )}
                 </div>
-                <p className="text-3xl font-bold tracking-tight text-primary tabular-nums">{formatCurrency(total)}</p>
+                <p className="text-3xl font-bold tracking-tight text-primary tabular-nums">{formatCurrency(due)}</p>
               </div>
 
               <StaffAssignmentNotice
@@ -503,7 +535,7 @@ export function BillPaymentModal({
                 className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 text-base font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <CircleCheck className="h-5 w-5" />
-                Bayar &amp; Tutup Order
+                {deposit > 0 ? <>Lunasi &amp; Selesaikan</> : <>Bayar &amp; Tutup Order</>}
                 <Kbd className="hidden border-primary-foreground/30 bg-primary-foreground/10 text-primary-foreground md:inline-flex">
                   F9
                 </Kbd>

@@ -222,19 +222,27 @@ export function PurchaseOrderEditor({ orderId }: { orderId?: string }) {
     };
   }, [form.outletId, items.length, tracked]);
 
-  // ---- usulan restok dari halaman Stok (?restock=id,id)
+  // ---- usulan restok dari halaman Stok (?restock=id,id) atau kekurangan bahan
+  // pesanan (?needs=id~jumlah,id~jumlah — jumlah sesuai kekurangan, bukan usulan restok)
   useEffect(() => {
-    const ids = params.get("restock");
-    if (!ids || orderId || restockHandled.current || rowsLoading || rows.length === 0) return;
+    const restockIds = params.get("restock");
+    const needs = params.get("needs");
+    if ((!restockIds && !needs) || orderId || restockHandled.current || rowsLoading || rows.length === 0) return;
     restockHandled.current = true;
-    const wanted = new Set(ids.split(","));
+    const quantities = new Map(
+      (needs ?? "").split(",").flatMap((part) => {
+        const [id, qty] = part.split("~");
+        return id && Number(qty) > 0 ? [[id, Number(qty)] as const] : [];
+      }),
+    );
+    const wanted = new Set(restockIds ? restockIds.split(",") : quantities.keys());
     const picked = rows.filter((r) => wanted.has(r.id));
     router.replace("/purchases/new", { scroll: false });
     if (picked.length === 0) {
       toast.error("Barang terpilih tidak ditemukan di outlet ini.");
       return;
     }
-    void addRows(picked, true);
+    void addRows(picked, true, quantities);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows, rowsLoading]);
 
@@ -253,7 +261,7 @@ export function PurchaseOrderEditor({ orderId }: { orderId?: string }) {
     });
   }
 
-  async function addRows(picked: InventoryRow[], restock = false) {
+  async function addRows(picked: InventoryRow[], restock = false, quantities?: ReadonlyMap<string, number>) {
     const cache = await ensureVariants(picked.filter((r) => r.variant_id).map((r) => r.item_id));
     let lastKey = "";
     setForm((f) => {
@@ -268,7 +276,11 @@ export function PurchaseOrderEditor({ orderId }: { orderId?: string }) {
           {
             ...key,
             label: rowLabel(row),
-            quantity: restock || needsRestock(row) ? quantityToInput(restockQuantity(row)) : "1",
+            quantity: quantities?.has(row.id)
+              ? quantityToInput(quantities.get(row.id)!)
+              : restock || needsRestock(row)
+                ? quantityToInput(restockQuantity(row))
+                : "1",
             unit_cost: last?.cost ?? catalog,
             catalog_cost: catalog,
           },

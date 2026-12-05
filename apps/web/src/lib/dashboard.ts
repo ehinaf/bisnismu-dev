@@ -84,6 +84,16 @@ export const ATTENTION: Record<
     action: "Bayar komisi",
     href: "/bookings?tab=commission",
   },
+  preorder_late: {
+    title: (i) => `${plural(i)} pesanan lewat jadwal belum diselesaikan (${rupiah(i)})`,
+    action: "Lihat pesanan",
+    href: "/preorders",
+  },
+  preorder_soon: {
+    title: (i) => `${plural(i)} pesanan diantar hari ini & besok (${rupiah(i)})`,
+    action: "Siapkan bahan",
+    href: "/preorders?tab=needs",
+  },
 };
 
 const dateLabel = (iso: string) =>

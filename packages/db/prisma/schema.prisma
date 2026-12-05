@@ -95,6 +95,7 @@ model BusinessSetting {
   kasbon_due_days      Int           @default(14) // jatuh tempo kasbon baru; 0 = tanpa jatuh tempo
   enable_loyalty       Boolean       @default(false)
   enable_commission    Boolean       @default(false) // komisi karyawan (salon dsb)
+  enable_preorders     Boolean       @default(false) // pesanan jauh hari + DP (catering, kue)
   receipt_via_whatsapp Boolean       @default(true)
   // Warna tema aplikasi pilihan pemilik (daftar sah divalidasi di API).
   theme_color          String        @default("blue") @db.VarChar(20)
@@ -144,6 +145,7 @@ model User {
   purchase_payments_created     PurchaseOrderPayment[] @relation("PurchasePaymentCreatedBy")
   purchase_attachments_created  PurchaseOrderAttachment[] @relation("PurchaseAttachmentCreatedBy")
   receivable_payments           ReceivablePayment[]  @relation("ReceivablePaymentReceivedBy")
+  deposits_received             Payment[]            @relation("PaymentReceivedBy")
   cash_drawer_sessions_opened   CashDrawerSession[]  @relation("CashDrawerSessionOpenedBy")
   cash_drawer_sessions_closed   CashDrawerSession[]  @relation("CashDrawerSessionClosedBy")
   cash_drawer_movements_created CashDrawerMovement[] @relation("CashDrawerMovementCreatedBy")
@@ -1149,6 +1151,7 @@ model CashDrawerMovement {
   expense_id              String?        @db.Uuid // diisi bila kas keluar/koreksi berasal dari pengeluaran
   purchase_payment_id     String?        @db.Uuid // diisi bila kas keluar/koreksi berasal dari bayar supplier
   receivable_payment_id   String?        @db.Uuid // diisi bila kas masuk/koreksi berasal dari cicilan kasbon
+  payment_id              String?        @db.Uuid // diisi bila kas masuk/keluar berasal dari DP pesanan
   created_at              DateTime       @default(now()) @db.Timestamptz(6)
 
   cash_drawer_session CashDrawerSession @relation(fields: [cash_drawer_session_id], references: [id], onDelete: Cascade)
@@ -1156,10 +1159,12 @@ model CashDrawerMovement {
   expense             Expense?          @relation(fields: [expense_id], references: [id], onDelete: SetNull)
   purchase_payment    PurchaseOrderPayment? @relation(fields: [purchase_payment_id], references: [id], onDelete: SetNull)
   receivable_payment  ReceivablePayment?    @relation(fields: [receivable_payment_id], references: [id], onDelete: SetNull)
+  payment             Payment?              @relation(fields: [payment_id], references: [id], onDelete: SetNull)
 
   @@index([expense_id])
   @@index([purchase_payment_id])
   @@index([receivable_payment_id])
+  @@index([payment_id])
   @@map("cash_drawer_movements")
 }
 
@@ -1288,6 +1293,13 @@ enum transaction_status {
   partially_refunded
 }
 
+// Tahap pengerjaan pesanan (pre-order); selesai = transaksi completed.
+enum preorder_stage {
+  pending // baru dipesan
+  in_progress // sedang dimasak / dikerjakan
+  ready // siap diantar / diambil
+}
+
 enum transaction_type {
   sale
   refund
@@ -1328,6 +1340,10 @@ model Transaction {
   delivery_address             String? // untuk order_type = delivery
   delivery_fee                 Decimal         @default(0) @db.Decimal(14, 2)
   notes                        String?
+  // Pesanan (pre-order): terisi = open bill berjadwal (tanggal & jam antar/ambil).
+  // Stoknya baru dipotong saat pesanan diselesaikan, DP tercatat sebagai payments.is_deposit.
+  scheduled_at                 DateTime?       @db.Timestamptz(6)
+  preorder_stage               preorder_stage?
   created_at                   DateTime        @default(now()) @db.Timestamptz(6)
   completed_at                 DateTime?       @db.Timestamptz(6)
 
@@ -1359,6 +1375,7 @@ model Transaction {
   // Partial index: `WHERE status = 'open'` ditambahkan manual di migrasi SQL
   // untuk mempercepat pencarian open bill.
   @@index([outlet_id, status])
+  @@index([outlet_id, scheduled_at])
   @@map("transactions")
 }
 
@@ -1450,10 +1467,16 @@ model Payment {
   fee_amount             Decimal @default(0) @db.Decimal(14, 2) // MDR terhitung, utk laporan net revenue
   reference_number       String? @db.VarChar(100)
   is_receivable           Boolean @default(false) // TRUE = dibayar sebagai kasbon/piutang
+  // TRUE = uang muka (DP) pesanan, diterima sebelum transaksi selesai. Tunainya masuk laci
+  // lewat cash_drawer_movements.payment_id saat diterima, bukan lewat penjualan tunai sesi.
+  is_deposit              Boolean @default(false)
+  received_by             String?  @db.Uuid
   paid_at                 DateTime @default(now()) @db.Timestamptz(6)
 
   transaction     Transaction     @relation(fields: [transaction_id], references: [id], onDelete: Cascade)
   payment_channel PaymentChannel? @relation(fields: [payment_channel_id], references: [id])
+  receiver        User?           @relation("PaymentReceivedBy", fields: [received_by], references: [id])
+  cash_movements  CashDrawerMovement[]
 
   @@index([transaction_id])
   @@map("payments")
