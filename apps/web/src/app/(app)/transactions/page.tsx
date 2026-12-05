@@ -8,6 +8,7 @@ import { Modal } from "@/components/ui/modal";
 import { Kbd } from "@/components/ui/kbd";
 import { PosOrderButtons, PosSearch } from "@/components/pos/pos-toolbar";
 import { CategoryChips } from "@/components/pos/category-chips";
+import { sellableCatalog } from "@/lib/catalog";
 import { OpenShiftDialog } from "@/components/shell/shift-dialogs";
 import { PosCart } from "@/components/pos/pos-cart";
 import { PaymentPanel } from "@/components/pos/payment-panel";
@@ -102,8 +103,9 @@ export default function TransactionsPage() {
       apiClient.get<Tax[]>("/tenant/taxes"),
     ])
       .then(([itemsRes, categoriesRes, channelsRes, settingsRes, taxesRes]) => {
-        setCatalogItems(itemsRes);
-        setCategories(categoriesRes);
+        const sellable = sellableCatalog(itemsRes, categoriesRes);
+        setCatalogItems(sellable.items);
+        setCategories(sellable.categories);
         setChannels(channelsRes);
         setSettings(settingsRes);
         setTaxes(taxesRes);

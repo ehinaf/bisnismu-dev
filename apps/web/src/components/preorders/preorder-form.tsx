@@ -17,6 +17,7 @@ import { LeaveGuard } from "@/components/ui/leave-guard";
 import { MoneyInput } from "@/components/ui/money-input";
 import { SearchInput } from "@/components/ui/search-input";
 import { apiClient, ApiError } from "@/lib/api-client";
+import { sellableCatalog } from "@/lib/catalog";
 import {
   addCartLine,
   countCartItems,
@@ -106,9 +107,9 @@ export function PreorderForm({ outlet, order }: { outlet: { id: string; name: st
     ])
       .then(([items, cats, chans]) => {
         // Bahan baku tidak dijual sebagai menu.
-        const menu = items.filter((i) => i.item_type !== "ingredient");
-        setCatalog(menu);
-        setCategories(cats);
+        const menu = sellableCatalog(items, cats);
+        setCatalog(menu.items);
+        setCategories(menu.categories);
         setChannels(chans.filter((c) => c.is_active));
         if (order) setLines(linesFromOrder(order, items));
       })
