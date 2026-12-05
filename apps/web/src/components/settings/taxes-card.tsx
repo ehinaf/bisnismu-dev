@@ -111,7 +111,7 @@ export function TaxesCard() {
   const formRate = form ? parseDecimal(form.rate, 2) : null;
 
   return (
-    <div className="grid items-start gap-4 2xl:grid-cols-[minmax(0,1fr)_21rem]">
+    <div className="grid grid-cols-1 items-start gap-4 2xl:grid-cols-[minmax(0,1fr)_21rem]">
       <Card className="overflow-hidden">
         <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
           <div>

@@ -362,7 +362,7 @@ export function PurchaseOrderEditor({ orderId }: { orderId?: string }) {
     return (
       <Page width="full">
         <PageHeader title={title} backHref={backHref} backLabel={orderId ? "Detail PO" : "Pembelian"} />
-        <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="grid grid-cols-1 gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
           <SkeletonCard rows={6} />
           <SkeletonCard rows={4} />
         </div>
@@ -390,7 +390,7 @@ export function PurchaseOrderEditor({ orderId }: { orderId?: string }) {
 
       <form
         noValidate
-        className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]"
+        className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]"
         onSubmit={(e) => {
           e.preventDefault();
           if (!saving) void save();
@@ -401,7 +401,7 @@ export function PurchaseOrderEditor({ orderId }: { orderId?: string }) {
             <h2 id="po-who" className="text-base font-semibold">
               Supplier & tujuan
             </h2>
-            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+            <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="po-supplier">Supplier</Label>
                 <Select

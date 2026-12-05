@@ -86,7 +86,7 @@ export function PreorderNeedsPanel({ outlet, canPurchase }: { outlet: { id: stri
 
       {!data && !error ? (
         <SkeletonRegion label="Menghitung kebutuhan">
-          <div className="grid gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             <Skeleton className="h-56 rounded-xl" />
             <Skeleton className="h-56 rounded-xl" />
           </div>
@@ -99,7 +99,7 @@ export function PreorderNeedsPanel({ outlet, canPurchase }: { outlet: { id: stri
         />
       ) : (
         data && (
-          <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
             <div className="flex flex-col gap-4">
               <section className="rounded-xl border border-border bg-card">
                 <header className="flex items-baseline justify-between border-b border-border px-4 py-3">

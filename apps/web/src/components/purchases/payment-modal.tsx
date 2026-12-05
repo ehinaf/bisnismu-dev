@@ -310,7 +310,7 @@ export function RefundModal({
           <legend className="mb-1.5 text-sm font-medium">Diterima lewat</legend>
           <ChoiceCards name="po-refund-method" label="Cara uang diterima" value={method} options={options} onChange={setMethod} />
         </fieldset>
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="po-refund-date">Tanggal</Label>
             <Input

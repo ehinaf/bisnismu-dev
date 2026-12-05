@@ -116,7 +116,7 @@ export function TransferFormModal({
       bodyClassName="flex flex-col overflow-hidden p-0"
     >
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto overscroll-contain p-5">
-        <div className="grid items-end gap-3 sm:grid-cols-[1fr_auto_1fr]">
+        <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[1fr_auto_1fr]">
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="transfer-from">Dari outlet</Label>
             <Select
@@ -162,7 +162,7 @@ export function TransferFormModal({
             addLine();
           }}
         >
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="transfer-item">Item</Label>
               <Select

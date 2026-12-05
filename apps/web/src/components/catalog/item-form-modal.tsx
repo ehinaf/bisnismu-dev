@@ -584,7 +584,7 @@ export function ItemFormModal({
             onPick={(blob) => setPhoto({ src: URL.createObjectURL(blob), blob, dirty: true })}
             onRemove={() => setPhoto({ src: null, blob: null, dirty: !!item?.image_url || !!form.id })}
           />
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field id="name" label={isIngredient ? "Nama bahan" : "Nama produk"} required error={errors.name} className="sm:col-span-2">
               <Input
                 id="name"
@@ -638,7 +638,7 @@ export function ItemFormModal({
         </FormSection>
 
         <FormSection title="Harga">
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field
               id="base_price"
               label={isIngredient ? "Harga jual (opsional)" : "Harga jual"}
@@ -727,7 +727,7 @@ export function ItemFormModal({
                   </label>
                 ))}
               </div>
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 {!form.id && form.stock_mode === "own" && (
                   <Field id="initial_stock" label="Stok awal" error={errors.initial_stock} hint={outlet ? `Dicatat di outlet ${outlet.name}.` : "Pilih outlet di atas untuk mencatat stok."}>
                     <div className="relative">
@@ -846,7 +846,7 @@ export function ItemFormModal({
             open={openSections.has("details")}
             onToggle={() => void toggleSection("details", false)}
           >
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field id="barcode" label="Barcode" hint="Arahkan scanner ke kolom ini.">
                 <Input
                   id="barcode"
@@ -890,7 +890,7 @@ export function ItemFormModal({
               open={openSections.has("commission")}
               onToggle={() => void toggleSection("commission", false)}
             >
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="commission_type">Jenis komisi</Label>
                   <Select

@@ -160,7 +160,7 @@ function Reports() {
         <SkeletonRegion label="Memuat laporan" className="flex flex-col gap-6">
           {tab === "ringkasan" && <SkeletonStatCards count={4} className="lg:grid-cols-4" />}
           <Skeleton className="h-80 rounded-2xl" />
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
             <SkeletonCard rows={5} />
             <SkeletonCard rows={5} />
             <SkeletonCard rows={3} />

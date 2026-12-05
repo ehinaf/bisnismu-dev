@@ -327,7 +327,7 @@ export function BulkAdjustForm({
       <form
         noValidate
         // Desktop: jenis & alasan di kiri, daftar barang di kanan.
-        className="grid items-start gap-5 xl:grid-cols-[24rem_minmax(0,1fr)]"
+        className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[24rem_minmax(0,1fr)]"
         onSubmit={(e) => {
           e.preventDefault();
           requestSave();

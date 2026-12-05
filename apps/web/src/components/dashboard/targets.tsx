@@ -66,7 +66,7 @@ export function TargetCards({ targets }: { targets: DashboardOverview["targets"]
   const outletNote = (p: DashboardTargetProgress) => (p.outlet_count > 1 ? `Gabungan ${p.outlet_count} outlet. ` : "");
   const expected = Math.round((day / days) * 100);
   return (
-    <div className="grid gap-3 md:grid-cols-2">
+    <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
       {daily && <Progress label="Target hari ini" progress={daily} note={`${outletNote(daily)}Dihitung sampai saat ini.`} />}
       {monthly && (
         <Progress
@@ -154,7 +154,7 @@ export function TargetModal({ onSaved, onClose }: { onSaved: () => void; onClose
           rows.map((row) => (
             <fieldset key={row.outlet_id} className="flex flex-col gap-2">
               <legend className="mb-2 text-sm font-semibold">{row.outlet_name}</legend>
-              <div className="grid gap-3 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 {(
                   [
                     ["daily", "Per hari (Rp)"],

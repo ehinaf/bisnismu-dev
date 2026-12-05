@@ -340,7 +340,7 @@ function Onboarding({ onCreate }: { onCreate: () => void }) {
           lalu pasang ke produk mana saja.
         </p>
       </div>
-      <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <ul className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
         {GROUP_TEMPLATES.map((t) => (
           <li key={t.name} className="rounded-xl border border-border p-3">
             <p className="text-sm font-semibold">{t.name}</p>

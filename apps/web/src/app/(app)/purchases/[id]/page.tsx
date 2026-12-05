@@ -100,7 +100,7 @@ export default function PurchaseOrderPage() {
     return (
       <Page width="full">
         <PageHeader title="Purchase order" backHref={LIST_HREF} backLabel="Pembelian" />
-        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
           <SkeletonCard rows={6} />
           <SkeletonCard rows={5} />
         </div>
@@ -253,7 +253,7 @@ export default function PurchaseOrderPage() {
 
         {po.status !== "cancelled" && <Progress order={po} />}
 
-        <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
+        <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-[minmax(0,1fr)_24rem]">
           <div className="flex min-w-0 flex-col gap-6">
             <LinesCard order={po} />
             <ReceiptsCard order={po} />

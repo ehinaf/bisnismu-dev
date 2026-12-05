@@ -329,7 +329,7 @@ export default function ExpensesPage() {
             />
           </div>
 
-          <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
+          <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
             <div className="order-2 flex min-w-0 flex-col gap-3 xl:order-1">
               <div className="flex flex-col gap-3 sm:flex-row">
                 <SearchInput

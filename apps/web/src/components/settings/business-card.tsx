@@ -189,7 +189,7 @@ export function BusinessCard() {
           <p aria-hidden className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Profil usaha
           </p>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor="business-name">Nama usaha</Label>
               <Input
@@ -278,7 +278,7 @@ export function BusinessCard() {
           <p aria-hidden className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
             Struk
           </p>
-          <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_19rem]">
+          <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,1fr)_19rem]">
             <div className="flex flex-col gap-4">
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="receipt-header">Teks atas struk</Label>

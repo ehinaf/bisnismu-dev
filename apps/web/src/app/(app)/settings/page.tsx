@@ -122,7 +122,7 @@ export default function SettingsPage() {
         />
       ) : me ? (
         <UnsavedContext.Provider value={reportDirty}>
-          <div className="grid items-start gap-4 xl:grid-cols-[17rem_minmax(0,1fr)] xl:gap-6">
+          <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[17rem_minmax(0,1fr)] xl:gap-6">
             <nav aria-label="Bagian pengaturan" className="min-w-0 xl:sticky xl:top-4">
               <ul className="scrollbar-slim flex gap-1.5 overflow-x-auto pb-0.5 xl:flex-col xl:gap-1 xl:rounded-2xl xl:border xl:border-border xl:bg-card xl:p-2">
                 {sections.map(({ id, label, hint, icon: Icon }) => {

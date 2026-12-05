@@ -87,7 +87,7 @@ export function SupplierFormModal({
         }}
       >
         {field("name", "Nama supplier", { autoFocus: true, maxLength: 150 })}
-        <div className="grid gap-4 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           {field("contact_person", "Nama kontak (opsional)", { maxLength: 100 })}
           {field("phone", "WhatsApp / telepon (opsional)", { type: "tel", inputMode: "tel", maxLength: 30, placeholder: "08…" })}
         </div>

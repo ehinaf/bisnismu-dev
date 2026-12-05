@@ -132,7 +132,7 @@ export default function PreorderDetailPage() {
       <Page width="full">
         <SkeletonRegion label="Memuat pesanan">
           <Skeleton className="h-8 w-64" />
-          <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
+          <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
             <Skeleton className="h-96 rounded-2xl" />
             <Skeleton className="h-72 rounded-2xl" />
           </div>
@@ -176,7 +176,7 @@ export default function PreorderDetailPage() {
         }
       />
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_24rem]">
         <div className="flex min-w-0 flex-col gap-4">
           {/* Jadwal & pengiriman */}
           <section className="grid gap-4 rounded-2xl border border-border bg-card p-4 sm:grid-cols-2">

@@ -330,7 +330,7 @@ export function ModifierGroupEditor({
 
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-sm font-semibold">Kasir wajib memilih?</legend>
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <ChoiceCard name="required" checked={required} onChange={() => setRequired(true)} title="Wajib" hint="Produk belum bisa masuk keranjang sebelum dipilih. Cocok untuk level pedas, suhu." />
           <ChoiceCard name="required" checked={!required} onChange={() => setRequired(false)} title="Boleh dilewati" hint="Kasir hanya memilih bila pembeli minta. Cocok untuk topping, ekstra." />
         </div>
@@ -338,7 +338,7 @@ export function ModifierGroupEditor({
 
       <fieldset className="flex flex-col gap-2">
         <legend className="mb-2 text-sm font-semibold">Berapa yang boleh dipilih?</legend>
-        <div className="grid gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <ChoiceCard name="multiple" checked={!multiple} onChange={() => setMultiple(false)} title="Satu saja" hint="Mis. pilih salah satu: Dingin atau Panas." />
           <ChoiceCard name="multiple" checked={multiple} onChange={() => setMultiple(true)} title="Beberapa" hint="Mis. boleh ambil Keju dan Telur sekaligus." />
         </div>

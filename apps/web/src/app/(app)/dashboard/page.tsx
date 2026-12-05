@@ -181,7 +181,7 @@ export default function DashboardPage() {
         !error && (
           <SkeletonRegion label="Memuat dashboard" className="flex flex-col gap-6">
             <SkeletonStatCards count={6} className="md:grid-cols-3 2xl:grid-cols-6" />
-            <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_24rem]">
               <Skeleton className="h-80 rounded-2xl" />
               <SkeletonCard rows={5} />
             </div>

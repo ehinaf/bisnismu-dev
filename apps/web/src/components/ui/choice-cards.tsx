@@ -23,7 +23,7 @@ export function ChoiceCards<T extends string>({
   className?: string;
 }) {
   return (
-    <div role="radiogroup" aria-label={label} className={cn("grid gap-2 sm:grid-cols-2", className)}>
+    <div role="radiogroup" aria-label={label} className={cn("grid grid-cols-1 gap-2 sm:grid-cols-2", className)}>
       {options.map((option) => {
         const selected = option.value === value;
         return (

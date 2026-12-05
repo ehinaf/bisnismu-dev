@@ -10,7 +10,7 @@ export function SalesTab({ report }: { report: Report }) {
   const trend = rangeDays(range) > 1;
   return (
     <>
-      <div className="grid gap-4 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
         {trend && (
           <Panel title="Tren penjualan" className="xl:col-span-2">
             <DailySalesChart rows={daily} range={range} />

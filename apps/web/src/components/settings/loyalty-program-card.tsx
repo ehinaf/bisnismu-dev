@@ -146,7 +146,7 @@ export function LoyaltyProgramCard({ onOpenSection }: { onOpenSection: (section:
                   Dihitung dari total yang dibayar; sisa di bawah kelipatan ini tidak menjadi poin.
                 </p>
               </div>
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="loyalty-value">Nilai 1 poin (Rp)</Label>
                   <MoneyInput

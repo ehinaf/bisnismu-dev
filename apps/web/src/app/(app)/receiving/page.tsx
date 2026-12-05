@@ -73,7 +73,7 @@ export default function ReceivingPage() {
 
       {orders === null ? (
         !error && (
-          <div className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
             <SkeletonCard rows={4} />
             <SkeletonCard rows={4} />
           </div>
@@ -85,7 +85,7 @@ export default function ReceivingPage() {
           description="Pesanan ke supplier yang sudah dikirim akan muncul di sini. Hubungi pemilik atau manajer bila barang datang tapi tidak ada di daftar."
         />
       ) : (
-        <ul className="grid gap-4 md:grid-cols-2 2xl:grid-cols-3">
+        <ul className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-3">
           {orders.map((order) => {
             const open = order.items.filter((l) => lineRemaining(l) > 0);
             const days = waitingDays(order);

@@ -94,7 +94,7 @@ export default function CustomerDetailPage({ params }: { params: Promise<{ id: s
             <Skeleton className="h-7 w-52" />
           </div>
           <SkeletonStatCards count={4} className="lg:grid-cols-4" />
-          <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_26rem]">
+          <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1fr)_26rem]">
             <SkeletonCard rows={5} />
             <SkeletonCard rows={4} />
           </div>
@@ -182,7 +182,7 @@ export default function CustomerDetailPage({ params }: { params: Promise<{ id: s
         />
       </div>
 
-      <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_26rem]">
+      <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[minmax(0,1fr)_26rem]">
         <div className="flex min-w-0 flex-col gap-6">
         <section aria-labelledby="receivables" className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center justify-between gap-3">

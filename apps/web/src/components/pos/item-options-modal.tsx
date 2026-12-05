@@ -245,7 +245,7 @@ export function ItemOptionsModal({
           {[3, 4].map((rows, g) => (
             <div key={g} className="flex flex-col gap-2">
               <Skeleton className="h-4 w-28" />
-              <div className="grid gap-2 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {Array.from({ length: rows }).map((_, i) => (
                   <Skeleton key={i} className="h-12 rounded-xl" />
                 ))}
@@ -308,7 +308,7 @@ export function ItemOptionsModal({
                   error={showErrors && !variantId}
                   rule="Pilih 1"
                 />
-                <div className="grid gap-2 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                   {options.variants.map((v) => (
                     <OptionRow
                       key={v.id}
@@ -352,7 +352,7 @@ export function ItemOptionsModal({
                         : rule
                     }
                   />
-                  <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     {group.modifiers.map((m) => {
                       const isSel = picked.includes(m.id);
                       return (

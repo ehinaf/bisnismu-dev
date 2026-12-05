@@ -424,7 +424,7 @@ export function UsersCard({ currentUserId, currentRole }: { currentUserId: strin
               if (!saving) void handleSubmit();
             }}
           >
-            <div className="grid gap-4 sm:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <div className="flex flex-col gap-1.5">
                 <Label htmlFor="user-name">Nama</Label>
                 <Input
@@ -507,7 +507,7 @@ export function UsersCard({ currentUserId, currentRole }: { currentUserId: strin
             </fieldset>
 
             {!editingSelf && (
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor="user-password">{form.id ? "Password baru" : "Password"}</Label>
                   <div className="relative">

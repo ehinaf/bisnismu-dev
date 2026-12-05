@@ -263,7 +263,7 @@ export function VoucherFormModal({
 
       <ValueFields idPrefix="voucher" form={form} error={errors.value} onChange={(value) => patch(value, "value")} />
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="voucher-min">Minimal belanja (Rp)</Label>
           <MoneyInput

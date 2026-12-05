@@ -217,7 +217,7 @@ export function RecipeCompositionSection({
             </ul>
           )}
 
-          <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_9rem_auto] sm:items-end">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_9rem_auto] sm:items-end">
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={`${mode}-item`}>{mode === "recipe" ? "Bahan" : "Produk komponen"}</Label>
               <Select id={`${mode}-item`} value={draft.item_id} onChange={(event) => setDraft({ item_id: event.target.value, variant_id: "", quantity: draft.quantity })}>

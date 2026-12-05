@@ -249,7 +249,7 @@ function OpnameSheet({
       />
 
       {/* Desktop: daftar di kiri, progres menempel di kanan. HP: progres di atas. */}
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
+      <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-[minmax(0,1fr)_20rem]">
         <section
           aria-label="Progres hitungan"
           className="flex flex-col gap-2 rounded-2xl border border-border bg-card p-4 xl:sticky xl:top-4 xl:order-2"

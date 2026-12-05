@@ -254,7 +254,7 @@ export function PreorderForm({ outlet, order }: { outlet: { id: string; name: st
   return (
     <>
       <LeaveGuard when={dirty && !saving} title="Tinggalkan pesanan?" description="Isian pesanan yang belum disimpan akan hilang." />
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_26rem] xl:grid-cols-[minmax(0,1fr)_30rem]">
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_26rem] xl:grid-cols-[minmax(0,1fr)_30rem]">
         {/* Menu */}
         <section aria-label="Pilih menu" className="flex min-w-0 flex-col gap-3 rounded-2xl border border-border bg-card p-4">
           <div className="flex flex-col gap-2">

@@ -261,7 +261,7 @@ export default function ImportProductsPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid items-start gap-4 xl:grid-cols-[22rem_minmax(0,1fr)] xl:gap-6">
+        <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-[22rem_minmax(0,1fr)] xl:gap-6">
           <div className="flex flex-col gap-4 xl:sticky xl:top-4">
             <Card>
               <CardHeader>
