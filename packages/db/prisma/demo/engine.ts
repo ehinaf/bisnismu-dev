@@ -88,7 +88,7 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
   const docNumber = (prefix: string, daysAgo: number) =>
     `${prefix}-${ymd(daysAgo).replace(/-/g, "")}-${randomUUID().slice(0, 8).toUpperCase()}`;
   const START = HISTORY_DAYS + 1;
-  const feature = { bookings: true, commission: true, kasbon: true, loyalty: true, ...spec.features };
+  const feature = { bookings: true, commission: true, kasbon: true, loyalty: true, preorders: false, ...spec.features };
 
   // ── Penampung baris (urutan insert diatur di akhir) ──
   const t: Record<string, Row[]> = {};
@@ -176,7 +176,8 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
   const items = new Map<string, Row>();
   const variants = new Map<string, Row>(); // "item:varian"
   const price = new Map<string, Prisma.Decimal>(); // base_price yang berlaku saat disimulasikan
-  const tracked = (i: ItemSpec) => (i.type ?? "product") === "product" || i.type === "ingredient";
+  // Sama dengan form produk: item resep stoknya dari bahan, tidak punya stok sendiri.
+  const tracked = (i: ItemSpec) => ((i.type ?? "product") === "product" || i.type === "ingredient") && !i.recipe;
 
   for (const i of spec.items) {
     const row = withId("item", {
@@ -346,7 +347,8 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
   spec.expenseCategories.forEach(expenseCategory);
 
   // ── Penyusunan keranjang & checkout ──
-  function buildLines(cart: CartSpec, outletKey: string) {
+  /** checkStock=false untuk pesanan: stok baru dipotong saat pesanan diselesaikan. */
+  function buildLines(cart: CartSpec, outletKey: string, checkStock = true) {
     const lines: Row[] = [];
     const demand = new Map<Stock, Prisma.Decimal>();
     for (const l of cart.lines) {
@@ -402,7 +404,7 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
       for (const d of deductions) {
         d.qty = d.qty.toDecimalPlaces(3, Prisma.Decimal.ROUND_HALF_UP);
         const total = (demand.get(d.stock) ?? ZERO).plus(d.qty);
-        if (total.greaterThan(d.stock.qty)) return null; // stok tidak cukup → keranjang batal
+        if (checkStock && total.greaterThan(d.stock.qty)) return null; // stok tidak cukup → keranjang batal
         demand.set(d.stock, total);
       }
 
@@ -412,6 +414,70 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
       });
     }
     return lines.length ? lines : null;
+  }
+
+  /** Diskon otomatis yang berlaku pada waktu & hari itu (sama dengan priceCheckout tanpa voucher). */
+  function autoDiscounts(lines: Row[], subtotal: Prisma.Decimal, when: Date, daysAgo: number) {
+    const dayOfWeek = dayDate(daysAgo).getUTCDay();
+    const rows: Row[] = [];
+    let remaining = subtotal;
+    for (const d of discounts) {
+      const c = d.conditions;
+      if (!d.spec.active || d.row.start_date > when || (d.row.end_date && d.row.end_date < when)) continue;
+      if (c.days_of_week && !c.days_of_week.includes(dayOfWeek)) continue;
+      let eligible = subtotal;
+      if (d.spec.scope === "category") {
+        eligible = sum(lines.filter((l) => c.category_ids.includes(need(items, l.key).category_id)).map((l) => l.subtotal));
+      } else if (d.spec.scope === "specific_items") {
+        eligible = sum(lines.filter((l) => c.item_ids.includes(need(items, l.key).id)).map((l) => l.subtotal));
+      } else if (d.spec.scope === "min_purchase") {
+        eligible = subtotal.gte(c.min_amount) ? subtotal : ZERO;
+      }
+      eligible = Prisma.Decimal.min(eligible, remaining);
+      if (eligible.lte(0)) continue;
+      const amount = Prisma.Decimal.min(
+        money(d.spec.type === "percentage" ? eligible.times(d.row.value).dividedBy(100) : Prisma.Decimal.min(d.row.value, eligible)),
+        remaining,
+      );
+      rows.push({ discount_id: d.row.id, discount_name_snapshot: d.spec.name, amount_applied: amount });
+      remaining = remaining.minus(amount);
+    }
+    return { rows, remaining };
+  }
+
+  /** Pajak, biaya layanan, ongkir, dan pembulatan (business_settings.rounding = nearest_100). */
+  function finishTotals(remaining: Prisma.Decimal, deliveryFee: Prisma.Decimal) {
+    const taxRows = taxes.filter((x) => x.active).map((x) => ({
+      kind: x.kind ?? "tax",
+      row: { tax_id: x.row.id, tax_name_snapshot: x.name, rate_snapshot: x.row.rate, amount: money(remaining.times(x.row.rate).dividedBy(100)) },
+    }));
+    const taxTotal = sum(taxRows.filter((x) => x.kind === "tax").map((x) => x.row.amount));
+    const serviceTotal = sum(taxRows.filter((x) => x.kind === "service_charge").map((x) => x.row.amount));
+    const raw = remaining.plus(taxTotal).plus(serviceTotal).plus(deliveryFee);
+    const total = raw.dividedBy(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).times(100);
+    return { taxRows, taxTotal, serviceTotal, raw, total };
+  }
+
+  /** Kasbon (piutang pelanggan); sebagian kasbon lama sudah dicicil / dilunasi. */
+  function recordKasbon(customer: CustomerState, transactionId: string, kasbon: Prisma.Decimal, daysAgo: number, cashier: Row, when: Date) {
+    const receivable = withId("customerReceivable", {
+      business_id: businessId, customer_id: customer.row.id, transaction_id: transactionId, amount: kasbon, amount_paid: ZERO,
+      status: "outstanding", due_date: (spec.kasbonDueDays ?? 14) > 0 ? dayDate(daysAgo - (spec.kasbonDueDays ?? 14)) : null,
+      notes: null, created_at: when,
+    });
+    customer.debt = customer.debt.plus(kasbon);
+    if (daysAgo > 6 && chance(0.7)) {
+      const full = chance(0.55);
+      const paid = full ? kasbon : D(Math.max(1000, Math.floor(kasbon.dividedBy(2).toNumber() / 1000) * 1000));
+      const paidDays = daysAgo - int(2, Math.min(daysAgo - 1, 10));
+      withId("receivablePayment", {
+        receivable_id: receivable.id, amount: paid, payment_method: pick(["cash", "bank_transfer"]),
+        received_by: cashier.id, paid_at: at(paidDays, int(600, 1100)), notes: full ? "Pelunasan" : "Cicilan pertama",
+      });
+      receivable.amount_paid = paid;
+      receivable.status = paid.gte(kasbon) ? "paid" : "partially_paid";
+      customer.debt = customer.debt.minus(paid);
+    }
   }
 
   interface CheckoutOptions {
@@ -430,32 +496,11 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
     const customer = opts.customer ?? null;
     const subtotal = sum(lines.map((l) => l.subtotal));
     const totalCost = money(sum(lines.map((l) => l.unitCost.times(l.quantity))));
-    const dayOfWeek = dayDate(daysAgo).getUTCDay();
 
     // Promo otomatis (open bill baru dipotong saat ditutup).
-    const discountRows: Row[] = [];
-    let remaining = subtotal;
-    for (const d of opts.open ? [] : discounts) {
-      const c = d.conditions;
-      if (!d.spec.active || d.row.start_date > when || (d.row.end_date && d.row.end_date < when)) continue;
-      if (c.days_of_week && !c.days_of_week.includes(dayOfWeek)) continue;
-      let eligible = subtotal;
-      if (d.spec.scope === "category") {
-        eligible = sum(lines.filter((l) => c.category_ids.includes(need(items, l.key).category_id)).map((l) => l.subtotal));
-      } else if (d.spec.scope === "specific_items") {
-        eligible = sum(lines.filter((l) => c.item_ids.includes(need(items, l.key).id)).map((l) => l.subtotal));
-      } else if (d.spec.scope === "min_purchase") {
-        eligible = subtotal.gte(c.min_amount) ? subtotal : ZERO;
-      }
-      eligible = Prisma.Decimal.min(eligible, remaining);
-      if (eligible.lte(0)) continue;
-      const amount = Prisma.Decimal.min(
-        money(d.spec.type === "percentage" ? eligible.times(d.row.value).dividedBy(100) : Prisma.Decimal.min(d.row.value, eligible)),
-        remaining,
-      );
-      discountRows.push({ discount_id: d.row.id, discount_name_snapshot: d.spec.name, amount_applied: amount });
-      remaining = remaining.minus(amount);
-    }
+    const promo = opts.open ? { rows: [] as Row[], remaining: subtotal } : autoDiscounts(lines, subtotal, when, daysAgo);
+    const discountRows = promo.rows;
+    let remaining = promo.remaining;
 
     let voucher: { v: (typeof vouchers)[number]; amount: Prisma.Decimal } | null = null;
     if (opts.voucher && customer) {
@@ -484,16 +529,8 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
     }
 
     const discountTotal = subtotal.minus(remaining);
-    const taxRows = taxes.filter((x) => x.active).map((x) => ({
-      kind: x.kind ?? "tax",
-      row: { tax_id: x.row.id, tax_name_snapshot: x.name, rate_snapshot: x.row.rate, amount: money(remaining.times(x.row.rate).dividedBy(100)) },
-    }));
-    const taxTotal = sum(taxRows.filter((x) => x.kind === "tax").map((x) => x.row.amount));
-    const serviceTotal = sum(taxRows.filter((x) => x.kind === "service_charge").map((x) => x.row.amount));
     const deliveryFee = cart.orderType === "delivery" && !opts.open ? D(7000) : ZERO;
-    const raw = remaining.plus(taxTotal).plus(serviceTotal).plus(deliveryFee);
-    // business_settings.rounding = nearest_100
-    const total = raw.dividedBy(100).toDecimalPlaces(0, Prisma.Decimal.ROUND_HALF_UP).times(100);
+    const { taxRows, taxTotal, serviceTotal, raw, total } = finishTotals(remaining, deliveryFee);
 
     // Pembayaran
     const paymentPlan: { channel: (typeof channels)[number]; amount: Prisma.Decimal; receivable: boolean }[] = [];
@@ -580,27 +617,7 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
       }));
     }
     if (customer && !opts.open) {
-      if (kasbon.greaterThan(0)) {
-        const receivable = withId("customerReceivable", {
-          business_id: businessId, customer_id: customer.row.id, transaction_id: tx.id, amount: kasbon, amount_paid: ZERO,
-          status: "outstanding", due_date: (spec.kasbonDueDays ?? 14) > 0 ? dayDate(daysAgo - (spec.kasbonDueDays ?? 14)) : null,
-          notes: null, created_at: when,
-        });
-        customer.debt = customer.debt.plus(kasbon);
-        // Sebagian kasbon lama sudah dicicil / dilunasi.
-        if (daysAgo > 6 && chance(0.7)) {
-          const full = chance(0.55);
-          const paid = full ? kasbon : D(Math.max(1000, Math.floor(kasbon.dividedBy(2).toNumber() / 1000) * 1000));
-          const paidDays = daysAgo - int(2, Math.min(daysAgo - 1, 10));
-          withId("receivablePayment", {
-            receivable_id: receivable.id, amount: paid, payment_method: pick(["cash", "bank_transfer"]),
-            received_by: cashier.id, paid_at: at(paidDays, int(600, 1100)), notes: full ? "Pelunasan" : "Cicilan pertama",
-          });
-          receivable.amount_paid = paid;
-          receivable.status = paid.gte(kasbon) ? "paid" : "partially_paid";
-          customer.debt = customer.debt.minus(paid);
-        }
-      }
+      if (kasbon.greaterThan(0)) recordKasbon(customer, tx.id, kasbon, daysAgo, cashier, when);
       customer.spent = customer.spent.plus(total);
       customer.visits += 1;
       if (redeemed > 0) {
@@ -815,10 +832,14 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
         created_at: created, received_at: tr.status === "received" ? notFuture(at(daysAgo, 640)) : null,
       });
       audit(actor.id, "create_stock_transfer", "stock_transfer", transfer.id, created, { transfer_number: transfer.transfer_number, status: "draft" });
-      for (const [item, variant, quantity] of tr.lines) {
-        withId("stockTransferItem", { stock_transfer_id: transfer.id, item_id: need(items, item).id, variant_id: variantId(item, variant), quantity: D(quantity) });
-        if (tr.status !== "sent" && tr.status !== "received") continue;
+      for (const [item, variant, wanted] of tr.lines) {
         const source = need(stocks, stockKey(tr.from, item, variant));
+        // Penjualan acak bisa menghabiskan stok sumber — kirim seadanya (aplikasi juga menolak stok minus).
+        const moving = tr.status === "sent" || tr.status === "received";
+        const quantity = moving ? Prisma.Decimal.min(D(wanted), source.qty).toString() : wanted;
+        if (moving && D(quantity).lte(0)) continue;
+        withId("stockTransferItem", { stock_transfer_id: transfer.id, item_id: need(items, item).id, variant_id: variantId(item, variant), quantity: D(quantity) });
+        if (!moving) continue;
         const cost = source.avg;
         const ref = { reference_type: "stock_transfer", reference_id: transfer.id };
         movement(source, "transfer_out", D(quantity).negated(), actor.id, notFuture(at(daysAgo, 510)), { unit_cost: cost, notes: transfer.transfer_number, ...ref });
@@ -835,7 +856,9 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
       const stock = need(stocks, stockKey(a.outlet, a.item, a.variant));
       const when = notFuture(at(daysAgo, 1180));
       const before = stock.qty;
-      movement(stock, a.type, D(a.quantity), actor.id, when, { reference_type: "manual", notes: a.reason });
+      const quantity = Prisma.Decimal.max(D(a.quantity), stock.qty.negated());
+      if (quantity.isZero()) continue;
+      movement(stock, a.type, quantity, actor.id, when, { reference_type: "manual", notes: a.reason });
       audit(actor.id, "adjust_stock", "inventory", stock.row.id, when,
         { quantity_on_hand: stock.qty.toString(), reason: a.reason }, { quantity_on_hand: before.toString() });
     }
@@ -851,7 +874,7 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
       for (const [key, stock] of stocks) {
         const [outletKey, item, variant] = key.split("|");
         if (outletKey !== o.outlet) continue;
-        const difference = D(o.differences.find(([i, v]) => i === item && (v ?? "") === variant)?.[2] ?? 0);
+        const difference = Prisma.Decimal.max(D(o.differences.find(([i, v]) => i === item && (v ?? "") === variant)?.[2] ?? 0), stock.qty.negated());
         // Kolom "difference" generated oleh database — jangan diisi.
         // Draf: sebagian baris sudah dihitung (progres "x dari y"), sisanya belum.
         const counted = o.status === "completed" || !difference.isZero() || chance(0.55);
@@ -871,6 +894,230 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
         audit(actor.id, "complete_stock_opname", "stock_opname", opname.id, opname.completed_at, { status: "completed", differences: deltas }, { status: "draft" });
       }
     }
+  }
+
+  // ── Pesanan (pre-order) — sama dengan PreorderService + closeBill/void ──
+  interface Preorder {
+    tx: Row;
+    lines: Row[];
+    customer: CustomerState;
+    deposits: Row[];
+    taxRows: Row[];
+    eventDay: number;
+    cancelDay: number | null;
+    extraDepositDay: number | null;
+    /** Sudah diantar tapi pelunasan belum dicatat (tampil "terlambat"). */
+    unpaid?: boolean;
+  }
+  interface DayContext {
+    daysAgo: number;
+    drawer: Row;
+    cashier: Row;
+    from: number;
+    to: number;
+    cashFlow: (flow: string, amount: Prisma.Decimal, reason: string, when: Date, paymentId: string | null, userId: string) => void;
+  }
+  const po = feature.preorders ? spec.preorders : undefined;
+  if (feature.preorders && !po) throw new Error(`[${spec.name}] features.preorders butuh spec.preorders`);
+  const preorders: Preorder[] = [];
+  const channelType = (id: string) => channels.find((c) => c.row.id === id)!.type;
+  const dayMinute = (ctx: DayContext) => notFuture(at(ctx.daysAgo, int(ctx.from, ctx.to)));
+
+  function repriced(order: Preorder, when: Date, daysAgo: number) {
+    const promo = autoDiscounts(order.lines, order.tx.subtotal, when, daysAgo);
+    return { promo, ...finishTotals(promo.remaining, order.tx.delivery_fee) };
+  }
+
+  function addDeposit(order: Preorder, amount: Prisma.Decimal, channel: (typeof channels)[number], when: Date, ctx: DayContext) {
+    const paidSoFar = sum(order.deposits.map((p) => p.amount));
+    if (amount.greaterThan(order.tx.total.minus(paidSoFar))) throw new Error(`[${spec.name}] DP melebihi sisa tagihan`);
+    const payment = withId("payment", {
+      transaction_id: order.tx.id, payment_channel_id: channel.row.id, channel_name_snapshot: channel.name, amount,
+      fee_amount: money(amount.times(channel.row.fee_percentage).dividedBy(100).plus(channel.row.fee_fixed)),
+      reference_number: channel.type === "cash" ? null : `TRF${int(100000000, 999999999)}`,
+      is_receivable: false, is_deposit: true, received_by: ctx.cashier.id, paid_at: when,
+    });
+    order.deposits.push(payment);
+    order.tx.amount_paid = paidSoFar.plus(amount);
+    if (channel.type === "cash") {
+      ctx.cashFlow("cash_in", amount, `DP pesanan ${order.tx.transaction_number} — ${order.customer.row.name}`.slice(0, 150), when, payment.id, ctx.cashier.id);
+    }
+  }
+
+  function createPreorder(ctx: DayContext) {
+    const cart = weighted(po!.carts);
+    const lines = buildLines(cart, po!.outlet, false);
+    if (!lines) return;
+    const when = dayMinute(ctx);
+    const outlet = need(outlets, po!.outlet);
+    const customer = pick(customers);
+    const lead = int(...po!.leadDays);
+    const eventDay = ctx.daysAgo - lead;
+    const takeaway = chance(po!.takeawayChance ?? 0.25);
+    const deliveryFee = takeaway ? ZERO : D(pick(po!.deliveryFees));
+    const subtotal = sum(lines.map((l) => l.subtotal));
+    const tx = withId("transaction", {
+      business_id: businessId, outlet_id: outlet.id, cashier_id: ctx.cashier.id, customer_id: customer.row.id,
+      booking_id: null, cash_drawer_session_id: null, transaction_number: receiptNumber(outlet.id, ctx.daysAgo, "transaction"),
+      order_type: takeaway ? "takeaway" : "delivery", transaction_type: "sale", status: "open",
+      scheduled_at: at(eventDay, pick(po!.minutes)), preorder_stage: "pending",
+      subtotal, total_cost: money(sum(lines.map((l) => l.unitCost.times(l.quantity)))), amount_paid: ZERO, change_due: ZERO,
+      delivery_address: takeaway ? null : customer.row.address, delivery_fee: deliveryFee,
+      notes: chance(0.75) ? pick(po!.notes) : null, created_at: when, completed_at: null,
+    });
+    for (const l of lines) {
+      l.row = withId("transactionItem", {
+        transaction_id: tx.id, item_id: need(items, l.key).id, variant_id: variantId(l.key, l.variant), served_by: null,
+        item_name_snapshot: l.item.name, variant_name_snapshot: l.variant ? need(variants, `${l.key}:${l.variant}`).name : null,
+        quantity: l.quantity, unit_price: l.unitPrice, unit_cost_snapshot: l.unitCost, subtotal: l.subtotal, notes: l.notes,
+      });
+      for (const m of l.modifiers) {
+        withId("transactionItemModifier", {
+          transaction_item_id: l.row.id, modifier_id: m.row.id, modifier_name_snapshot: m.row.name, price_adjustment_snapshot: m.row.price_adjustment,
+        });
+      }
+    }
+    const order: Preorder = { tx, lines, customer, deposits: [], taxRows: [], eventDay, cancelDay: null, extraDepositDay: null };
+    // Total sementara (diskon otomatis & pajak dihitung ulang saat pelunasan).
+    const priced = repriced(order, when, ctx.daysAgo);
+    order.taxRows = priced.taxRows.map((x) => x.row);
+    Object.assign(tx, {
+      discount_total: subtotal.minus(priced.promo.remaining), tax_total: priced.taxTotal, service_charge_total: priced.serviceTotal,
+      rounding_adjustment: priced.total.minus(priced.raw), total: priced.total,
+    });
+    preorders.push(order);
+
+    if (chance(po!.depositChance ?? 0.85)) {
+      const percent = pick(po!.depositPercents);
+      const amount = percent >= 100
+        ? priced.total
+        : Prisma.Decimal.min(priced.total, D(Math.max(1, Math.round((priced.total.toNumber() * percent) / 100 / 10000)) * 10000));
+      addDeposit(order, amount, weighted(channels), when, ctx);
+    }
+    if (lead >= 3 && chance(po!.cancelChance)) order.cancelDay = ctx.daysAgo - int(1, lead - 1);
+    else if (lead >= 3 && order.tx.amount_paid.lessThan(order.tx.total) && chance(0.35)) order.extraDepositDay = ctx.daysAgo - int(1, lead - 1);
+  }
+
+  function cancelPreorder(order: Preorder, ctx: DayContext) {
+    const when = dayMinute(ctx);
+    const actor = managerOf(po!.outlet);
+    const reason = pick(po!.cancelReasons);
+    let returned = ZERO;
+    let fromDrawer = ZERO;
+    for (const p of order.deposits) {
+      returned = returned.plus(p.amount);
+      if (channelType(p.payment_channel_id) !== "cash") continue;
+      fromDrawer = fromDrawer.plus(p.amount);
+      // DP tunai besar sudah disetor ke bank — uangnya diambil dulu dari brankas.
+      if (p.amount.gte(100000)) ctx.cashFlow("cash_in", p.amount, `Ambil dari brankas untuk kembalikan DP ${order.tx.transaction_number}`, plus(when, -2), null, actor.id);
+      ctx.cashFlow("cash_out", p.amount, `Kembalikan DP pesanan ${order.tx.transaction_number}`, when, p.id, actor.id);
+    }
+    audit(actor.id, "cancel_open_bill", "transaction", order.tx.id, when, {
+      status: "void", reason,
+      ...(returned.greaterThan(0) ? { deposits_returned: returned.toString(), deposits_returned_from_drawer: fromDrawer.toString() } : {}),
+    }, { status: "open", total: order.tx.total.toString(), transaction_number: order.tx.transaction_number });
+    Object.assign(order.tx, { status: "void", void_reason: reason, voided_by: actor.id });
+  }
+
+  function completePreorder(order: Preorder, when: Date, ctx: DayContext) {
+    const { tx, customer } = order;
+    for (const l of order.lines) {
+      for (const d of l.deductions) movement(d.stock, d.type, d.qty.negated(), ctx.cashier.id, when, { reference_type: "transaction", reference_id: tx.id });
+    }
+    const priced = repriced(order, when, ctx.daysAgo);
+    const total = priced.total;
+    const deposits = sum(order.deposits.map((p) => p.amount));
+    if (deposits.greaterThan(total)) throw new Error(`[${spec.name}] DP ${tx.transaction_number} melebihi total saat pelunasan`);
+    for (const row of priced.promo.rows) withId("transactionDiscount", { transaction_id: tx.id, ...row });
+    order.taxRows = priced.taxRows.map((x) => x.row);
+
+    const due = total.minus(deposits);
+    let paid = ZERO;
+    let kasbon = ZERO;
+    if (due.greaterThan(0)) {
+      const payment = (channel: (typeof channels)[number], amount: Prisma.Decimal, receivable: boolean) => withId("payment", {
+        transaction_id: tx.id, payment_channel_id: channel.row.id, channel_name_snapshot: channel.name, amount,
+        fee_amount: receivable ? ZERO : money(amount.times(channel.row.fee_percentage).dividedBy(100).plus(channel.row.fee_fixed)),
+        reference_number: channel.type === "cash" || receivable ? null : `REF${int(100000000, 999999999)}`,
+        is_receivable: receivable, paid_at: when,
+      });
+      if (feature.kasbon && D(customer.row.credit_limit).minus(customer.debt).gte(due) && chance(po!.kasbonChance ?? 0.1)) {
+        kasbon = due;
+        payment(cashChannel, due, true);
+        recordKasbon(customer, tx.id, due, ctx.daysAgo, ctx.cashier, when);
+      } else {
+        const channel = weighted(channels);
+        paid = channel.type === "cash" && chance(0.6) ? due.dividedBy(50000).ceil().times(50000) : due;
+        payment(channel, paid, false);
+      }
+    }
+    const amountPaid = deposits.plus(paid);
+    Object.assign(tx, {
+      status: "completed", completed_at: when, cash_drawer_session_id: ctx.drawer.id, preorder_stage: "ready",
+      discount_total: tx.subtotal.minus(priced.promo.remaining), tax_total: priced.taxTotal, service_charge_total: priced.serviceTotal,
+      rounding_adjustment: total.minus(priced.raw), total, amount_paid: amountPaid, change_due: amountPaid.plus(kasbon).minus(total),
+    });
+    customer.spent = customer.spent.plus(total);
+    customer.visits += 1;
+    const earned = feature.loyalty ? total.dividedBy(D(spec.loyalty.pointsPerAmount)).floor().toNumber() : 0;
+    if (earned > 0) {
+      customer.points += earned;
+      withId("loyaltyPointEntry", {
+        customer_id: customer.row.id, entry_type: "earn", points: earned, transaction_id: tx.id,
+        notes: `Transaksi ${tx.transaction_number}`, created_at: when,
+      });
+    }
+  }
+
+  /** Pagi hari: belanja bahan yang kurang untuk pesanan hari ini (fitur "Kebutuhan bahan" → PO). */
+  function shopForPreorders(daysAgo: number) {
+    const demand = new Map<Stock, Prisma.Decimal>();
+    for (const order of preorders.filter((o) => o.tx.status === "open" && o.eventDay === daysAgo)) {
+      for (const l of order.lines) for (const d of l.deductions) demand.set(d.stock, (demand.get(d.stock) ?? ZERO).plus(d.qty));
+    }
+    const bySupplier = new Map<string, [string, string | null, Amount, Amount, Amount][]>();
+    for (const [stock, qty] of demand) {
+      const target = qty.plus(D(stock.row.reorder_level));
+      if (stock.qty.gte(target)) continue;
+      const key = [...stocks].find(([, s]) => s === stock)![0];
+      const [, itemKey, variant] = key.split("|");
+      const item = need(itemSpecs, itemKey);
+      if (!item.supplier) throw new Error(`[${spec.name}] bahan pesanan tanpa supplier: ${itemKey}`);
+      // Sekalian stok untuk beberapa hari ke depan (jumlah kulak biasa).
+      const buy = target.minus(stock.qty).plus(D(item.restockQty ?? stock.row.reorder_level)).ceil().toString();
+      const lines = bySupplier.get(item.supplier) ?? [];
+      lines.push([itemKey, variant || null, buy, buy, D(item.cost).plus(item.variants?.find((v) => v.key === variant)?.cost ?? 0).toString()]);
+      bySupplier.set(item.supplier, lines);
+    }
+    for (const [supplier, lines] of bySupplier) {
+      createPurchase({ outlet: po!.outlet, supplier, daysAgo, status: "received", lines, dueInDays: 0, paidPercent: 100 }, 320, 350,
+        `Belanja bahan pesanan ${ymd(daysAgo)}`);
+    }
+  }
+
+  function runPreorders(ctx: DayContext) {
+    const { daysAgo } = ctx;
+    for (const order of preorders.filter((o) => o.tx.status === "open")) {
+      if (order.extraDepositDay === daysAgo) {
+        const rest = order.tx.total.minus(order.tx.amount_paid);
+        const amount = chance(0.5) ? rest : Prisma.Decimal.min(rest, D(Math.max(1, Math.round(rest.toNumber() / 2 / 10000)) * 10000));
+        addDeposit(order, amount, pick(channels.filter((c) => c.type !== "cash").concat(cashChannel)), dayMinute(ctx), ctx);
+      }
+      if (order.cancelDay === daysAgo) cancelPreorder(order, ctx);
+      if (order.eventDay === daysAgo && order.tx.status === "open") {
+        // Diserahkan ±20–60 menit sebelum jadwal antar (masih dalam jam laci buka).
+        const when = plus(order.tx.scheduled_at, -int(20, 60));
+        const unpaid = daysAgo === 1 && !preorders.some((o) => o.unpaid) && order.tx.order_type === "delivery";
+        if (when > now) continue;
+        if (unpaid) {
+          order.unpaid = true;
+          continue;
+        }
+        completePreorder(order, when < at(daysAgo, ctx.from) ? at(daysAgo, ctx.from) : when, ctx);
+      }
+    }
+    const count = daysAgo === 0 ? Math.min(int(...po!.perDay), 2) : int(...po!.perDay);
+    for (let i = 0; i < count; i++) createPreorder(ctx);
   }
 
   // ── Booking ──
@@ -904,6 +1151,7 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
     }
     autoRestock(daysAgo);
     runPurchases(daysAgo);
+    if (po) shopForPreorders(daysAgo);
     for (const o of spec.outlets) {
       const cashiers = staffOf(o.key, "cashier");
       const cashier = cashiers[daysAgo % cashiers.length];
@@ -921,6 +1169,20 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
         outlet_id: need(outlets, o.key).id, opened_by: cashier.id, closed_by: null, opening_balance: D(o.openingCash),
         closing_balance: null, expected_balance: null, status: "open", opened_at: openedAt, closed_at: null, notes: null,
       });
+      const movements: Row[] = [];
+      const drawerMovement = (flow: string, amount: number, reason: string, minute: number) => movements.push(withId("cashDrawerMovement", {
+        cash_drawer_session_id: drawer.id, flow_type: flow, amount: D(amount), reason, created_by: cashier.id,
+        created_at: notFuture(at(daysAgo, minute)),
+      }));
+      // Pesanan dulu: bahan yang dibeli pagi ini untuk pesanan tidak terpakai penjualan biasa.
+      if (po?.outlet === o.key) {
+        runPreorders({
+          daysAgo, drawer, cashier, from, to,
+          cashFlow: (flow, amount, reason, when, paymentId, userId) => movements.push(withId("cashDrawerMovement", {
+            cash_drawer_session_id: drawer.id, flow_type: flow, amount, reason, created_by: userId, created_at: when, payment_id: paymentId,
+          })),
+        });
+      }
       const full = int(...o.salesPerDay);
       const count = daysAgo === 0 ? Math.max(3, Math.round((full * (to - from)) / (CLOSE_MINUTE - OPEN_MINUTE))) : full;
       const minutes = Array.from({ length: count }, () => int(from, to)).sort((a, b) => a - b);
@@ -953,11 +1215,6 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
         }
       }
 
-      const movements: Row[] = [];
-      const drawerMovement = (flow: string, amount: number, reason: string, minute: number) => movements.push(withId("cashDrawerMovement", {
-        cash_drawer_session_id: drawer.id, flow_type: flow, amount: D(amount), reason, created_by: cashier.id,
-        created_at: notFuture(at(daysAgo, minute)),
-      }));
       if (daysAgo % 3 === 0 || daysAgo === 0) {
         const e = pick(spec.drawerExpenses);
         drawerMovement("cash_out", e.amount, e.reason, int(from, to));
@@ -972,7 +1229,7 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
         const cashIds = new Set([cashChannel.row.id]);
         const counted = (t.transaction ?? []).filter((x) => x.cash_drawer_session_id === drawer.id && x.status !== "void" && x.status !== "open");
         const countedIds = new Set(counted.map((x) => x.id));
-        const tendered = sum((t.payment ?? []).filter((p) => countedIds.has(p.transaction_id) && !p.is_receivable && cashIds.has(p.payment_channel_id)).map((p) => p.amount));
+        const tendered = sum((t.payment ?? []).filter((p) => countedIds.has(p.transaction_id) && !p.is_receivable && !p.is_deposit && cashIds.has(p.payment_channel_id)).map((p) => p.amount));
         const flows = sum(movements.map((m) => (m.flow_type === "cash_in" ? m.amount : m.amount.negated())));
         let expected = D(o.openingCash).plus(flows).plus(tendered).minus(sum(counted.map((x) => x.change_due)));
         // Setor ke bank bila laci terlalu penuh.
@@ -1050,6 +1307,17 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
     }
   }
 
+  // ── Pesanan yang masih aktif: tahap dapur & baris pajak (hasil hitung terakhir) ──
+  for (const order of preorders) {
+    for (const row of order.taxRows) withId("transactionTax", { transaction_id: order.tx.id, ...row });
+    if (order.tx.status !== "open") continue;
+    const scheduled: Date = order.tx.scheduled_at;
+    order.tx.preorder_stage =
+      order.eventDay > 0 ? "ready"
+        : order.eventDay === 0 ? (scheduled.getTime() - now.getTime() < 3 * 3600_000 ? "ready" : "in_progress")
+          : order.eventDay === -1 && chance(0.5) ? "in_progress" : "pending";
+  }
+
   // ── Pengeluaran ──
   for (const e of spec.expenses) {
     withId("expense", {
@@ -1088,8 +1356,8 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
     "category", "unit", "item", "itemVariant", "recipe", "bundleComponent", "priceTier", "outletItem", "outletItemPrice",
     "modifierGroup", "modifier", "itemModifierGroup", "inventory", "customer", "expenseCategory", "expense", "discount", "voucher", "supplier",
     "purchaseOrder", "purchaseOrderItem", "purchaseOrderPayment", "stockTransfer", "stockTransferItem", "stockOpname", "stockOpnameItem",
-    "stockMovement", "cashDrawerSession", "cashDrawerMovement", "shift", "booking", "bookingItem", "transaction", "transactionItem",
-    "transactionItemModifier", "transactionTax", "transactionDiscount", "voucherRedemption", "payment",
+    "stockMovement", "cashDrawerSession", "shift", "booking", "bookingItem", "transaction", "transactionItem",
+    "transactionItemModifier", "transactionTax", "transactionDiscount", "voucherRedemption", "payment", "cashDrawerMovement",
     "loyaltyPointEntry", "customerReceivable", "receivablePayment", "commissionEntry", "documentCounter", "auditLog",
   ];
   const unknown = Object.keys(t).filter((k) => !order.includes(k));
@@ -1124,7 +1392,7 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
           business_id: businessId, receipt_header: spec.receiptHeader, receipt_footer: spec.receiptFooter,
           rounding: "nearest_100", low_stock_alert: true, enable_bookings: feature.bookings, enable_kasbon: feature.kasbon,
           enable_loyalty: feature.loyalty, enable_commission: feature.commission, receipt_via_whatsapp: true,
-          kasbon_due_days: spec.kasbonDueDays ?? 14, theme_color: spec.theme ?? "blue",
+          kasbon_due_days: spec.kasbonDueDays ?? 14, theme_color: spec.theme ?? "blue", enable_preorders: feature.preorders,
         },
       });
     },
@@ -1135,7 +1403,7 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
   console.log(`\nSelesai: ${spec.name} (business_id ${businessId})`);
   console.log(
     `  ${count("outlet")} outlet, ${count("user")} user, ${count("item")} item, ${count("customer")} pelanggan, ` +
-      `${count("transaction")} transaksi, ${count("booking")} booking, ${count("purchaseOrder")} PO, ${count("expense")} pengeluaran`,
+      `${count("transaction")} transaksi (${preorders.length} pesanan), ${count("booking")} booking, ${count("purchaseOrder")} PO, ${count("expense")} pengeluaran`,
   );
   if (failedCarts.size) console.log(`  keranjang batal (stok kurang/item tidak dijual di outlet): ${[...failedCarts].map(([k, n]) => `${k}=${n}`).join(", ")}`);
   for (const u of spec.users) {

@@ -56,7 +56,7 @@ const items: ItemSpec[] = [
   // ── Minuman ──
   item("kopi", 50, "Kopi Sachet Susu (renceng isi 10)", "minuman", "rcg", 15000, 13000, { pasar: [60, 15], perum: [30, 8] }, "distributor"),
   item("teh", 51, "Teh Celup isi 25", "minuman", "pcs", 7000, 5800, { pasar: [45, 10], perum: [20, 5] }, "distributor"),
-  item("air_botol", 52, "Air Mineral 600 ml", "minuman", "btl", 3500, 2500, { pasar: [240, 48], perum: [120, 24] }, "air", { tiers: [[null, 24, null, 3000]] }),
+  item("air_botol", 52, "Air Mineral 600 ml", "minuman", "btl", 3500, 2500, { pasar: [320, 60], perum: [120, 24] }, "air", { tiers: [[null, 24, null, 3000]] }),
   item("galon", 53, "Air Mineral Galon 19 L (tukar galon)", "gas", "glon", 21000, 17000, { pasar: [40, 10], perum: [25, 6] }, "air"),
   item("gas", 54, "Gas LPG 3 kg (tukar tabung)", "gas", "tbg", 22000, 18500, { pasar: [60, 15], perum: [30, 8] }, "gas", { description: "Harga eceran tukar tabung kosong." }),
   // ── Kebutuhan rumah ──
@@ -198,7 +198,7 @@ export const sembako: BusinessSpec = {
   transfers: [
     { from: "pasar", to: "perum", daysAgo: 21, status: "received", notes: "Isi stok kios perumahan", lines: [["beras_curah", null, 50], ["mie", "goreng", 40], ["gas", null, 10]] },
     { from: "pasar", to: "perum", daysAgo: 7, status: "received", notes: "Kiriman mingguan", lines: [["minyak_2l", null, 12], ["gula_curah", null, 20], ["telur", null, 10]] },
-    { from: "pasar", to: "perum", daysAgo: 0, status: "sent", notes: "Dibawa motor siang ini", lines: [["air_botol", null, 48], ["sabun_mandi", null, 24]] },
+    { from: "pasar", to: "perum", daysAgo: 0, status: "sent", notes: "Dibawa motor siang ini", lines: [["air_botol", null, 24], ["sabun_mandi", null, 24]] },
   ],
   opnames: [
     { outlet: "pasar", daysAgo: 15, status: "completed", notes: "Opname gudang tengah bulan", differences: [["beras_curah", null, "-3.5"], ["gula_curah", null, "-1.2"], ["mie", "soto", -4], ["telur", null, "-1.5"]] },

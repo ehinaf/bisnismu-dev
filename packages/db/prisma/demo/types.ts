@@ -68,7 +68,7 @@ export interface BusinessSpec {
   receiptFooter: string;
   seed: number;
   /** Fitur yang aktif di Pengaturan (default semua aktif). */
-  features?: { bookings?: boolean; commission?: boolean; kasbon?: boolean; loyalty?: boolean };
+  features?: { bookings?: boolean; commission?: boolean; kasbon?: boolean; loyalty?: boolean; preorders?: boolean };
   /** blue | teal | green | purple | pink | graphite */
   theme?: string;
   kasbonDueDays?: number;
@@ -180,4 +180,29 @@ export interface BusinessSpec {
   carts: CartSpec[];
   bookingNotes: string[];
   openBillNotes: string[];
+  /** Pesanan (pre-order) berjadwal — butuh features.preorders. */
+  preorders?: PreorderSpec;
+}
+
+export interface PreorderSpec {
+  outlet: string;
+  /** Pesanan baru per hari. */
+  perDay: [number, number];
+  /** Jarak hari dari dipesan sampai diantar/diambil. */
+  leadDays: [number, number];
+  /** Jam antar/ambil (menit sejak 00:00). */
+  minutes: number[];
+  /** Ongkir pesanan diantar (dipilih acak). */
+  deliveryFees: number[];
+  /** Peluang pesanan diambil sendiri (default 0.25). */
+  takeawayChance?: number;
+  /** Peluang DP saat memesan (default 0.85) dan persentase DP yang mungkin. */
+  depositChance?: number;
+  depositPercents: number[];
+  cancelChance: number;
+  cancelReasons: string[];
+  /** Peluang sisa tagihan dibayar kasbon oleh pelanggan berlimit kredit (default 0.1). */
+  kasbonChance?: number;
+  carts: CartSpec[];
+  notes: string[];
 }

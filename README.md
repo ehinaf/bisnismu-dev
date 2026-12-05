@@ -28,7 +28,7 @@ cp apps/web/.env.local.example apps/web/.env.local
 pnpm --filter @bisnismu/db run build   # generate Prisma client
 pnpm db:migrate
 pnpm db:seed                           # data awal
-pnpm db:seed:demo                      # opsional: toko demo laundry, bengkel, sembako, pakaian
+pnpm db:seed:demo                      # opsional: toko demo laundry, bengkel, sembako, pakaian, catering
 pnpm dev                               # web :3000, API :3001
 ```
 
