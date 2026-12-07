@@ -78,7 +78,7 @@ export function Topbar({ onOpenMenu }: { onOpenMenu: () => void }) {
 
   return (
     // Ponsel: bar menempel atas. Desktop: tidak menempel, tinggi 3.25rem (pil 40px + 12px atas).
-    <header className="no-print sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-border bg-card px-4 lg:static lg:h-[3.25rem] lg:items-end lg:border-0 lg:bg-transparent lg:px-3">
+    <header className="no-print sticky top-0 z-30 flex h-14 items-center gap-2 border-b border-border bg-card px-3 min-[360px]:px-4 lg:static lg:h-[3.25rem] lg:items-end lg:border-0 lg:bg-transparent lg:px-3">
       <button
         type="button"
         onClick={onOpenMenu}
@@ -411,9 +411,10 @@ function UserMenu() {
             {ROLE_LABELS[user.role] ?? user.role}
           </span>
         </span>
+        {/* Ponsel sangat sempit (320px): panah disembunyikan supaya avatar tidak keluar layar. */}
         <ChevronDown
           className={cn(
-            "h-4 w-4 text-muted-foreground transition-transform",
+            "h-4 w-4 text-muted-foreground transition-transform max-[359px]:hidden",
             open && "rotate-180",
           )}
         />

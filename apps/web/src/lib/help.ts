@@ -104,6 +104,7 @@ export function guidesFor(ctx: HelpContext): HelpGuide[] {
       title: "Menjual dan menerima bayar",
       steps: [
         "Di Kasir, ketuk produk. Bisa juga cari nama atau scan barcode, lalu tekan Enter.",
+        "Produk ingin tampil berderet supaya lebih banyak terlihat? Tekan tombol tampilan di samping kolom cari untuk memilih Kotak atau Daftar. Pilihan ini hanya berlaku di perangkat itu.",
         "Bila diminta, pilih varian, pilihan tambahan, atau isi harga.",
         "Barang bersatuan desimal (mis. kg): ketik jumlahnya, mis. 3,5 atau 3.5, lalu Enter. Di keranjang, ketuk angkanya untuk mengubah.",
         "Tekan Bayar (F9).",

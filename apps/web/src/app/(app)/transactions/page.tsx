@@ -8,6 +8,8 @@ import { Modal } from "@/components/ui/modal";
 import { Kbd } from "@/components/ui/kbd";
 import { PosOrderButtons, PosSearch } from "@/components/pos/pos-toolbar";
 import { CategoryChips } from "@/components/pos/category-chips";
+import { ProductViewToggle } from "@/components/pos/product-view-toggle";
+import { useProductView } from "@/lib/hooks/use-product-view";
 import { sellableCatalog } from "@/lib/catalog";
 import { OpenShiftDialog } from "@/components/shell/shift-dialogs";
 import { PosCart } from "@/components/pos/pos-cart";
@@ -74,6 +76,9 @@ export default function TransactionsPage() {
   const [query, setQuery] = useState("");
   const [activeCategoryId, setActiveCategoryId] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(PAGE_SIZE);
+  // Tampilan daftar jauh lebih ringkas → muat dua kali lebih banyak per halaman.
+  const [productView] = useProductView();
+  const pageSize = productView === "list" ? PAGE_SIZE * 2 : PAGE_SIZE;
 
   const [customerModalOpen, setCustomerModalOpen] = useState(false);
   const [customerModalMode, setCustomerModalMode] = useState<CustomerPickerMode>("pick");
@@ -149,7 +154,7 @@ export default function TransactionsPage() {
     return totals;
   }, [items]);
 
-  const visibleItems = filtered.slice(0, visibleCount);
+  const visibleItems = filtered.slice(0, Math.max(visibleCount, pageSize));
   const activeCategory = activeCategoryId ? categories.find((c) => c.id === activeCategoryId) : undefined;
   const categoryNames = useMemo(() => new Map(categories.map((c) => [c.id, c.name])), [categories]);
   const categoryCounts = useMemo(() => {
@@ -458,8 +463,9 @@ export default function TransactionsPage() {
             </div>
             {/* < xl: cari di atas, chip kategori satu baris penuh di bawahnya; xl+: sebaris. */}
             <div className="flex flex-col gap-3 xl:flex-row xl:items-center">
-              <div className="flex gap-2 xl:w-80 xl:shrink-0">
+              <div className="flex gap-2 xl:w-[25.5rem] xl:shrink-0">
                 <PosSearch query={query} onQueryChange={setQuery} onSubmitQuery={handleSearchSubmit} className="flex-1" />
+                <ProductViewToggle />
                 <PosOrderButtons
                   className="md:hidden"
                   onOpenCustomer={() => openCustomerModal("pick")}
@@ -494,10 +500,10 @@ export default function TransactionsPage() {
               }
               onResetFilters={hasFilter ? resetFilters : undefined}
             />
-            {!loading && visibleCount < filtered.length && (
+            {!loading && visibleItems.length < filtered.length && (
               <button
                 type="button"
-                onClick={() => setVisibleCount((v) => v + PAGE_SIZE)}
+                onClick={() => setVisibleCount((v) => Math.max(v, pageSize) + pageSize)}
                 className="mx-auto mt-4 block rounded-lg border border-border bg-card px-4 py-2 text-sm font-medium text-muted-foreground hover:bg-accent"
               >
                 Tampilkan lebih banyak

@@ -5,6 +5,7 @@ import { Plus, Search, ShoppingBag, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { ProductGrid } from "@/components/product-grid";
+import { ProductViewToggle } from "@/components/pos/product-view-toggle";
 import { CartItemRow } from "@/components/cart-item-row";
 import { CategoryChips } from "@/components/pos/category-chips";
 import { ItemOptionsModal, needsOptions } from "@/components/pos/item-options-modal";
@@ -109,34 +110,37 @@ export function AddItemsModal({
           {/* Katalog */}
           <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 p-4 md:overflow-y-auto md:overscroll-contain">
             <div className="flex flex-col gap-2">
-              <div className="relative">
-                <Search
-                  aria-hidden
-                  className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
-                />
-                <input
-                  ref={searchRef}
-                  type="search"
-                  autoFocus
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Cari produk, SKU, atau barcode…"
-                  aria-label="Cari produk"
-                  className="h-10 w-full rounded-xl border border-input bg-card pl-9 pr-10 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-search-cancel-button]:hidden"
-                />
-                {query && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setQuery("");
-                      searchRef.current?.focus();
-                    }}
-                    aria-label="Hapus pencarian"
-                    className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                )}
+              <div className="flex gap-2">
+                <div className="relative min-w-0 flex-1">
+                  <Search
+                    aria-hidden
+                    className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+                  />
+                  <input
+                    ref={searchRef}
+                    type="search"
+                    autoFocus
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    placeholder="Cari produk, SKU, atau barcode…"
+                    aria-label="Cari produk"
+                    className="h-10 w-full rounded-xl border border-input bg-card pl-9 pr-10 text-sm outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-search-cancel-button]:hidden"
+                  />
+                  {query && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setQuery("");
+                        searchRef.current?.focus();
+                      }}
+                      aria-label="Hapus pencarian"
+                      className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground hover:bg-muted hover:text-foreground"
+                    >
+                      <X className="h-4 w-4" />
+                    </button>
+                  )}
+                </div>
+                <ProductViewToggle size="sm" />
               </div>
               {categories.length > 0 && (
                 <CategoryChips

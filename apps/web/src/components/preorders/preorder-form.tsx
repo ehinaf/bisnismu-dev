@@ -10,6 +10,7 @@ import { DiscountLines } from "@/components/pos/discount-lines";
 import { ItemOptionsModal, needsOptions } from "@/components/pos/item-options-modal";
 import { MethodTile } from "@/components/pos/payment-panel";
 import { ProductGrid } from "@/components/product-grid";
+import { ProductViewToggle } from "@/components/pos/product-view-toggle";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -263,7 +264,10 @@ export function PreorderForm({ outlet, order }: { outlet: { id: string; name: st
               <h2 className="text-sm font-semibold">Menu</h2>
               <span className="text-xs text-muted-foreground">Ketuk untuk menambah ke pesanan</span>
             </div>
-            <SearchInput value={query} onChange={setQuery} label="Cari menu" placeholder="Cari menu…" />
+            <div className="flex gap-2">
+              <SearchInput value={query} onChange={setQuery} label="Cari menu" placeholder="Cari menu…" className="min-w-0 flex-1" />
+              <ProductViewToggle size="sm" />
+            </div>
             {categories.length > 0 && (
               <CategoryChips
                 categories={categories}

@@ -1,5 +1,8 @@
+"use client";
+
 import { PackageOpen } from "lucide-react";
-import { ProductCard } from "@/components/product-card";
+import { ProductCard, ProductListRow } from "@/components/product-card";
+import { useProductView, type ProductView } from "@/lib/hooks/use-product-view";
 import { tileStock, type stockTotals } from "@/lib/pos-stock";
 import type { CatalogItem } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -15,6 +18,10 @@ const GRID_CLASS = cn(
   "2xl:grid-cols-[repeat(auto-fill,minmax(14.5rem,1fr))]",
 );
 
+// Tampilan daftar: satu kolom di ponsel & tablet (harga rata kanan mudah
+// dibandingkan); dua kolom atau lebih hanya bila area produk ≥ ±46rem (desktop).
+const LIST_CLASS = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,22rem),1fr))] gap-2 xl:gap-2.5";
+
 export function ProductGrid({
   items,
   onAdd,
@@ -24,6 +31,7 @@ export function ProductGrid({
   categoryNames,
   emptyHint,
   onResetFilters,
+  view: viewProp,
 }: {
   items: CatalogItem[];
   onAdd: (item: CatalogItem) => void;
@@ -38,7 +46,33 @@ export function ProductGrid({
   emptyHint?: string;
   /** Diisi bila ada filter aktif → tombol "Tampilkan semua produk". */
   onResetFilters?: () => void;
+  /** Paksa tampilan tertentu; default mengikuti pilihan perangkat (ProductViewToggle). */
+  view?: ProductView;
 }) {
+  const [storedView] = useProductView();
+  const view = viewProp ?? storedView;
+
+  if (loading && view === "list") {
+    return (
+      <div className={LIST_CLASS} aria-busy="true">
+        {Array.from({ length: 10 }).map((_, i) => (
+          <div
+            key={i}
+            className="flex min-h-[3.75rem] items-center gap-3 rounded-xl border border-border bg-card py-2 pl-2 pr-2.5 shadow-sm xl:min-h-16"
+          >
+            <div className="h-11 w-11 shrink-0 motion-safe:animate-pulse rounded-lg bg-muted xl:h-12 xl:w-12" />
+            <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+              <div className="h-3.5 w-2/3 motion-safe:animate-pulse rounded bg-muted" />
+              <div className="h-3 w-1/3 motion-safe:animate-pulse rounded bg-muted" />
+            </div>
+            <div className="h-4 w-16 shrink-0 motion-safe:animate-pulse rounded bg-muted" />
+            <div className="h-8 w-8 shrink-0 motion-safe:animate-pulse rounded-full bg-muted" />
+          </div>
+        ))}
+      </div>
+    );
+  }
+
   if (loading) {
     return (
       <div className={GRID_CLASS} aria-busy="true">
@@ -85,12 +119,13 @@ export function ProductGrid({
     );
   }
 
+  const Tile = view === "list" ? ProductListRow : ProductCard;
   return (
-    <div className={GRID_CLASS}>
+    <div className={view === "list" ? LIST_CLASS : GRID_CLASS}>
       {items.map((item) => {
         const inCart = cartQuantities?.get(item.id) ?? 0;
         return (
-          <ProductCard
+          <Tile
             key={item.id}
             item={item}
             onAdd={onAdd}

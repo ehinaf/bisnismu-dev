@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { AlertTriangle, CalendarCheck, ChevronLeft, ChevronRight, LayoutGrid, ReceiptText, ShoppingBag, StickyNote, UserRound, X } from "lucide-react";
 import { ProductGrid } from "@/components/product-grid";
+import { ProductViewToggle } from "@/components/pos/product-view-toggle";
 import { CartItemRow } from "@/components/cart-item-row";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -409,13 +410,16 @@ export default function TableBillPage({ params }: { params: Promise<{ tableId: s
                 </h2>
                 <p className="mt-0.5 text-xs text-muted-foreground">Ketuk menu untuk menambah — boleh dilewati.</p>
               </div>
-              <SearchInput
-                value={query}
-                onChange={setQuery}
-                label="Cari menu"
-                placeholder="Cari menu, SKU, atau barcode…"
-                className="w-full xl:max-w-sm"
-              />
+              <div className="flex w-full gap-2 xl:max-w-[26rem]">
+                <SearchInput
+                  value={query}
+                  onChange={setQuery}
+                  label="Cari menu"
+                  placeholder="Cari menu, SKU, atau barcode…"
+                  className="min-w-0 flex-1"
+                />
+                <ProductViewToggle size="sm" />
+              </div>
             </div>
             {categories.length > 0 && (
               <CategoryChips
