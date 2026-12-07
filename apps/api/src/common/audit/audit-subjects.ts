@@ -60,6 +60,15 @@ export async function resolveAuditSubjects(
       }),
     (t) => ({ label: t.transaction_number, href: `/receipt/${t.id}`, amount: t.total.toFixed(2) }),
   );
+  add(
+    ["invoice"],
+    (in_) =>
+      prisma.invoice.findMany({
+        where: { id: { in: in_ }, business_id },
+        select: { id: true, invoice_number: true, bill_to_name: true },
+      }),
+    (i) => ({ label: `${i.invoice_number} · ${i.bill_to_name}`, href: `/invoices/${i.id}` }),
+  );
   // outlet_item_price memakai id produk sebagai entity_id.
   add(
     ["item", "outlet_item_price"],

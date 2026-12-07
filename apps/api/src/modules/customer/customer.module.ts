@@ -7,5 +7,6 @@ import { CashdrawerModule } from "../cashdrawer/cashdrawer.module";
   imports: [CashdrawerModule],
   controllers: [CustomerController],
   providers: [CustomerService],
+  exports: [CustomerService],
 })
 export class CustomerModule {}

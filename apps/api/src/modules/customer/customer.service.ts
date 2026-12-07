@@ -216,63 +216,98 @@ export class CustomerService {
     if (dto.paid_to_drawer && !dto.outlet_id) throw new BadRequestException("Pilih outlet yang menerima uangnya");
     const customer = await this.getOne(business_id, customerId);
 
-    return this.prisma.$transaction(async (tx) => {
-      // Kunci baris piutang sampai commit: dua cicilan bersamaan tidak boleh
-      // sama-sama lolos cek "≤ sisa piutang" (hasilnya piutang lebih bayar).
-      await tx.$queryRaw`
-        SELECT id FROM customer_receivables
-        WHERE id = ${receivableId} AND customer_id = ${customerId} AND business_id = ${business_id}
-        FOR NO KEY UPDATE
-      `;
-      const receivable = await tx.customerReceivable.findFirst({
-        where: { id: receivableId, customer_id: customerId, business_id },
-        include: { transaction: { select: { transaction_number: true } } },
-      });
-      if (!receivable) throw new NotFoundException("Piutang tidak ditemukan");
-      if (receivable.status === "paid" || receivable.status === "written_off") {
-        throw new BadRequestException("Piutang ini sudah lunas/ditutup");
-      }
+    return this.prisma.$transaction((tx) =>
+      this.applyReceivablePayment(tx, {
+        business_id,
+        customerId,
+        customerName: customer.name,
+        receivableId,
+        userId,
+        amount: new Prisma.Decimal(dto.amount),
+        payment_method: dto.payment_method,
+        notes: dto.notes,
+        paid_to_drawer: dto.paid_to_drawer,
+        outlet_id: dto.outlet_id,
+      }),
+    );
+  }
 
-      const remaining = new Prisma.Decimal(receivable.amount).minus(receivable.amount_paid);
-      const paymentAmount = new Prisma.Decimal(dto.amount);
-      if (paymentAmount.greaterThan(remaining)) {
-        throw new BadRequestException(
-          `Jumlah cicilan (${paymentAmount.toFixed(2)}) melebihi sisa piutang (${remaining.toFixed(2)})`,
-        );
-      }
-
-      const payment = await tx.receivablePayment.create({
-        data: {
-          receivable_id: receivableId,
-          amount: paymentAmount,
-          payment_method: dto.payment_method ?? "cash",
-          received_by: userId,
-          notes: dto.notes,
-          paid_to_drawer: !!dto.paid_to_drawer,
-        },
-      });
-
-      const newAmountPaid = new Prisma.Decimal(receivable.amount_paid).plus(paymentAmount);
-      const newStatus = newAmountPaid.greaterThanOrEqualTo(receivable.amount) ? "paid" : "partially_paid";
-
-      await tx.customerReceivable.update({
-        where: { id: receivableId },
-        data: { amount_paid: newAmountPaid, status: newStatus },
-      });
-
-      if (dto.paid_to_drawer && dto.outlet_id) {
-        await this.cashdrawer.receiveInstallment(tx, {
-          business_id,
-          userId,
-          outlet_id: dto.outlet_id,
-          amount: paymentAmount,
-          receivable_payment_id: payment.id,
-          label: this.installmentLabel(customer.name, receivable.transaction?.transaction_number),
-        });
-      }
-
-      return payment;
+  /**
+   * Catat satu pembayaran piutang di dalam transaksi DB pemanggil (dipakai juga
+   * oleh pembayaran faktur yang membagi uangnya ke beberapa piutang). Pemanggil
+   * sudah memvalidasi aturan laci (tunai saja, outlet wajib).
+   */
+  async applyReceivablePayment(
+    tx: Prisma.TransactionClient,
+    args: {
+      business_id: string;
+      customerId: string;
+      customerName: string | null;
+      receivableId: string;
+      userId: string;
+      amount: Prisma.Decimal;
+      payment_method?: string;
+      notes?: string;
+      paid_to_drawer?: boolean;
+      outlet_id?: string;
+    },
+  ) {
+    const { business_id, customerId, receivableId, userId } = args;
+    // Kunci baris piutang sampai commit: dua cicilan bersamaan tidak boleh
+    // sama-sama lolos cek "≤ sisa piutang" (hasilnya piutang lebih bayar).
+    await tx.$queryRaw`
+      SELECT id FROM customer_receivables
+      WHERE id = ${receivableId} AND customer_id = ${customerId} AND business_id = ${business_id}
+      FOR NO KEY UPDATE
+    `;
+    const receivable = await tx.customerReceivable.findFirst({
+      where: { id: receivableId, customer_id: customerId, business_id },
+      include: { transaction: { select: { transaction_number: true } } },
     });
+    if (!receivable) throw new NotFoundException("Piutang tidak ditemukan");
+    if (receivable.status === "paid" || receivable.status === "written_off") {
+      throw new BadRequestException("Piutang ini sudah lunas/ditutup");
+    }
+
+    const remaining = new Prisma.Decimal(receivable.amount).minus(receivable.amount_paid);
+    const paymentAmount = args.amount;
+    if (paymentAmount.greaterThan(remaining)) {
+      throw new BadRequestException(
+        `Jumlah cicilan (${paymentAmount.toFixed(2)}) melebihi sisa piutang (${remaining.toFixed(2)})`,
+      );
+    }
+
+    const payment = await tx.receivablePayment.create({
+      data: {
+        receivable_id: receivableId,
+        amount: paymentAmount,
+        payment_method: args.payment_method ?? "cash",
+        received_by: userId,
+        notes: args.notes,
+        paid_to_drawer: !!args.paid_to_drawer,
+      },
+    });
+
+    const newAmountPaid = new Prisma.Decimal(receivable.amount_paid).plus(paymentAmount);
+    const newStatus = newAmountPaid.greaterThanOrEqualTo(receivable.amount) ? "paid" : "partially_paid";
+
+    await tx.customerReceivable.update({
+      where: { id: receivableId },
+      data: { amount_paid: newAmountPaid, status: newStatus },
+    });
+
+    if (args.paid_to_drawer && args.outlet_id) {
+      await this.cashdrawer.receiveInstallment(tx, {
+        business_id,
+        userId,
+        outlet_id: args.outlet_id,
+        amount: paymentAmount,
+        receivable_payment_id: payment.id,
+        label: this.installmentLabel(args.customerName, receivable.transaction?.transaction_number),
+      });
+    }
+
+    return payment;
   }
 
   /**

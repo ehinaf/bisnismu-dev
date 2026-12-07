@@ -21,6 +21,7 @@ import { ProcurementModule } from "./modules/procurement/procurement.module";
 import { BookingModule } from "./modules/booking/booking.module";
 import { CommissionModule } from "./modules/commission/commission.module";
 import { HealthModule } from "./modules/health/health.module";
+import { InvoiceModule } from "./modules/invoice/invoice.module";
 
 @Module({
   imports: [
@@ -50,6 +51,7 @@ import { HealthModule } from "./modules/health/health.module";
     BookingModule,
     CommissionModule,
     HealthModule,
+    InvoiceModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ThrottlerGuard },

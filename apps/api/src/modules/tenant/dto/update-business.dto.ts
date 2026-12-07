@@ -1,3 +1,4 @@
+import { Transform } from "class-transformer";
 import { IsEmail, IsOptional, IsString, IsTimeZone, MaxLength } from "class-validator";
 
 export class UpdateBusinessDto {
@@ -11,9 +12,12 @@ export class UpdateBusinessDto {
   @MaxLength(50)
   business_type?: string;
 
+  // Email usaha (kop faktur). String kosong = hapus.
   @IsOptional()
+  @Transform(({ value }) => (typeof value === "string" ? value.trim().toLowerCase() || null : value))
   @IsEmail()
-  email?: string;
+  @MaxLength(150)
+  email?: string | null;
 
   @IsOptional()
   @IsString()

@@ -64,6 +64,7 @@ export const AUDIT_ACTIONS = {
   UPDATE_EXPENSE: "update_expense",
   DELETE_EXPENSE: "delete_expense",
   UPDATE_SALES_TARGET: "update_sales_target",
+  CANCEL_INVOICE: "cancel_invoice",
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];

@@ -68,6 +68,7 @@ model Business {
   commission_entries   CommissionEntry[]
   audit_logs           AuditLog[]
   document_counters    DocumentCounter[]
+  invoices             Invoice[]
 
   @@map("businesses")
 }
@@ -158,6 +159,8 @@ model User {
   commission_entries             CommissionEntry[]
   audit_logs                     AuditLog[]
   refresh_tokens                 RefreshToken[]
+  invoices_created               Invoice[]           @relation("InvoiceCreatedBy")
+  invoices_cancelled             Invoice[]           @relation("InvoiceCancelledBy")
 
   // Selain ini ada indeks unik lower(email) untuk akun belum terhapus (lintas
   // bisnis) — hanya di migrasi users_email_unique, tidak bisa ditulis di sini.
@@ -231,6 +234,7 @@ model Outlet {
   bookings             Booking[]
   transactions         Transaction[]
   document_counters    DocumentCounter[]
+  invoices             Invoice[]
 
   sales_target         OutletSalesTarget?
 
@@ -886,6 +890,7 @@ model Customer {
   voucher_redemptions   VoucherRedemption[]
   bookings              Booking[]
   transactions          Transaction[]
+  invoices              Invoice[]
 
   @@index([business_id])
   @@index([phone])
@@ -1366,6 +1371,7 @@ model Transaction {
   loyalty_point_entries LoyaltyPointEntry[]
   customer_receivables  CustomerReceivable[]
   voucher_redemptions   VoucherRedemption[]
+  invoice_links         InvoiceTransaction[]
 
   @@unique([business_id, transaction_number])
   @@unique([business_id, client_ref])
@@ -1604,4 +1610,58 @@ view v_outstanding_receivables {
   created_at     DateTime  @db.Timestamptz(6)
 
   @@map("v_outstanding_receivables")
+}
+
+// Faktur / invoice A4 untuk satu atau beberapa transaksi penjualan yang sudah
+// selesai (mis. servis 3 unit untuk satu instansi → tiap transaksi jadi satu
+// bagian bersubtotal). Angka selalu dibaca dari snapshot transaksinya; status
+// bayar dihitung dari sisa kasbon (customer_receivables) transaksi-transaksi itu.
+// Faktur tidak dihapus — dibatalkan (cancelled_at) dan transaksinya bebas lagi.
+model Invoice {
+  id              String    @id @default(uuid()) @db.Uuid
+  business_id     String    @db.Uuid
+  outlet_id       String    @db.Uuid
+  customer_id     String?   @db.Uuid
+  invoice_number  String    @db.VarChar(60)
+  bill_to_name    String    @db.VarChar(150) // "Faktur kepada" — bisa beda dari nama pelanggan
+  bill_to_address String?
+  issue_date      DateTime  @db.Date
+  due_date        DateTime? @db.Date
+  notes           String?
+  created_by      String    @db.Uuid
+  created_at      DateTime  @default(now()) @db.Timestamptz(6)
+  updated_at      DateTime  @updatedAt @db.Timestamptz(6)
+  cancelled_at    DateTime? @db.Timestamptz(6)
+  cancelled_by    String?   @db.Uuid
+  cancel_reason   String?   @db.VarChar(255)
+
+  business  Business  @relation(fields: [business_id], references: [id], onDelete: Cascade)
+  outlet    Outlet    @relation(fields: [outlet_id], references: [id], onDelete: Cascade)
+  customer  Customer? @relation(fields: [customer_id], references: [id])
+  creator   User      @relation("InvoiceCreatedBy", fields: [created_by], references: [id])
+  canceller User?     @relation("InvoiceCancelledBy", fields: [cancelled_by], references: [id])
+
+  transactions InvoiceTransaction[]
+
+  @@unique([business_id, invoice_number])
+  @@index([business_id, issue_date])
+  @@index([customer_id])
+  @@map("invoices")
+}
+
+// Bagian faktur = satu transaksi. Satu transaksi hanya boleh ada di satu faktur
+// yang belum dibatalkan (dicek di service dengan kunci baris transaksi).
+model InvoiceTransaction {
+  id             String  @id @default(uuid()) @db.Uuid
+  invoice_id     String  @db.Uuid
+  transaction_id String  @db.Uuid
+  label          String? @db.VarChar(150) // judul bagian, mis. "Perbaikan PC Ruang Sidang 1"
+  sort_order     Int     @default(0)
+
+  invoice     Invoice     @relation(fields: [invoice_id], references: [id], onDelete: Cascade)
+  transaction Transaction @relation(fields: [transaction_id], references: [id], onDelete: Cascade)
+
+  @@unique([invoice_id, transaction_id])
+  @@index([transaction_id])
+  @@map("invoice_transactions")
 }

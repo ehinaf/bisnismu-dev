@@ -324,10 +324,32 @@ export class SalesService {
         customer: { select: { id: true, name: true, phone: true, loyalty_points: true } },
         cashier: { select: { id: true, name: true } },
         loyalty_point_entries: { select: { entry_type: true, points: true } },
+        // Faktur yang masih berlaku (maks. satu) — tombol "Faktur" membuka faktur ini.
+        invoice_links: {
+          where: { invoice: { cancelled_at: null } },
+          select: { invoice: { select: { id: true, invoice_number: true } } },
+        },
       },
     });
     if (!transaction) throw new NotFoundException("Transaksi tidak ditemukan");
     return transaction;
+  }
+
+  /**
+   * Transaksi yang tercantum di faktur berlaku tidak boleh di-void/refund: angka
+   * di faktur yang sudah dikirim ke pelanggan akan berubah diam-diam. Dipanggil
+   * setelah baris transaksi dikunci (pembuatan faktur memakai kunci yang sama).
+   */
+  private async assertNotInvoiced(tx: Prisma.TransactionClient, transactionId: string) {
+    const link = await tx.invoiceTransaction.findFirst({
+      where: { transaction_id: transactionId, invoice: { cancelled_at: null } },
+      select: { invoice: { select: { invoice_number: true } } },
+    });
+    if (link) {
+      throw new BadRequestException(
+        `Transaksi ini tercantum di faktur ${link.invoice.invoice_number}. Keluarkan dari faktur atau batalkan fakturnya dulu.`,
+      );
+    }
   }
 
   // =====================================================================
@@ -859,6 +881,7 @@ export class SalesService {
         if (locked.status !== "completed" && locked.status !== "open") {
           throw new BadRequestException("Transaksi ini sudah dibatalkan atau di-refund");
         }
+        await this.assertNotInvoiced(tx, transactionId);
         const wasOpenBill = locked.status === "open";
         const total = new Prisma.Decimal(locked.total);
 
@@ -1071,6 +1094,7 @@ export class SalesService {
             });
             if (existing) return existing;
           }
+          await this.assertNotInvoiced(tx, transactionId);
           const { original, transaction, lines } = await this.loadRefundable(tx, businessId, transactionId);
           const selection = this.toSelection(dto.lines);
           const computation = computeRefund(transaction, lines, selection);

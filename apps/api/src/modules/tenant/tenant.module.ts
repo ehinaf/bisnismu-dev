@@ -1,6 +1,7 @@
 import { Module } from "@nestjs/common";
 import { BusinessController } from "./business.controller";
 import { BusinessService } from "./business.service";
+import { BusinessLogoService } from "./business-logo.service";
 import { OutletController } from "./outlet.controller";
 import { OutletService } from "./outlet.service";
 import { PaymentChannelController } from "./payment-channel.controller";
@@ -29,6 +30,7 @@ import { AuditLogService } from "./audit-log.service";
   ],
   providers: [
     BusinessService,
+    BusinessLogoService,
     OutletService,
     PaymentChannelService,
     DiningTableService,
