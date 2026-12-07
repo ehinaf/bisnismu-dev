@@ -2,7 +2,7 @@
 
 import { use, useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { MessageCircle, Pencil, UserX } from "lucide-react";
+import { FileText, MessageCircle, Pencil, UserX } from "lucide-react";
 import { CustomerFormModal } from "@/components/customers/customer-form-modal";
 import { InstallmentModal } from "@/components/customers/installment-modal";
 import { LoyaltyHistory } from "@/components/customers/loyalty-history";
@@ -147,6 +147,9 @@ export default function CustomerDetailPage({ params }: { params: Promise<{ id: s
                 <MessageCircle className="h-4 w-4" /> {outstanding > 0 ? "Ingatkan kasbon" : "WhatsApp"}
               </a>
             )}
+            <Link href={`/invoices/new?customer=${customer.id}`} className={buttonVariants({ variant: "outline" })}>
+              <FileText className="h-4 w-4" /> Buat faktur
+            </Link>
             <Button onClick={() => setEditing(true)}>
               <Pencil className="h-4 w-4" /> Ubah
             </Button>

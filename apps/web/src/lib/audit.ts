@@ -64,6 +64,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   create_tax: "Menambah pajak/biaya",
   update_tax: "Mengubah pajak/biaya",
   update_sales_target: "Mengubah target penjualan",
+  cancel_invoice: "Membatalkan faktur",
   create_booking: "Membuat booking",
   update_booking: "Mengubah booking",
 };
@@ -81,7 +82,11 @@ export type AuditGroupId =
 
 /** Kelompok filter Log Aktivitas — tiap kelompok dikirim ke API sebagai daftar aksi. */
 export const AUDIT_GROUPS: Array<{ id: AuditGroupId; label: string; actions: string[] }> = [
-  { id: "sales", label: "Batal & refund", actions: ["void_transaction", "cancel_open_bill", "refund_transaction"] },
+  {
+    id: "sales",
+    label: "Batal & refund",
+    actions: ["void_transaction", "cancel_open_bill", "refund_transaction", "cancel_invoice"],
+  },
   {
     id: "product",
     label: "Produk & harga",
@@ -293,6 +298,9 @@ const FIELD_LABELS: Record<string, string> = {
   notes: "Catatan",
   scheduled_at: "Jadwal",
   transaction_number: "No. transaksi",
+  invoice_number: "No. faktur",
+  bill_to_name: "Faktur kepada",
+  transactions: "Transaksi",
   po_number: "No. pembelian",
   booking_number: "No. booking",
   transfer_number: "No. transfer",

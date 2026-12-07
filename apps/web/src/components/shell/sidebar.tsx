@@ -10,6 +10,7 @@ import {
   CalendarClock,
   ChevronsLeft,
   ClipboardList,
+  FileText,
   HelpCircle,
   History,
   LayoutGrid,
@@ -60,6 +61,8 @@ interface NavItem {
   cashier?: { label: string; feature: "enable_bookings"; group: NavGroupId };
   /** Hanya untuk kasir/staf yang punya izin ini (manajemen memakai menu lengkapnya). */
   staffPermission?: string;
+  /** Tidak tampil untuk peran staf (dapur, pengerja). */
+  hideForStaff?: boolean;
   group: NavGroupId;
 }
 
@@ -84,6 +87,8 @@ const NAV_ITEMS: NavItem[] = [
   // Pesanan jauh hari (catering, kue) — kasir mencatat, staf dapur melihat.
   { label: "Pesanan", href: "/preorders", icon: ClipboardList, features: ["enable_preorders"], group: "sales" },
   { label: "Riwayat", href: "/history", icon: History, group: "sales" },
+  // Invoice A4 (satu atau gabungan beberapa transaksi) untuk instansi / pelanggan tempo.
+  { label: "Faktur", href: "/invoices", icon: FileText, hideForStaff: true, group: "sales" },
   { label: "Kas & Laci", href: "/cashdrawer", icon: Wallet, group: "sales" },
   // Kasir ber-izin mencatat kiriman supplier; manajemen memakai menu Pembelian.
   { label: "Terima Barang", href: "/receiving", icon: PackageCheck, staffPermission: PERMISSIONS.RECEIVE_PURCHASE, group: "sales" },
@@ -279,6 +284,7 @@ export function SidebarContent({
   const permissions = usePermissions();
   const items = NAV_ITEMS.flatMap((item) => {
     if (item.staffPermission) return !canManage && permissions?.includes(item.staffPermission) ? [item] : [];
+    if (item.hideForStaff && user?.role === "staff") return [];
     if (!item.managementOnly || canManage) return [item];
     if (user?.role !== "cashier" || !item.cashier || !settings?.[item.cashier.feature]) return [];
     return [{ ...item, label: item.cashier.label, group: item.cashier.group }];

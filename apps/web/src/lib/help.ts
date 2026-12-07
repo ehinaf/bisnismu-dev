@@ -45,6 +45,7 @@ export type TopicId =
   | "promo"
   | "booking"
   | "pesanan"
+  | "faktur"
   | "laporan"
   | "pengaturan";
 
@@ -57,6 +58,7 @@ export const TOPICS: Array<{ id: TopicId; label: string }> = [
   { id: "promo", label: "Promo & voucher" },
   { id: "booking", label: "Booking & komisi" },
   { id: "pesanan", label: "Pesanan & catering" },
+  { id: "faktur", label: "Faktur / invoice" },
   { id: "laporan", label: "Laporan & biaya" },
   { id: "pengaturan", label: "Pengaturan" },
 ];
@@ -456,6 +458,60 @@ export function guidesFor(ctx: HelpContext): HelpGuide[] {
       link: { href: "/preorders?tab=needs", label: "Buka Kebutuhan bahan" },
       when: feature("enable_preorders"),
     },
+    // ------------------------------------------------------------------ faktur
+    {
+      id: "faktur-satu",
+      topic: "faktur",
+      title: "Mencetak faktur (invoice) untuk satu transaksi",
+      steps: [
+        "Buka transaksinya dari Riwayat, lalu tekan Faktur. Tombol yang sama ada di layar setelah pembayaran.",
+        "Periksa Faktur kepada dan alamatnya — terisi dari data pelanggan bila ada. Atur tanggal faktur dan jatuh tempo bila perlu.",
+        "Tekan Simpan faktur. Nomor faktur (FKT/tahun/bulan/urutan) dibuat otomatis.",
+        "Tekan Cetak / simpan PDF. Pilih kertas A4; pilih Simpan sebagai PDF untuk mengirim file-nya.",
+      ],
+      note: "Hanya transaksi yang sudah selesai bisa difakturkan — bukan open bill, transaksi batal, atau refund.",
+      link: { href: "/history", label: "Buka Riwayat" },
+      when: any(isManager, (c) => c.role === "cashier"),
+    },
+    {
+      id: "faktur-gabung",
+      topic: "faktur",
+      title: "Satu faktur untuk beberapa transaksi (mis. servis 3 unit)",
+      steps: [
+        "Catat tiap unit sebagai transaksi sendiri atas nama pelanggan yang sama. Bila dibayar belakangan, bayar dengan Kasbon.",
+        "Buka Faktur, tekan Faktur Baru, lalu tambahkan transaksi-transaksinya dari daftar Tambah transaksi.",
+        "Isi judul tiap bagian, mis. Perbaikan PC Ruang Sidang 1. Atur urutannya dengan tombol panah.",
+        "Tekan Simpan faktur. Tiap bagian tampil dengan rincian dan subtotalnya sendiri, lalu total semuanya di bawah.",
+      ],
+      note: "Satu transaksi hanya bisa masuk satu faktur. Transaksi dari pelanggan berbeda tidak bisa digabung.",
+      link: { href: "/invoices/new", label: "Buat faktur" },
+      when: any(isManager, (c) => c.role === "cashier"),
+    },
+    {
+      id: "faktur-bayar",
+      topic: "faktur",
+      title: "Menerima pembayaran faktur",
+      steps: [
+        "Buka fakturnya, lalu tekan Terima pembayaran.",
+        "Isi jumlah yang dibayar dan metodenya, mis. Transfer.",
+        "Simpan. Kasbon tiap transaksi dilunasi mulai dari bagian paling atas; status faktur berubah jadi Dibayar sebagian atau Lunas.",
+      ],
+      note: "Pembayaran tunai bisa langsung masuk laci shift yang sedang buka, sama seperti cicilan kasbon.",
+      link: { href: "/invoices?status=unpaid", label: "Buka Faktur" },
+      when: all(any(isManager, (c) => c.role === "cashier"), feature("enable_kasbon")),
+    },
+    {
+      id: "faktur-ubah",
+      topic: "faktur",
+      title: "Mengubah atau membatalkan faktur",
+      steps: [
+        "Di faktur, tekan Ubah untuk mengganti penerima, tanggal, catatan, judul bagian, atau transaksi di dalamnya. Nomor faktur tidak berubah.",
+        "Angka tiap bagian selalu mengikuti transaksinya — harga diubah lewat transaksinya, bukan di faktur.",
+        "Manajemen bisa membatalkan faktur lewat menu ⋯ › Batalkan faktur dengan alasan. Pembatalan tercatat di Log Aktivitas.",
+      ],
+      note: "Transaksi yang tercantum di faktur tidak bisa dibatalkan atau direfund. Keluarkan dari faktur atau batalkan fakturnya dulu.",
+      when: any(isManager, (c) => c.role === "cashier"),
+    },
     {
       id: "pesanan-invoice",
       topic: "pesanan",
@@ -558,8 +614,10 @@ export function guidesFor(ctx: HelpContext): HelpGuide[] {
       steps: [
         "Di Pengaturan, bagian Usaha & Struk, isi profil, zona waktu, dan teks struk.",
         "Di bagian Outlet, isi alamat dan telepon — keduanya tampil di struk.",
+        "Untuk kop faktur A4: isi alamat, telepon, dan email usaha, lalu pilih Logo usaha (langsung tersimpan).",
         "Tekan Simpan.",
       ],
+      note: "Teks bawah struk ikut tampil di catatan faktur — cocok untuk nomor rekening.",
       link: { href: "/settings#usaha", label: "Buka Usaha & Struk" },
       when: canOpenSettings,
     },
@@ -678,7 +736,7 @@ export function faqsFor(ctx: HelpContext): HelpFaq[] {
       topic: "jual",
       question: "Pembatalan transaksi ditolak.",
       answer:
-        "Pembatalan ditolak bila shift laci transaksi itu sudah ditutup (atau transaksi tanpa shift sudah lewat hari), kasbonnya sudah dicicil, atau komisinya sudah dibayar. Gunakan Refund, atau ikuti petunjuk pada pesan yang muncul.",
+        "Pembatalan ditolak bila shift laci transaksi itu sudah ditutup (atau transaksi tanpa shift sudah lewat hari), kasbonnya sudah dicicil, komisinya sudah dibayar, atau transaksinya tercantum di faktur. Gunakan Refund, atau ikuti petunjuk pada pesan yang muncul.",
       link: { href: "/history", label: "Buka Riwayat" },
     },
     {
@@ -838,6 +896,7 @@ const PATH_TOPICS: Array<[string, TopicId]> = [
   ["/promotions", "promo"],
   ["/bookings", "booking"],
   ["/preorders", "pesanan"],
+  ["/invoices", "faktur"],
   ["/reports", "laporan"],
   ["/expenses", "laporan"],
   ["/settings", "pengaturan"],

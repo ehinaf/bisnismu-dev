@@ -13,6 +13,7 @@ import { apiClient, ApiError } from "@/lib/api-client";
 import { BUSINESS_TYPES, ROUNDING_OPTIONS, TIME_ZONES, roundTotal } from "@/lib/settings";
 import { useActiveOutlet } from "@/lib/stores/outlet-store";
 import { useSettingsStore } from "@/lib/stores/settings-store";
+import { LogoField } from "@/components/settings/logo-field";
 import { toast } from "@/lib/stores/toast-store";
 import type { Business, BusinessSettings, PublicReceipt, RoundingMode } from "@/lib/types";
 
@@ -23,6 +24,7 @@ interface FormState {
   name: string;
   business_type: string;
   phone: string;
+  email: string;
   address: string;
   timezone: string;
   receipt_header: string;
@@ -34,6 +36,7 @@ const toForm = (business: Business, settings: BusinessSettings): FormState => ({
   name: business.name,
   business_type: business.business_type ?? "",
   phone: business.phone ?? "",
+  email: business.email ?? "",
   address: business.address ?? "",
   timezone: business.timezone,
   receipt_header: settings.receipt_header ?? "",
@@ -86,6 +89,7 @@ export function BusinessCard() {
       ...(form.name.trim() !== saved.name ? { name: form.name.trim() } : {}),
       ...(form.business_type !== saved.business_type ? { business_type: form.business_type } : {}),
       ...(form.phone.trim() !== saved.phone ? { phone: form.phone.trim() } : {}),
+      ...(form.email.trim() !== saved.email ? { email: form.email.trim() } : {}),
       ...(form.address.trim() !== saved.address ? { address: form.address.trim() } : {}),
       ...(form.timezone !== saved.timezone ? { timezone: form.timezone } : {}),
     };
@@ -230,12 +234,24 @@ export function BusinessCard() {
               />
             </div>
             <div className="flex flex-col gap-1.5">
+              <Label htmlFor="business-email">Email usaha</Label>
+              <Input
+                id="business-email"
+                type="email"
+                maxLength={150}
+                placeholder="Opsional — tampil di kop faktur"
+                value={form.email}
+                onChange={(e) => set("email", e.target.value)}
+              />
+            </div>
+            <div className="flex flex-col gap-1.5 sm:col-span-2">
               <Label htmlFor="business-address">Alamat usaha</Label>
               <Input id="business-address" value={form.address} onChange={(e) => set("address", e.target.value)} />
             </div>
           </div>
+          <LogoField />
           <p className="-mt-2 text-xs text-muted-foreground">
-            Alamat & telepon di struk diambil dari data outlet, bukan dari sini — ubah di bagian Outlet.
+            Alamat & telepon di struk diambil dari data outlet; di faktur A4 dipakai data usaha di atas.
           </p>
 
           <div className="flex flex-col gap-2">

@@ -8,6 +8,7 @@ import {
   Ban,
   CircleCheck,
   ChevronLeft,
+  FileText,
   MessageCircle,
   NotebookPen,
   Plus,
@@ -36,7 +37,9 @@ import {
   receivableTotal,
 } from "@/components/receipt/transaction-panels";
 import { apiClient, ApiError } from "@/lib/api-client";
+import { getUser } from "@/lib/auth";
 import { formatCurrency } from "@/lib/format";
+import { canInvoice, invoiceHrefFor } from "@/lib/invoices";
 import { shortOrderNumber } from "@/lib/held-orders";
 import { useOpenOrdersCount } from "@/lib/hooks/use-open-orders-count";
 import { PERMISSIONS, usePermissions } from "@/lib/hooks/use-permissions";
@@ -208,6 +211,19 @@ function ReceiptPageContent({ params }: { params: Promise<{ id: string }> }) {
   const short = shortOrderNumber(transaction.transaction_number);
   const heldLabel = settings?.enable_tables ? "Meja & Order" : "Hold Order";
   const customerFirstName = transaction.customer?.name.split(" ")[0];
+  const invoiced = transaction.invoice_links?.[0]?.invoice ?? null;
+  // Kasir & manajemen; staf tidak membuat faktur.
+  const showInvoice = (canInvoice(transaction) || !!invoiced) && getUser()?.role !== "staff";
+  const invoiceButton = showInvoice && (
+    <Button
+      variant="outline"
+      className="h-12 w-full min-w-0 rounded-xl px-5 sm:w-auto"
+      onClick={() => router.push(invoiceHrefFor(transaction))}
+    >
+      <FileText className="h-4 w-4 shrink-0" />
+      <span className="truncate">{invoiced ? "Lihat faktur" : "Buat faktur"}</span>
+    </Button>
+  );
 
   const shareButton = (
     <Button
@@ -284,6 +300,11 @@ function ReceiptPageContent({ params }: { params: Promise<{ id: string }> }) {
               <Button variant="outline" onClick={handleShareWhatsApp}>
                 <MessageCircle className="h-4 w-4" /> WhatsApp
               </Button>
+              {showInvoice && (
+                <Button variant="outline" onClick={() => router.push(invoiceHrefFor(transaction))}>
+                  <FileText className="h-4 w-4" /> {invoiced ? invoiced.invoice_number : "Faktur"}
+                </Button>
+              )}
             </div>
           )}
         </div>
@@ -298,6 +319,7 @@ function ReceiptPageContent({ params }: { params: Promise<{ id: string }> }) {
               newSaleRef={newSaleRef}
               printButton={printButton}
               shareButton={shareButton}
+              invoiceButton={invoiceButton}
               heldLink={
                 fromHold && heldCount > 0 ? (
                   <Link href="/tables" className="font-medium text-primary hover:underline">
@@ -373,7 +395,9 @@ function ReceiptPageContent({ params }: { params: Promise<{ id: string }> }) {
                 <div>
                   <p className="font-medium">Ada yang perlu dikoreksi?</p>
                   <p className="text-muted-foreground">
-                    Refund untuk barang yang dikembalikan; batalkan bila transaksi salah input.
+                    {invoiced
+                      ? `Transaksi ini tercantum di faktur ${invoiced.invoice_number} — keluarkan dari faktur atau batalkan fakturnya sebelum refund/batal.`
+                      : "Refund untuk barang yang dikembalikan; batalkan bila transaksi salah input."}
                   </p>
                 </div>
               </div>
@@ -454,12 +478,14 @@ function SuccessHero({
   newSaleRef,
   printButton,
   shareButton,
+  invoiceButton,
   heldLink,
 }: {
   transaction: TransactionDetail;
   newSaleRef: React.RefObject<HTMLButtonElement | null>;
   printButton: React.ReactNode;
   shareButton: React.ReactNode;
+  invoiceButton: React.ReactNode;
   heldLink: React.ReactNode;
 }) {
   const router = useRouter();
@@ -552,6 +578,7 @@ function SuccessHero({
         </button>
         {printButton}
         {shareButton}
+        {invoiceButton}
       </div>
 
       {heldLink && <p className="-mt-1 text-sm">{heldLink}</p>}

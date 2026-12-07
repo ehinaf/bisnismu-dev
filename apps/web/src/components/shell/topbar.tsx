@@ -44,6 +44,7 @@ const PAGE_TITLES: Array<{ prefix: string; title: string; subtitle?: string }> =
     },
     { prefix: "/checkout", title: "Pembayaran", subtitle: "Kasir" },
     { prefix: "/history", title: "Riwayat Transaksi" },
+    { prefix: "/invoices", title: "Faktur" },
     { prefix: "/tables", title: "Meja / Order" },
     { prefix: "/catalog", title: "Produk" },
     { prefix: "/stock", title: "Stok" },

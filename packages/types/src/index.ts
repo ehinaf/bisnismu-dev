@@ -109,6 +109,8 @@ export interface BusinessSettings {
   enable_preorders: boolean;
   receipt_via_whatsapp: boolean;
   theme_color: ThemeColor;
+  /** Logo usaha untuk faktur ("/uploads/..." — tampilkan lewat assetUrl). */
+  logo_url: string | null;
 }
 
 // GET/PATCH /tenant/business
@@ -116,6 +118,7 @@ export interface Business {
   id: string;
   name: string;
   business_type: string | null;
+  email?: string | null;
   phone: string | null;
   address: string | null;
   timezone: string;
@@ -293,6 +296,8 @@ export interface TransactionDetail {
   customer?: { id: string; name: string; phone: string | null; loyalty_points: number } | null;
   cashier?: { id: string; name: string } | null;
   loyalty_point_entries?: Array<{ entry_type: "earn" | "redeem" | "adjustment" | "expired"; points: number }>;
+  /** Faktur berlaku yang mencantumkan transaksi ini (maks. satu). */
+  invoice_links?: Array<{ invoice: { id: string; invoice_number: string } }>;
 }
 
 // Baris GET /transactions (halaman Riwayat) — penjualan & refund (total negatif).
@@ -1337,4 +1342,119 @@ export interface PreorderNeeds {
     shortage: string;
     unit_cost: string;
   }>;
+}
+
+// ── Faktur / invoice ─────────────────────────────────────────────────────
+export type InvoiceStatus = "unpaid" | "partial" | "paid" | "cancelled";
+export type InvoiceListFilter = "unpaid" | "overdue" | "paid" | "cancelled";
+
+/** Baris GET /invoices. */
+export interface InvoiceListRow {
+  id: string;
+  invoice_number: string;
+  bill_to_name: string;
+  customer_id: string | null;
+  issue_date: string;
+  due_date: string | null;
+  cancelled_at: string | null;
+  transaction_count: number;
+  total: string;
+  amount_due: string;
+  status: InvoiceStatus;
+  is_overdue: boolean;
+}
+
+export interface InvoicePage {
+  rows: InvoiceListRow[];
+  total: number;
+  page: number;
+  page_size: number;
+  counts: { all: number; unpaid: number; overdue: number; paid: number; cancelled: number };
+}
+
+/** GET /invoices/eligible-transactions — penjualan selesai yang belum difakturkan. */
+export interface EligibleInvoiceTransaction {
+  id: string;
+  transaction_number: string;
+  created_at: string;
+  completed_at: string | null;
+  total: string;
+  notes: string | null;
+  customer: { id: string; name: string | null; address: string | null } | null;
+  outlet: { id: string; name: string };
+  item_count: number;
+  item_names: string[];
+  amount_due: string;
+}
+
+export interface InvoiceSectionItem {
+  id: string;
+  item_name_snapshot: string;
+  variant_name_snapshot: string | null;
+  quantity: string;
+  unit_price: string;
+  line_discount: string;
+  subtotal: string;
+  notes: string | null;
+  modifiers: Array<{ modifier_name_snapshot: string; price_adjustment_snapshot: string }>;
+  item: { unit: { symbol: string } | null } | null;
+}
+
+export interface InvoiceSection {
+  id: string;
+  label: string | null;
+  sort_order: number;
+  amount_paid: string;
+  amount_due: string;
+  transaction: {
+    id: string;
+    transaction_number: string;
+    status: TransactionStatus;
+    created_at: string;
+    completed_at: string | null;
+    subtotal: string;
+    discount_total: string;
+    tax_total: string;
+    service_charge_total: string;
+    rounding_adjustment: string;
+    delivery_fee: string;
+    total: string;
+    notes: string | null;
+    items: InvoiceSectionItem[];
+    taxes: Array<{ tax_name_snapshot: string | null; rate_snapshot: string | null; amount: string }>;
+  };
+}
+
+/** GET /invoices/:id. */
+export interface InvoiceDetail {
+  id: string;
+  invoice_number: string;
+  outlet_id: string;
+  customer_id: string | null;
+  bill_to_name: string;
+  bill_to_address: string | null;
+  issue_date: string;
+  due_date: string | null;
+  notes: string | null;
+  created_at: string;
+  cancelled_at: string | null;
+  cancel_reason: string | null;
+  status: InvoiceStatus;
+  is_overdue: boolean;
+  customer: { id: string; name: string | null; phone: string | null; email: string | null; address: string | null } | null;
+  outlet: { id: string; name: string; address: string | null; phone: string | null };
+  creator: { id: string; name: string };
+  canceller: { id: string; name: string } | null;
+  sections: InvoiceSection[];
+  totals: {
+    subtotal: string;
+    discount_total: string;
+    tax_total: string;
+    service_charge_total: string;
+    delivery_fee: string;
+    rounding_adjustment: string;
+    total: string;
+    amount_paid: string;
+    amount_due: string;
+  };
 }
