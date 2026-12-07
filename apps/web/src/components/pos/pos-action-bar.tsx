@@ -15,6 +15,7 @@ import { useCartStore } from "@/lib/stores/cart-store";
 import type { CheckoutQuote, Tax } from "@/lib/types";
 import { Tooltip } from "@/components/ui/tooltip";
 import type { VoucherState } from "@/lib/promotions";
+import { VoucherPopover } from "@/components/pos/voucher-modal";
 
 // Tombol aksi di bar bawah kasir: ikon + label + status singkat (voucher
 // terpasang, pajak aktif) + pintasan keyboard. Nonaktif dengan alasan yang jelas.
@@ -27,6 +28,7 @@ function ActionButton({
   disabled,
   disabledHint,
   pressed,
+  className,
   onClick,
 }: {
   icon: React.ComponentType<{ className?: string }>;
@@ -38,17 +40,18 @@ function ActionButton({
   disabled?: boolean;
   disabledHint?: string;
   pressed?: boolean;
+  className?: string;
   onClick?: () => void;
 }) {
   return (
-    <Tooltip content={disabled ? disabledHint : null} className="flex">
+    <Tooltip content={disabled ? disabledHint : null} className={cn("flex", className)}>
       <button
         type="button"
         disabled={disabled}
         aria-expanded={pressed}
         onClick={onClick}
         className={cn(
-          "flex h-12 items-center gap-2.5 rounded-xl border pl-2 pr-3 text-left transition-colors",
+          "flex h-12 min-w-0 items-center gap-2.5 rounded-xl border pl-2 pr-3 text-left transition-colors",
           "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
           tone === "success"
             ? "border-success/30 bg-success/10"
@@ -78,11 +81,11 @@ function ActionButton({
           <Icon className="h-4 w-4" />
         </span>
         <span className="min-w-0 leading-tight">
-          <span className="block text-sm font-medium">{label}</span>
+          <span className="block whitespace-nowrap text-sm font-medium">{label}</span>
           {status && (
             <span
               className={cn(
-                "block max-w-[9rem] truncate text-xs",
+                "block max-w-[8rem] truncate text-xs xl:max-w-[9rem]",
                 tone === "success"
                   ? "text-success"
                   : tone === "danger"
@@ -94,7 +97,7 @@ function ActionButton({
             </span>
           )}
         </span>
-        <Kbd className="ml-1">{shortcut}</Kbd>
+        <Kbd className="ml-1 hidden 2xl:inline-flex">{shortcut}</Kbd>
       </button>
     </Tooltip>
   );
@@ -104,7 +107,9 @@ export function PosActionBar({
   taxes,
   taxPopoverOpen,
   onTaxPopoverChange,
-  onOpenVoucher,
+  voucherOpen,
+  onVoucherOpenChange,
+  voucherProps,
   voucher,
   onHoldOrder,
   holding,
@@ -116,7 +121,10 @@ export function PosActionBar({
   // Dikendalikan halaman kasir supaya hotkey F6 bisa membuka/menutupnya.
   taxPopoverOpen: boolean;
   onTaxPopoverChange: (open: boolean) => void;
-  onOpenVoucher: () => void;
+  /** Panel voucher mengambang — dikendalikan halaman supaya F5 bisa membukanya. */
+  voucherOpen: boolean;
+  onVoucherOpenChange: (open: boolean) => void;
+  voucherProps: Omit<React.ComponentProps<typeof VoucherPopover>, "open" | "onClose" | "className">;
   /** Keadaan voucher terpasang (berlaku / ditolak / dicek). */
   voucher: VoucherState;
   onHoldOrder: () => void;
@@ -140,7 +148,8 @@ export function PosActionBar({
         : `${activeTaxes.length} aktif`;
 
   return (
-    <div className="no-print mx-3 mb-3 hidden items-center gap-2 rounded-xl border border-border bg-card p-2 lg:flex">
+    <div className="no-print hidden shrink-0 items-center gap-2 rounded-xl border border-border bg-card p-2 md:flex">
+      <div className="relative min-w-0">
       <ActionButton
         icon={Ticket}
         label="Voucher"
@@ -161,10 +170,19 @@ export function PosActionBar({
               : "default"
         }
         shortcut="F5"
-        onClick={onOpenVoucher}
+        pressed={voucherOpen}
+        onClick={() => onVoucherOpenChange(!voucherOpen)}
       />
+      <VoucherPopover
+        {...voucherProps}
+        open={voucherOpen}
+        onClose={() => onVoucherOpenChange(false)}
+        className="bottom-full left-0 mb-2"
+      />
+      </div>
 
-      <div className="relative">
+      {/* Tablet: pajak sudah terlihat di rincian keranjang — tombolnya hanya di layar lebar. */}
+      <div className="relative hidden lg:block">
         <ActionButton
           icon={ReceiptText}
           label="Pajak & biaya"
@@ -262,16 +280,18 @@ export function PosActionBar({
         </div>
         <Link
           href="/tables"
+          title={heldOrdersLabel}
           className="flex h-12 items-center gap-2 rounded-xl px-3 text-sm font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
         >
           <ListOrdered className="h-4 w-4" />
-          {heldOrdersLabel}
+          <span className="hidden whitespace-nowrap 2xl:inline">{heldOrdersLabel}</span>
+          <span className="sr-only 2xl:hidden">{heldOrdersLabel}</span>
           {openOrdersCount > 0 && (
             <span className="flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-primary px-1.5 text-xs font-semibold tabular-nums text-primary-foreground">
               {openOrdersCount}
             </span>
           )}
-          <ChevronRight className="h-4 w-4" />
+          <ChevronRight className="hidden h-4 w-4 2xl:block" />
         </Link>
       </div>
     </div>

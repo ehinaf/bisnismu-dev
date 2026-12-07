@@ -10,26 +10,9 @@ import { needsCustomer, voucherState } from "@/lib/promotions";
 import { toast } from "@/lib/stores/toast-store";
 import type { CheckoutQuote } from "@/lib/types";
 import { Tooltip } from "@/components/ui/tooltip";
+import { cn } from "@/lib/utils";
 
-/**
- * Pasang kode voucher dan langsung lihat hasilnya: kode dipasang ke pemanggil,
- * lalu hitungan server (quote) yang sama dengan saat simpan memberi tahu
- * apakah voucher berlaku & berapa potongannya — atau alasannya ditolak.
- * Dipakai kasir (keranjang) dan pembayaran order yang ditahan.
- */
-export function VoucherModal({
-  open,
-  onClose,
-  code: voucherCode,
-  onChange,
-  hasItems,
-  quote,
-  quoteLoading,
-  quoteError,
-  onPickCustomer,
-}: {
-  open: boolean;
-  onClose: () => void;
+type VoucherProps = {
   /** Kode yang sedang terpasang. */
   code: string | null;
   onChange: (code: string | null) => void;
@@ -39,7 +22,20 @@ export function VoucherModal({
   quoteError: string | null;
   /** Diisi bila pemanggil bisa membuka pemilih pelanggan (belum ada pelanggan). */
   onPickCustomer?: () => void;
-}) {
+};
+
+/** Isian kode + status voucher; dipakai modal dan panel mengambang. */
+function useVoucherForm({
+  open,
+  onClose,
+  code: voucherCode,
+  onChange,
+  hasItems,
+  quote,
+  quoteLoading,
+  quoteError,
+  onPickCustomer,
+}: VoucherProps & { open: boolean; onClose: () => void }) {
   const [code, setCode] = useState(voucherCode ?? "");
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -57,7 +53,6 @@ export function VoucherModal({
     loading: quoteLoading,
     error: quoteError,
   });
-  const applied = state.kind === "applied";
   const rejected = state.kind === "rejected";
   const dirty = normalized !== (voucherCode ?? "");
 
@@ -66,24 +61,8 @@ export function VoucherModal({
     if (open && rejected) inputRef.current?.select();
   }, [open, rejected]);
 
-  function apply() {
-    onChange(normalized || null);
-  }
-
-  function remove() {
-    onChange(null);
-    setCode("");
-    inputRef.current?.focus();
-  }
-
   // Menutup dengan voucher yang ditolak → lepas otomatis supaya tidak
   // memblokir pembayaran tanpa disadari.
-  // Kodenya tetap terpasang: setelah pelanggan dipilih, potongannya dihitung ulang.
-  function pickCustomer() {
-    onClose();
-    onPickCustomer?.();
-  }
-
   function close() {
     if (state.kind === "rejected") {
       onChange(null);
@@ -92,18 +71,113 @@ export function VoucherModal({
     onClose();
   }
 
+  return {
+    code,
+    setCode,
+    inputRef,
+    normalized,
+    state,
+    dirty,
+    voucherCode,
+    quote,
+    apply: () => onChange(normalized || null),
+    remove: () => {
+      onChange(null);
+      setCode("");
+      inputRef.current?.focus();
+    },
+    close,
+    // Kodenya tetap terpasang: setelah pelanggan dipilih, potongannya dihitung ulang.
+    pickCustomer: onPickCustomer
+      ? () => {
+          onClose();
+          onPickCustomer();
+        }
+      : undefined,
+  };
+}
+
+type VoucherForm = ReturnType<typeof useVoucherForm>;
+
+/**
+ * Pasang kode voucher dan langsung lihat hasilnya: kode dipasang ke pemanggil,
+ * lalu hitungan server (quote) yang sama dengan saat simpan memberi tahu
+ * apakah voucher berlaku & berapa potongannya — atau alasannya ditolak.
+ * Dipakai pembayaran order yang ditahan dan keranjang kasir di ponsel.
+ */
+export function VoucherModal({
+  open,
+  onClose,
+  ...props
+}: VoucherProps & { open: boolean; onClose: () => void }) {
+  const form = useVoucherForm({ open, onClose, ...props });
   return (
-    <Modal
-      open={open}
-      onClose={close}
-      title="Voucher"
-      description="Masukkan kode voucher dari pelanggan."
-    >
+    <Modal open={open} onClose={form.close} title="Voucher" description="Masukkan kode voucher dari pelanggan.">
+      <VoucherFormBody form={form} />
+    </Modal>
+  );
+}
+
+/**
+ * Versi mengambang untuk kasir tablet/desktop: muncul di atas tombol Voucher
+ * tanpa menutupi keranjang, ditutup dengan ketuk di luar, Escape, atau F5.
+ * Pemanggil memberi posisi (`className`) relatif ke pembungkus `relative`.
+ */
+export function VoucherPopover({
+  open,
+  onClose,
+  className,
+  ...props
+}: VoucherProps & { open: boolean; onClose: () => void; className?: string }) {
+  const form = useVoucherForm({ open, onClose, ...props });
+  if (!open) return null;
+  return (
+    <>
+      <div aria-hidden className="fixed inset-0 z-40" onClick={form.close} />
+      <div
+        role="dialog"
+        aria-label="Voucher"
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            e.stopPropagation();
+            form.close();
+          }
+        }}
+        className={cn(
+          "dropdown-pop absolute z-50 w-[22rem] max-w-[calc(100vw-1.5rem)] rounded-2xl border border-border bg-card p-4 shadow-xl",
+          className,
+        )}
+      >
+        <div className="mb-3 flex items-start justify-between gap-3">
+          <div className="leading-tight">
+            <p className="text-sm font-semibold">Voucher</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">Masukkan kode voucher dari pelanggan.</p>
+          </div>
+          <button
+            type="button"
+            onClick={form.close}
+            aria-label="Tutup voucher"
+            className="-mr-1.5 -mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+        <VoucherFormBody form={form} compact />
+      </div>
+    </>
+  );
+}
+
+function VoucherFormBody({ form, compact = false }: { form: VoucherForm; compact?: boolean }) {
+  const { code, setCode, inputRef, normalized, state, dirty, voucherCode, quote } = form;
+  const applied = state.kind === "applied";
+  const rejected = state.kind === "rejected";
+  return (
       <form
-        className="flex flex-col gap-4"
+        className={cn("flex flex-col", compact ? "gap-3" : "gap-4")}
         onSubmit={(e) => {
           e.preventDefault();
-          if (dirty) apply();
+          if (dirty) form.apply();
         }}
       >
         <div className="flex gap-2">
@@ -124,7 +198,7 @@ export function VoucherModal({
                 // kedua ditangani di sini: selesai, kecuali kodenya ditolak.
                 if (e.key !== "Enter" || dirty || !voucherCode) return;
                 e.preventDefault();
-                if (!rejected) close();
+                if (!rejected) form.close();
               }}
               placeholder="mis. HEMAT10"
               autoComplete="off"
@@ -149,7 +223,7 @@ export function VoucherModal({
                 tone="muted"
                 icon={Ticket}
                 title={`Voucher ${voucherCode} terpasang`}
-                onRemove={remove}
+                onRemove={form.remove}
               >
                 Akan dicek saat keranjang berisi produk.
               </StatusBox>
@@ -167,11 +241,11 @@ export function VoucherModal({
                 tone="error"
                 icon={CircleAlert}
                 title="Voucher tidak bisa dipakai"
-                onRemove={remove}
+                onRemove={form.remove}
               >
                 {state.message}
-                {onPickCustomer && needsCustomer(state.message) && (
-                  <Button type="button" size="sm" className="mt-2 flex rounded-lg" onClick={pickCustomer}>
+                {form.pickCustomer && needsCustomer(state.message) && (
+                  <Button type="button" size="sm" className="mt-2 flex rounded-lg" onClick={form.pickCustomer}>
                     <UserPlus className="h-4 w-4" /> Pilih pelanggan
                   </Button>
                 )}
@@ -181,7 +255,7 @@ export function VoucherModal({
                 tone="success"
                 icon={CircleCheck}
                 title={`Voucher ${voucherCode} berlaku`}
-                onRemove={remove}
+                onRemove={form.remove}
               >
                 Hemat{" "}
                 <span className="font-semibold">
@@ -202,7 +276,7 @@ export function VoucherModal({
                 tone="muted"
                 icon={Ticket}
                 title={`Voucher ${voucherCode} terpasang`}
-                onRemove={remove}
+                onRemove={form.remove}
               >
                 Potongan dihitung saat transaksi disimpan.
               </StatusBox>
@@ -217,17 +291,17 @@ export function VoucherModal({
           </p>
         )}
 
-        <div className="flex justify-end border-t border-border pt-4">
+        <div className={cn("flex justify-end", !compact && "border-t border-border pt-4")}>
           <Button
             type="button"
+            size={compact ? "sm" : "default"}
             variant={applied ? "default" : "outline"}
-            onClick={close}
+            onClick={form.close}
           >
             {applied ? "Selesai" : "Tutup"}
           </Button>
         </div>
       </form>
-    </Modal>
   );
 }
 

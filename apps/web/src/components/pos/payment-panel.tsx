@@ -51,6 +51,7 @@ export function PaymentPanel({
   submitting,
   error,
   section,
+  voucherInSummary = true,
 }: {
   subtotal: number;
   taxes: Tax[];
@@ -69,6 +70,12 @@ export function PaymentPanel({
    * "payment" = panel Bayar (metode, uang pas, kembalian, Simpan).
    */
   section: "summary" | "payment";
+  /**
+   * false = kasir tablet/desktop: voucher dibuka dari bar aksi (panel mengambang),
+   * jadi di rincian hanya tampil bila perlu perhatian (dicek / ditolak / belum
+   * dihitung). Voucher yang berlaku cukup terlihat sebagai baris diskon.
+   */
+  voucherInSummary?: boolean;
 }) {
   const customer = useCartStore((s) => s.customer);
   const voucherCode = useCartStore((s) => s.voucherCode);
@@ -207,7 +214,7 @@ export function PaymentPanel({
     return (
       // Total besar ada di tombol Bayar tepat di bawahnya — di sini rincian saja.
       <div className="flex shrink-0 flex-col gap-2.5 border-t border-border px-4 py-3 text-sm">
-        {voucherRow}
+        {(voucherInSummary || (voucherCode && voucher.kind !== "applied")) && voucherRow}
 
         {customer && customer.loyalty_points > 0 && (
           <div className="flex flex-col gap-1.5 rounded-xl border border-border p-3">
@@ -244,9 +251,11 @@ export function PaymentPanel({
               {formatCurrency(quote ? quote.subtotal : subtotal)}
             </dd>
           </div>
+          {/* Diskon & pajak bernilai nol tidak ditampilkan — ruang untuk daftar barang. */}
           {quote ? (
-            <DiscountLines quote={quote} collapsible />
+            Number(quote.discount_total) !== 0 && <DiscountLines quote={quote} collapsible />
           ) : (
+            (quoteLoading || voucher.kind === "rejected") && (
             <div className="flex justify-between">
               <dt className="text-muted-foreground">Total diskon</dt>
               <dd className="text-xs text-muted-foreground">
@@ -257,11 +266,14 @@ export function PaymentPanel({
                     : "Dihitung saat simpan"}
               </dd>
             </div>
+            )
           )}
-          <div className="flex justify-between">
-            <dt className="text-muted-foreground">Pajak &amp; biaya</dt>
-            <dd className="tabular-nums">{formatCurrency(taxDisplay)}</dd>
-          </div>
+          {taxDisplay !== 0 && (
+            <div className="flex justify-between">
+              <dt className="text-muted-foreground">Pajak &amp; biaya</dt>
+              <dd className="tabular-nums">{formatCurrency(taxDisplay)}</dd>
+            </div>
+          )}
         </dl>
         {/* Alasan voucher sudah ada di barisnya; error lain (mis. poin) ditulis di sini. */}
         {quoteError && voucher.kind !== "rejected" && (

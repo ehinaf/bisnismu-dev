@@ -117,9 +117,9 @@ export function guidesFor(ctx: HelpContext): HelpGuide[] {
       topic: "jual",
       title: loyalty ? "Pelanggan, poin, voucher, dan pajak" : "Pelanggan, voucher, dan pajak",
       steps: [
-        "Pilih pelanggan di kartu Pelanggan, atau tekan + Baru untuk mendaftarkannya.",
+        "Pilih pelanggan di baris Pelanggan di atas keranjang, atau tekan ikon orang-plus di sampingnya untuk mendaftarkannya.",
         ...(loyalty ? ["Poin pelanggan terpilih bisa dipakai sebagai potongan saat membayar."] : []),
-        "Punya kode voucher? Tekan F5 dan ketik kodenya. Voucher berbatas per pelanggan meminta Anda memilih pelanggan dulu.",
+        "Punya kode voucher? Tekan tombol Voucher di bawah daftar produk (atau F5) dan ketik kodenya. Voucher berbatas per pelanggan meminta Anda memilih pelanggan dulu.",
         "Tekan F6 untuk melihat pajak dan biaya yang sedang berlaku.",
       ],
       link: { href: "/transactions", label: "Buka Kasir" },
@@ -337,7 +337,7 @@ export function guidesFor(ctx: HelpContext): HelpGuide[] {
       topic: "pelanggan",
       title: "Mendaftarkan pelanggan di kasir",
       steps: [
-        "Di kartu Pelanggan, tekan + Baru.",
+        "Di baris Pelanggan di atas keranjang, tekan ikon orang-plus (Pelanggan baru).",
         "Isi nama (wajib), nomor HP, dan email bila ada.",
         "Simpan — pelanggan langsung terpilih untuk transaksi ini.",
       ],
@@ -602,6 +602,7 @@ export function guidesFor(ctx: HelpContext): HelpGuide[] {
         "Buka BisnisMu di Chrome (Android/Windows) atau Safari (iPad/iPhone) memakai alamat https usaha Anda.",
         "Chrome: menu ⋮ → Instal aplikasi / Tambahkan ke layar utama. Safari: tombol Bagikan → Tambahkan ke Layar Utama.",
         "Buka dari ikon BisnisMu di layar utama — tampil layar penuh tanpa bilah alamat.",
+        "Tampilan terlalu besar atau kecil? Ketuk avatar di kanan atas → Ukuran tampilan → Kecil, Normal, atau Besar. Pilihan ini hanya berlaku di perangkat itu.",
       ],
       note: "Bila internet atau server terputus, muncul peringatan kuning di atas layar. Jangan muat ulang halaman selama itu; setelah tersambung tekan Simpan lagi — transaksi tidak akan tercatat ganda.",
     },

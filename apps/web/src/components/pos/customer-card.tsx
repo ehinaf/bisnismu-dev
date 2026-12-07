@@ -8,10 +8,10 @@ import { cn } from "@/lib/utils";
 import { Tooltip } from "@/components/ui/tooltip";
 
 /**
- * Kartu "Pelanggan" di kolom kanan kasir (ala contoh: kartu pelanggan di atas
- * nota). Belum dipilih → baris "Pelanggan umum" untuk memilih; sudah dipilih →
- * avatar, nama, HP, poin, tombol lepas. "+ Baru" langsung membuka formulir
- * pelanggan baru; Meja/Order (bila fitur meja aktif) ada di sampingnya.
+ * Baris "Pelanggan" di atas keranjang kasir. Belum dipilih → "Pelanggan umum"
+ * untuk memilih; sudah dipilih → avatar, nama, HP, poin, tombol lepas. Tombol
+ * ikon di sampingnya membuka formulir pelanggan baru; Meja/Order (bila fitur
+ * meja aktif) ada paling kanan.
  */
 export function CustomerCard({
   onPick,
@@ -28,22 +28,11 @@ export function CustomerCard({
   const loyaltyEnabled = !!useBusinessSettings()?.enable_loyalty;
 
   return (
+    // Satu baris saja — tinggi kolom kanan disisakan untuk daftar keranjang.
     <section
       aria-label="Pelanggan"
-      className="shrink-0 rounded-xl border border-border bg-card p-3 xl:p-4"
+      className="shrink-0 rounded-xl border border-border bg-card p-2"
     >
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">Pelanggan</h2>
-        <button
-          type="button"
-          onClick={onCreate}
-          className="-mr-1.5 flex h-7 items-center gap-1 rounded-lg px-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/10"
-        >
-          <UserPlus className="h-3.5 w-3.5" />
-          Baru
-        </button>
-      </div>
-
       <div className="flex gap-2">
         {customer ? (
           <div className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl border border-primary/25 bg-primary/5 py-1.5 pl-1.5 pr-1">
@@ -108,6 +97,17 @@ export function CustomerCard({
             <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
           </button>
         )}
+
+        <Tooltip content="Pelanggan baru" className="flex shrink-0">
+          <button
+            type="button"
+            onClick={onCreate}
+            aria-label="Tambah pelanggan baru"
+            className="flex w-12 shrink-0 items-center justify-center rounded-xl border border-border text-primary transition-colors hover:border-primary/40 hover:bg-primary/5"
+          >
+            <UserPlus className="h-4 w-4" />
+          </button>
+        </Tooltip>
 
         {onOpenTable && (
           <Tooltip

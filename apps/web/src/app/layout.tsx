@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Plus_Jakarta_Sans } from "next/font/google";
 import { Toaster } from "@/components/ui/toaster";
 import { RegisterServiceWorker } from "@/components/pwa/register-sw";
+import { uiScaleInitScript } from "@/lib/ui-scale";
 import "./globals.css";
 
 // Di-self-host saat build oleh next/font — tidak ada permintaan ke Google saat dipakai.
@@ -43,6 +44,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="id" className={sans.variable} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
+        <script dangerouslySetInnerHTML={{ __html: uiScaleInitScript }} />
       </head>
       <body className="min-h-screen bg-background font-sans text-foreground antialiased">
         {children}

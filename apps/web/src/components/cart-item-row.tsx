@@ -46,7 +46,8 @@ export function CartItemRow({
         aria-hidden
         style={hue ? ({ "--cat": hue } as CSSProperties) : undefined}
         className={cn(
-          "relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg text-xs font-semibold",
+          // Tablet (kolom keranjang sempit): tanpa thumbnail supaya nama barang terbaca utuh.
+          "relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg text-xs font-semibold md:max-xl:hidden",
           hue
             ? "bg-[hsl(var(--cat)_55%/0.16)] text-[hsl(var(--cat)_30%)] dark:bg-[hsl(var(--cat)_55%/0.22)] dark:text-[hsl(var(--cat)_78%)]"
             : "bg-card text-muted-foreground",

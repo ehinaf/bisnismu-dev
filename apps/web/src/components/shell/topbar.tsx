@@ -28,6 +28,7 @@ import { ChangePasswordDialog } from "@/components/shell/change-password-dialog"
 import { PrinterDialog } from "@/components/receipt/printer-dialog";
 import { CloseShiftDialog } from "@/components/shell/shift-dialogs";
 import { Tooltip } from "@/components/ui/tooltip";
+import { getUiScale, setUiScale, UI_SCALES, type UiScale } from "@/lib/ui-scale";
 import { helpHrefFor } from "@/lib/help";
 
 // Desktop: topbar tanpa latar — elemen berupa "pil" putih melayang di atas latar app.
@@ -436,6 +437,7 @@ function UserMenu() {
               </p>
             </div>
           </div>
+          <UiScalePicker />
           <button
             type="button"
             role="menuitem"
@@ -486,6 +488,41 @@ function UserMenu() {
         open={dialog === "close-shift"}
         onClose={() => setDialog(null)}
       />
+    </div>
+  );
+}
+
+// Ukuran tampilan perangkat ini (lib/ui-scale.ts) — langsung berlaku tanpa
+// menutup menu, supaya kasir bisa mencoba sampai pas di layar tabletnya.
+function UiScalePicker() {
+  const [scale, setScale] = useState<UiScale>("normal");
+  useEffect(() => setScale(getUiScale()), []);
+  return (
+    <div className="mb-1 border-b border-border px-2.5 pb-2.5 pt-1.5">
+      <p className="mb-1.5 text-xs font-medium text-muted-foreground">Ukuran tampilan</p>
+      <div role="group" aria-label="Ukuran tampilan" className="grid grid-cols-3 gap-1 rounded-lg bg-muted p-1">
+        {UI_SCALES.map((option, i) => (
+          <button
+            key={option.value}
+            type="button"
+            role="menuitemradio"
+            aria-checked={scale === option.value}
+            onClick={() => {
+              setUiScale(option.value);
+              setScale(option.value);
+            }}
+            className={cn(
+              "flex h-9 items-center justify-center gap-1 rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              scale === option.value ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            <span aria-hidden className={["text-[11px]", "text-[13px]", "text-[15px]"][i]}>
+              A
+            </span>
+            <span className="text-xs">{option.label}</span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

@@ -82,6 +82,8 @@ export default function TransactionsPage() {
   // Alur dua langkah ala Square: keranjang → panel Bayar (metode, kembalian, Simpan).
   const [payOpen, setPayOpen] = useState(false);
   const [voucherModalOpen, setVoucherModalOpen] = useState(false);
+  // Tablet/desktop (keranjang di samping): voucher berupa panel mengambang di bar aksi.
+  const [voucherPopoverOpen, setVoucherPopoverOpen] = useState(false);
   const [mobileCartOpen, setMobileCartOpen] = useState(false);
   const [optionsItem, setOptionsItem] = useState<CatalogItem | null>(null);
   const [scannedVariantId, setScannedVariantId] = useState<string | null>(null);
@@ -352,7 +354,9 @@ export default function TransactionsPage() {
     enabled: !customerModalOpen && !tableModalOpen && !voucherModalOpen && !optionsItem,
     // Selama menyimpan, tombol fungsi tetap ditangkap (F5 tidak memuat ulang) tapi tanpa aksi.
     onVoucher: () => {
-      if (!submitting) setVoucherModalOpen(true);
+      if (submitting) return;
+      if (window.matchMedia("(min-width: 768px)").matches) setVoucherPopoverOpen((v) => !v);
+      else setVoucherModalOpen(true);
     },
     onTax: () => setTaxPopoverOpen((v) => !v),
     onHoldOrder: handleHoldOrder,
@@ -387,9 +391,10 @@ export default function TransactionsPage() {
 
   return (
     // pb-20 menyisakan ruang untuk bar "Bayar" yang menempel di bawah layar ponsel.
-    // Desktop: tinggi layar dikunci (di bawah topbar 3.25rem) supaya grid produk dan
-    // keranjang menggulung sendiri-sendiri — grid tidak hilang saat keranjang panjang.
-    <div className="flex flex-1 flex-col pb-20 lg:h-[calc(100dvh-3.25rem)] lg:flex-none lg:overflow-hidden lg:pb-0">
+    // Tablet & desktop (md+): keranjang di samping, tinggi layar dikunci di bawah
+    // topbar (3.5rem tablet, 3.25rem desktop) supaya grid produk dan keranjang
+    // menggulung sendiri-sendiri — grid tidak hilang saat keranjang panjang.
+    <div className="flex flex-1 flex-col pb-20 md:h-[calc(100dvh-3.5rem)] md:flex-none md:overflow-hidden md:pb-0 lg:h-[calc(100dvh-3.25rem)]">
       {!drawerSession && (
         <div className="no-print mx-3 mt-3 flex items-center gap-3 rounded-xl border border-warning/25 bg-card bg-[linear-gradient(hsl(var(--warning)/0.1),hsl(var(--warning)/0.1))] px-4 py-2 text-sm text-warning">
           <Wallet className="h-4 w-4 shrink-0" />
@@ -426,7 +431,8 @@ export default function TransactionsPage() {
       <div className="flex min-h-0 flex-1 gap-3 p-3">
         <div className="flex min-w-0 flex-1 flex-col gap-3">
           <section aria-label="Katalog produk" className="shrink-0 rounded-xl border border-border bg-card p-3 sm:p-4">
-            <div className="mb-3 hidden items-start justify-between gap-3 sm:flex">
+            {/* Tablet landscape (layar pendek): judul disembunyikan, ruang untuk grid produk. */}
+            <div className="mb-3 hidden items-start justify-between gap-3 sm:flex max-xl:[@media(max-height:46rem)]:!hidden">
               <div className="min-w-0 leading-tight">
                 <h1 className="text-base font-semibold">Katalog Produk</h1>
                 <p className="mt-0.5 hidden truncate text-xs text-muted-foreground xl:block">
@@ -455,7 +461,7 @@ export default function TransactionsPage() {
               <div className="flex gap-2 xl:w-80 xl:shrink-0">
                 <PosSearch query={query} onQueryChange={setQuery} onSubmitQuery={handleSearchSubmit} className="flex-1" />
                 <PosOrderButtons
-                  className="lg:hidden"
+                  className="md:hidden"
                   onOpenCustomer={() => openCustomerModal("pick")}
                   onOpenTable={settings?.enable_tables ? () => setTableModalOpen(true) : undefined}
                 />
@@ -471,7 +477,7 @@ export default function TransactionsPage() {
             </div>
           </section>
 
-          <div className="min-h-0 flex-1 lg:-mr-3 lg:overflow-y-auto lg:overscroll-contain lg:pr-3">
+          <div className="min-h-0 flex-1 md:-mr-3 md:overflow-y-auto md:overscroll-contain md:pr-3">
             <ProductGrid
               items={visibleItems}
               onAdd={handleAdd}
@@ -498,10 +504,40 @@ export default function TransactionsPage() {
               </button>
             )}
           </div>
+
+          {/* Bar aksi di bawah kolom produk saja — kolom keranjang tetap setinggi layar. */}
+          <PosActionBar
+            taxes={taxes}
+            taxPopoverOpen={taxPopoverOpen}
+            onTaxPopoverChange={setTaxPopoverOpen}
+            voucherOpen={voucherPopoverOpen}
+            onVoucherOpenChange={setVoucherPopoverOpen}
+            voucherProps={{
+              code: voucherCode,
+              onChange: setVoucherCode,
+              hasItems: items.length > 0,
+              quote,
+              quoteLoading,
+              quoteError,
+              onPickCustomer: customer ? undefined : () => openCustomerModal("pick"),
+            }}
+            voucher={voucherState({
+              code: voucherCode,
+              hasItems: items.length > 0,
+              quote,
+              loading: quoteLoading,
+              error: quoteError,
+            })}
+            onHoldOrder={handleHoldOrder}
+            holding={holding}
+            quote={quote}
+            openOrdersCount={openOrdersCount}
+            heldOrdersLabel={settings?.enable_tables ? "Meja / Order" : "Order ditahan"}
+          />
         </div>
 
-        {/* Kolom kanan — desktop: kartu Pelanggan, lalu kartu Keranjang dengan tombol Bayar selalu di dasar */}
-        <div className="hidden w-[320px] shrink-0 flex-col gap-3 lg:flex xl:w-[380px]">
+        {/* Kolom kanan — tablet & desktop: baris Pelanggan, lalu kartu Keranjang dengan tombol Bayar selalu di dasar */}
+        <div className="hidden w-[18.5rem] shrink-0 flex-col gap-3 md:flex lg:w-[20rem] xl:w-[23.75rem]">
           <CustomerCard
             onPick={() => openCustomerModal("pick")}
             onCreate={() => openCustomerModal("create")}
@@ -512,35 +548,17 @@ export default function TransactionsPage() {
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain">
               <PosCart quotedLines={quote?.lines} thumbs={cartThumbs} />
             </div>
-            <PaymentPanel section="summary" {...paymentProps} />
-            <div className="shrink-0 border-t border-border p-4">
+            <PaymentPanel section="summary" voucherInSummary={false} {...paymentProps} />
+            <div className="shrink-0 border-t border-border p-3 xl:p-4">
               <PayButton total={totalForButton} disabled={!canTransact} onClick={() => setPayOpen(true)} />
             </div>
           </section>
         </div>
       </div>
 
-      <PosActionBar
-        taxes={taxes}
-        taxPopoverOpen={taxPopoverOpen}
-        onTaxPopoverChange={setTaxPopoverOpen}
-        onOpenVoucher={() => setVoucherModalOpen(true)}
-        voucher={voucherState({
-          code: voucherCode,
-          hasItems: items.length > 0,
-          quote,
-          loading: quoteLoading,
-          error: quoteError,
-        })}
-        onHoldOrder={handleHoldOrder}
-        holding={holding}
-        quote={quote}
-        openOrdersCount={openOrdersCount}
-        heldOrdersLabel={settings?.enable_tables ? "Meja / Order" : "Order ditahan"}
-      />
 
-      {/* Tombol Bayar — mobile */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-3 lg:hidden">
+      {/* Tombol Bayar — ponsel */}
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-border bg-card p-3 md:hidden">
         <button
           type="button"
           disabled={!canTransact}
