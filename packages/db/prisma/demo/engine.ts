@@ -4,7 +4,7 @@
 import { randomUUID } from "node:crypto";
 import * as argon2 from "argon2";
 import { Prisma, PrismaClient } from "../../generated/prisma/client";
-import type { Amount, BusinessSpec, CartSpec, ItemSpec } from "./types";
+import type { Amount, BusinessSpec, CartSpec, InvoiceSpec, ItemSpec } from "./types";
 
 export const HISTORY_DAYS = 45;
 const TZ_OFFSET_HOURS = 7; // Asia/Jakarta, tanpa DST
@@ -319,6 +319,10 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
     }),
     points: 0, spent: ZERO, visits: 0, debt: ZERO,
   }));
+  const invoicedCustomers = new Set((spec.invoices ?? []).map((i) => i.customer));
+  for (const name of invoicedCustomers) {
+    if (!spec.customers.some((c) => c.name === name)) throw new Error(`[${spec.name}] pelanggan faktur tidak dikenal: ${name}`);
+  }
 
   // ── Promo & voucher ──
   const discounts = spec.discounts.map((d, index) => {
@@ -498,6 +502,7 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
       notes: null, created_at: when,
     });
     customer.debt = customer.debt.plus(kasbon);
+    if (invoicedCustomers.has(customer.row.name)) return; // dilunasi lewat faktur
     if (daysAgo > 6 && chance(0.7)) {
       const full = chance(0.55);
       const paid = full ? kasbon : D(Math.max(1000, Math.floor(kasbon.dividedBy(2).toNumber() / 1000) * 1000));
@@ -1233,7 +1238,7 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
         const cart = weighted(spec.carts.filter((c) => !c.openBill && (!c.outlets || c.outlets.includes(o.key))));
         const seating = seat(cart, o.key);
         const sale = seating && checkout(o.key, daysAgo, notFuture(at(daysAgo, minute)), cart, drawer, cashier, {
-          ...seating, customer, kasbon: feature.kasbon && chance(spec.kasbonChance ?? 0.12), voucher: chance(0.12), redeem: chance(0.15),
+          ...seating, customer, kasbon: feature.kasbon && chance(customer && invoicedCustomers.has(customer.row.name) ? 0.45 : spec.kasbonChance ?? 0.12), voucher: chance(0.12), redeem: chance(0.15),
         });
         if (!sale) {
           failedCarts.set(o.key, (failedCarts.get(o.key) ?? 0) + 1);
@@ -1298,12 +1303,15 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
         let openCount = 0;
         const here = spec.carts.filter((c) => !c.outlets || c.outlets.includes(o.key));
         const openCarts = spec.carts.some((c) => c.openBill) ? here.filter((c) => c.openBill) : here.filter((c) => c.orderType === "service");
-        for (let attempt = 0; attempt < 30 && openCarts.length && openCount < spec.openBillNotes.length; attempt++) {
-          const cart = weighted(openCarts);
+        // Keranjang bercatatan sendiri dibuka berurutan, sekali masing-masing — catatannya cocok dengan isinya.
+        const ordered = openCarts.length > 0 && openCarts.every((c) => c.openNote);
+        const limit = ordered ? openCarts.length : spec.openBillNotes.length;
+        for (let attempt = 0; attempt < 30 && openCarts.length && openCount < limit && (!ordered || attempt < openCarts.length); attempt++) {
+          const cart = ordered ? openCarts[attempt] : weighted(openCarts);
           const seating = seat(cart, o.key, true);
           if (!seating) break;
           const sale = checkout(o.key, 0, notFuture(at(0, int(from, to))), cart, drawer, cashier, {
-            ...seating, open: true, customer: pick(customers), notes: spec.openBillNotes[openCount],
+            ...seating, open: true, customer: pick(customers), notes: cart.openNote ?? spec.openBillNotes[openCount],
           });
           if (sale) openCount++;
           else if (seating.table) occupied.delete(seating.table.id);
@@ -1351,6 +1359,102 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
         created: at(Math.max(daysAgo, 0) + int(1, 3), int(600, 1100)),
         items: [{ item_id: need(items, service.key).id, variant_id: null, quantity: D(1) }], notes: pick(spec.bookingNotes),
       });
+    }
+  }
+
+  // ── Faktur instansi: kasbon digabung per periode, dilunasi via transfer ──
+  // Aturan sama dengan InvoiceService: hanya penjualan selesai, satu faktur aktif per
+  // transaksi, satu pelanggan per faktur, nomor FKT/YYYY/MM/NNNN per bulan pada outlet tertua.
+  if (spec.invoices?.length) {
+    const receivableOf = new Map((t.customerReceivable ?? []).map((r) => [r.transaction_id as string, r]));
+    const outletKeyOf = new Map([...outlets].map(([key, row]) => [row.id as string, key]));
+    const anchorId = [...outlets.values()].map((o) => o.id as string).sort()[0]; // created_at sama → id terkecil
+    interface Draft {
+      cfg: InvoiceSpec; customer: CustomerState; sales: Sale[]; issueDay: number; when: Date; by: Row;
+      cancel?: { when: Date; reason: string; billTo: string };
+    }
+    const drafts: Draft[] = [];
+    for (const cfg of spec.invoices) {
+      const customer = customers.find((c) => c.row.name === cfg.customer)!;
+      const pending = sales
+        .filter((s) => s.customer === customer && s.tx.transaction_type === "sale" && s.tx.status === "completed" && receivableOf.has(s.tx.id))
+        .sort((a, b) => a.tx.created_at.getTime() - b.tx.created_at.getTime());
+      let first = true;
+      for (let d = START - cfg.everyDays; d >= 1; d -= cfg.everyDays) {
+        const when = at(d, int(900, 1020));
+        const batch: Sale[] = [];
+        while (pending.length && pending[0].tx.created_at < when) batch.push(pending.shift()!);
+        if (!batch.length) continue;
+        const by = chance(0.5) ? owner() : managerOf(outletKeyOf.get(batch[0].tx.outlet_id)!);
+        if (first && cfg.cancelFirst) {
+          drafts.push({ cfg, customer, sales: batch, issueDay: d, when, by, cancel: { when: plus(when, 40), reason: cfg.cancelFirst, billTo: customer.row.name } });
+          drafts.push({ cfg, customer, sales: batch, issueDay: d, when: plus(when, 55), by });
+        } else {
+          drafts.push({ cfg, customer, sales: batch, issueDay: d, when, by });
+        }
+        first = false;
+      }
+    }
+
+    drafts.sort((a, b) => a.when.getTime() - b.when.getTime());
+    const invoiceCounters = new Map<string, Row>();
+    const invoiceLabels = new Map<string, string>();
+    for (const draft of drafts) {
+      const { cfg, customer, issueDay } = draft;
+      const month = ymd(issueDay).slice(0, 7);
+      let counter = invoiceCounters.get(month);
+      if (!counter) {
+        counter = add("documentCounter", {
+          business_id: businessId, outlet_id: anchorId, doc_type: "invoice", period: new Date(`${month}-01T00:00:00.000Z`), last_number: 0,
+        });
+        invoiceCounters.set(month, counter);
+      }
+      counter.last_number += 1;
+      const number = `FKT/${month.slice(0, 4)}/${month.slice(5, 7)}/${String(counter.last_number).padStart(4, "0")}`;
+      const invoice = withId("invoice", {
+        business_id: businessId, outlet_id: draft.sales[0].tx.outlet_id, customer_id: customer.row.id, invoice_number: number,
+        bill_to_name: draft.cancel?.billTo ?? cfg.billTo ?? customer.row.name, bill_to_address: cfg.address ?? customer.row.address ?? null,
+        issue_date: dayDate(issueDay), due_date: dayDate(issueDay - cfg.dueDays), notes: cfg.notes ?? null,
+        created_by: draft.by.id, created_at: draft.when, updated_at: draft.cancel?.when ?? draft.when,
+        cancelled_at: draft.cancel?.when ?? null, cancelled_by: draft.cancel ? owner().id : null, cancel_reason: draft.cancel?.reason ?? null,
+      });
+      draft.sales.forEach((sale, index) => {
+        let label = invoiceLabels.get(sale.tx.id); // terbitan ulang memakai judul bagian yang sama
+        if (!label) {
+          const main = sale.lines.find((l) => l.spec.type === "service") ?? sale.lines[0];
+          label = `${main.row.item_name_snapshot}${cfg.units?.length ? ` · ${pick(cfg.units)}` : ""}`.slice(0, 150);
+          invoiceLabels.set(sale.tx.id, label);
+        }
+        withId("invoiceTransaction", { invoice_id: invoice.id, transaction_id: sale.tx.id, label, sort_order: index });
+      });
+      if (draft.cancel) {
+        audit(owner().id, "cancel_invoice", "invoice", invoice.id, draft.cancel.when, { reason: draft.cancel.reason }, {
+          invoice_number: number, bill_to_name: invoice.bill_to_name, transactions: draft.sales.map((s) => s.tx.transaction_number),
+        });
+        continue;
+      }
+
+      // Pembayaran faktur: satu transfer dibagi ke kasbon sesuai urutan bagian.
+      const payDay = issueDay - int(2, Math.max(2, cfg.dueDays));
+      if (payDay < 1 || !chance(cfg.payChance ?? 0.85)) continue;
+      const receivables = draft.sales.map((s) => receivableOf.get(s.tx.id)!).filter((r) => r.status !== "paid");
+      const due = sum(receivables.map((r) => D(r.amount).minus(r.amount_paid)));
+      let remaining = chance(0.2) ? D(Math.max(50000, Math.floor(due.dividedBy(2).toNumber() / 50000) * 50000)) : due;
+      if (remaining.greaterThan(due)) remaining = due;
+      const paidAt = at(payDay, int(600, 900));
+      const receivedBy = chance(0.5) ? owner() : managerOf(outletKeyOf.get(invoice.outlet_id)!);
+      for (const receivable of receivables) {
+        if (remaining.lessThanOrEqualTo(0)) break;
+        const amount = Prisma.Decimal.min(D(receivable.amount).minus(receivable.amount_paid), remaining);
+        withId("receivablePayment", {
+          receivable_id: receivable.id, amount, payment_method: "bank_transfer", received_by: receivedBy.id, paid_at: paidAt,
+          notes: `Faktur ${number}`,
+        });
+        receivable.amount_paid = D(receivable.amount_paid).plus(amount);
+        receivable.status = receivable.amount_paid.gte(receivable.amount) ? "paid" : "partially_paid";
+        customer.debt = customer.debt.minus(amount);
+        remaining = remaining.minus(amount);
+      }
     }
   }
 
@@ -1407,7 +1511,7 @@ export async function seedBusiness(prisma: PrismaClient, spec: BusinessSpec): Pr
     "purchaseOrder", "purchaseOrderItem", "purchaseOrderPayment", "stockTransfer", "stockTransferItem", "stockOpname", "stockOpnameItem",
     "stockMovement", "cashDrawerSession", "shift", "booking", "bookingItem", "transaction", "transactionItem",
     "transactionItemModifier", "transactionTax", "transactionDiscount", "voucherRedemption", "payment", "cashDrawerMovement",
-    "loyaltyPointEntry", "customerReceivable", "receivablePayment", "commissionEntry", "documentCounter", "auditLog",
+    "loyaltyPointEntry", "customerReceivable", "receivablePayment", "commissionEntry", "invoice", "invoiceTransaction", "documentCounter", "auditLog",
   ];
   const unknown = Object.keys(t).filter((k) => !order.includes(k));
   if (unknown.length) throw new Error(`Tabel belum masuk urutan insert: ${unknown.join(", ")}`);

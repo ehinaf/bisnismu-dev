@@ -58,6 +58,8 @@ export interface CartSpec {
   outlets?: string[];
   /** Dipakai untuk order yang masih terbuka hari ini (default: keranjang jasa). */
   openBill?: boolean;
+  /** Catatan order terbuka khusus keranjang ini (mis. tiket servis yang cocok dengan isinya). Bila semua keranjang open bill punya catatan, masing-masing dibuka sekali sesuai urutan. */
+  openNote?: string;
 }
 
 export interface BusinessSpec {
@@ -186,6 +188,30 @@ export interface BusinessSpec {
   tables?: { outlet: string; name: string; area: string; capacity: number; status?: "reserved" | "inactive" }[];
   /** Pesanan (pre-order) berjadwal — butuh features.preorders. */
   preorders?: PreorderSpec;
+  /**
+   * Faktur A4 untuk pelanggan instansi: kasbon (penjualan selesai) pelanggan ini digabung
+   * jadi satu faktur tiap `everyDays` hari, lalu dibayar via transfer. Kasbon pelanggan
+   * ini tidak dicicil acak — pelunasannya lewat faktur — dan belanjanya lebih sering kasbon (45%).
+   */
+  invoices?: InvoiceSpec[];
+}
+
+export interface InvoiceSpec {
+  /** Nama pelanggan (harus ada di customers). */
+  customer: string;
+  everyDays: number;
+  dueDays: number;
+  /** "Faktur kepada" — bawaan nama pelanggan. */
+  billTo?: string;
+  /** Bawaan alamat pelanggan. */
+  address?: string;
+  /** Nama unit/ruang untuk judul bagian, mis. "Lab Komputer 1" → "Ganti LCD · Lab Komputer 1". */
+  units?: string[];
+  notes?: string;
+  /** Faktur pertama dibatalkan dengan alasan ini lalu diterbitkan ulang. */
+  cancelFirst?: string;
+  /** Peluang faktur yang sudah lewat dibayar (bawaan 0.85); sisanya belum / dicicil. */
+  payChance?: number;
 }
 
 export interface PreorderSpec {
